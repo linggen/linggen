@@ -60,13 +60,27 @@ pub struct SkillParamDef {
 /// - `cmd: "..."`   → `Shell` (shell execution, the classic skill tool)
 /// - `endpoint: ...` → `Http` (POST to the skill's daemon; requires the
 ///   skill to declare a `daemon:` block)
-/// - neither        → `Data` (no side effect; args surface as a
+/// - `press: ...`   → `Press` (a button of the app's open page, pressed
+///   there: `engine::page_press`)
+/// - none of them   → `Data` (no side effect; args surface as a
 ///   `content_block` event for app skill UIs)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkillToolKind {
     Shell,
     Http,
+    Press,
     Data,
+}
+
+impl SkillToolKind {
+    /// Whether a call from outside the app's own session (`AppTool`, a live
+    /// voice) has something to run: a command, or a button to press.
+    pub fn runs_from_elsewhere(self) -> bool {
+        match self {
+            Self::Shell | Self::Press => true,
+            Self::Http | Self::Data => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,6 +98,12 @@ pub struct SkillToolDef {
     /// must declare a `daemon:` block (see `doc/skill-spec.md`).
     #[serde(default)]
     pub endpoint: Option<String>,
+    /// `press: <button>` — the tool is a button of the app's open page, by
+    /// the name the page gives it (`shared/page-press.js`): the page presses
+    /// it and says what came of it (`engine::page_press`). Its `timeout_ms`
+    /// is how long the page may take.
+    #[serde(default)]
+    pub press: Option<String>,
     /// What the tool does to the person's things, written as `tier:` in
     /// `SKILL.md` (`read` | `edit` | `admin`) and held as a class from the
     /// moment it is read (`permission::ActionClass`: the one place the
@@ -187,12 +207,42 @@ impl SkillToolDef {
     /// Classify how this tool should be dispatched based on which fields
     /// the skill author filled in.
     pub fn kind(&self) -> SkillToolKind {
-        if self.endpoint.is_some() {
+        if self.press.is_some() {
+            SkillToolKind::Press
+        } else if self.endpoint.is_some() {
             SkillToolKind::Http
         } else if !self.cmd.is_empty() {
             SkillToolKind::Shell
         } else {
             SkillToolKind::Data
+        }
+    }
+}
+
+impl SkillToolDef {
+    /// Why a `press:` tool cannot be one, `None` when it can (or is none).
+    /// A press is Ling's, of a page, and never what must be asked of the
+    /// person: what deletes, spends or sends is a command with its own class.
+    pub(crate) fn press_fault(&self, has_a_web_app: bool) -> Option<&'static str> {
+        let button = self.press.as_deref()?;
+        let named = (1..=64).contains(&button.len())
+            && button.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+        if !named {
+            return Some("`press` names a button: letters, digits, _ and - only, 64 at most");
+        }
+        if !has_a_web_app {
+            return Some("`press` needs a page: the skill has no `app` with `launcher: web`");
+        }
+        if !self.cmd.is_empty() || self.endpoint.is_some() {
+            return Some("`press` stands alone, with no `cmd` or `endpoint`");
+        }
+        if self.page_only || self.pet || self.remote || self.reach.is_offered_anywhere() {
+            return Some("`press` is Ling's alone: no `page_only`, `pet`, `remote` or `reach: anywhere`");
+        }
+        use crate::engine::permission::ActionClass;
+        match self.class {
+            ActionClass::Read | ActionClass::Edit => None,
+            _ => Some("`press` is `tier: read` or `edit`: what must be asked of the person is no press"),
         }
     }
 }
@@ -731,6 +781,7 @@ mod tests {
             description: "Spills a lot".to_string(),
             cmd: cmd.to_string(),
             endpoint: None,
+            press: None,
             class: Default::default(),
             args: BTreeMap::new(),
             returns: None,
@@ -1131,6 +1182,7 @@ mod tests {
             description: "A test tool".to_string(),
             cmd: "echo {{query}}".to_string(),
             endpoint: None,
+            press: None,
             class: Default::default(),
             args: BTreeMap::from([(
                 "query".to_string(),

@@ -12,7 +12,8 @@ use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::Deserialize;
 use std::sync::Arc;
 
-use crate::server::{ServerEvent, ServerState};
+use crate::engine::skill::launch::{launched, page_url};
+use crate::server::ServerState;
 
 #[derive(Deserialize)]
 pub(crate) struct LaunchBody {
@@ -39,19 +40,11 @@ pub(crate) async fn launch(
         );
     };
     let url = match body.view.as_deref().map(str::trim).filter(|v| is_view(v)) {
-        Some(v) => format!("/apps/{}/{}?view={v}", skill.name, app.entry),
-        None => format!("/apps/{}/{}", skill.name, app.entry),
+        Some(v) => format!("{}?view={v}", page_url(&skill, app)),
+        None => page_url(&skill, app),
     };
     tracing::info!("[apps] launch {} over HTTP", skill.name);
-    let _ = state.events_tx.send(ServerEvent::AppLaunched {
-        skill: skill.name.clone(),
-        launcher: "web".to_string(),
-        url: url.clone(),
-        title: skill.description.clone(),
-        width: app.width,
-        height: app.height,
-        session_id: None,
-    });
+    let _ = state.events_tx.send(launched(&skill, app, url.clone(), None));
     (
         StatusCode::OK,
         Json(serde_json::json!({ "ok": true, "url": url })),

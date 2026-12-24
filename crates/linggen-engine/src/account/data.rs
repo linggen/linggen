@@ -33,7 +33,7 @@ use sha2::{Digest, Sha256};
 
 /// The account a piece of data belongs to. Kept on disk as
 /// `{"account": "<id>"}` or `"local"`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DataAccount {
     /// A linggen.dev account, by its id.

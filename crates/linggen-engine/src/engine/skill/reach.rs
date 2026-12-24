@@ -41,6 +41,11 @@ impl Reach {
         page_only && self == Self::Anywhere
     }
 
+    /// Whether it is offered outside Linggen too.
+    pub fn is_offered_anywhere(self) -> bool {
+        self == Self::Anywhere
+    }
+
     /// The word the reach is written as.
     pub fn word(self) -> &'static str {
         match self {
@@ -96,8 +101,12 @@ pub enum Offer {
 
 impl Offer {
     /// The one answer to who is offered what. A `page_only` action is the
-    /// page's; the one model that may be shown it is Yinyue, to read.
+    /// page's; the one model that may be shown it is Yinyue, to read. A
+    /// button of the page (`press`) is Ling's alone, never Yinyue's.
     pub fn to(tool: &SkillToolDef, caller: Caller) -> Self {
+        if tool.press.is_some() && caller != Caller::Ling {
+            return Self::Nobody;
+        }
         match (tool.reach, caller) {
             (Reach::Anywhere, _) if !tool.page_only => Self::Anywhere,
             (_, Caller::Companion | Caller::CompanionAsked) if tool.pet => Self::HerRead,
@@ -163,6 +172,27 @@ mod tests {
             (tool.reach, tool.pet, tool.page_only) = (reach, pet, page_only);
             let got = [Ling, Companion, Outside].map(|who| Offer::to(&tool, who));
             assert_eq!(got, to, "{reach:?} pet={pet} page_only={page_only}");
+        }
+    }
+
+    /// A button of the app's page is Ling's, whatever else is written on it.
+    #[test]
+    fn a_press_is_lings_alone() {
+        use Caller::{Companion, CompanionAsked, Ling, Outside};
+        let mut tool: SkillToolDef =
+            serde_norway::from_str("name: T\ndescription: d\npress: go\ntier: edit\n").unwrap();
+        for (reach, to_ling) in [
+            (Reach::Ling, Offer::Ling),
+            (Reach::Here, Offer::Nobody),
+            (Reach::Anywhere, Offer::Anywhere),
+        ] {
+            for pet in [false, true] {
+                (tool.reach, tool.pet) = (reach, pet);
+                assert_eq!(Offer::to(&tool, Ling), to_ling);
+                for who in [Companion, CompanionAsked, Outside] {
+                    assert_eq!(Offer::to(&tool, who), Offer::Nobody, "{who:?} {reach:?}");
+                }
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 use crate::engine::{ActivationMode, ActivationOutcome};
 use crate::server::chat::helpers::{emit_outcome_event, persist_and_emit_message};
 use crate::server::ServerEvent;
+use crate::engine::skill::launch::{launched, page_url};
 
 use super::runtime::{
     push_user_turn_with_recall, run_loop_with_tracking, send_thinking_status,
@@ -252,31 +253,15 @@ async fn launch_skill_app(
 
     match app.launcher.as_str() {
         "web" => {
-            let url = format!("/apps/{}/{}", skill.name, app.entry);
+            let url = page_url(skill, app);
             let full_url = format!("http://localhost:{}{}", ctx.state.port, url);
-            let _ = ctx.events_tx.send(ServerEvent::AppLaunched {
-                skill: skill.name.clone(),
-                launcher: "web".to_string(),
-                url,
-                title: skill.description.clone(),
-                width: app.width,
-                height: app.height,
-                session_id: ctx.session_id.clone(),
-            });
+            let _ = ctx.events_tx.send(launched(skill, app, url, ctx.session_id.clone()));
             if ctx.events_tx.receiver_count() <= 1 {
                 let _ = super::open_in_browser(&full_url);
             }
         }
         "url" => {
-            let _ = ctx.events_tx.send(ServerEvent::AppLaunched {
-                skill: skill.name.clone(),
-                launcher: "url".to_string(),
-                url: app.entry.clone(),
-                title: skill.description.clone(),
-                width: app.width,
-                height: app.height,
-                session_id: ctx.session_id.clone(),
-            });
+            let _ = ctx.events_tx.send(launched(skill, app, app.entry.clone(), ctx.session_id.clone()));
             if ctx.events_tx.receiver_count() <= 1 {
                 let _ = super::open_in_browser(&app.entry);
             }

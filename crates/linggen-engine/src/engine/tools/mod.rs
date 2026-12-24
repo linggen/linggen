@@ -17,6 +17,7 @@ mod commit_task;
 mod file_tools;
 pub(crate) use file_tools::glob_roots;
 mod foreground_shell;
+mod press;
 mod read_picture;
 pub use read_picture::human_size;
 pub(crate) mod json_schema;
@@ -390,6 +391,8 @@ pub struct Tools {
     pub(crate) delegated_session: bool,
     /// The current turn answers a person directly.
     pub(crate) person_spoke: bool,
+    /// Those words came from this Mac itself (`TurnSettings::at_this_mac`).
+    pub(crate) at_this_mac: bool,
     /// The companion's turn is one the person asked her: she reaches apps
     /// as Ling does. Copied from `AgentEngine::companion_turn` when a turn
     /// enters its place (`turn_place::bind`), the one place it is set.
@@ -480,6 +483,7 @@ impl Tools {
             parent_work: None,
             delegated_session: false,
             person_spoke: false,
+            at_this_mac: false,
             companion_asked: false,
             heard_aloud: None,
             look: None,

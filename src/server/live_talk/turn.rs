@@ -72,6 +72,8 @@ pub(super) struct Asked {
     pub(super) mode: Option<String>,
     /// Its page ends the talk when Ling calls `hang_up`.
     pub(super) hangs_up: bool,
+    /// Its page is on this Mac itself (`TurnSettings::at_this_mac`).
+    pub(super) at_this_mac: bool,
 }
 
 /// Open a talk in its session, in the mode asked: for a realtime one, what
@@ -162,7 +164,7 @@ async fn open_with_a_voice(
         .map_err(|_| Refusal::NotHere)?;
     let floor = take_the_floor(state, &stood.sid, &opened).await?;
     let (talk, opening, running) = record(state, &stood, asked.level, opened).await?;
-    let hangs_up = asked.hangs_up;
+    let (hangs_up, at_this_mac) = (asked.hangs_up, asked.at_this_mac);
     let hang_up = takes_hang_up(state, &stood.sid, hangs_up);
     // Before its loop pushes anything: what is under way is told once, here.
     let under_way = talk.told_at_open(&talk_view(state, &stood.sid, talk.from_row).await);
@@ -183,7 +185,13 @@ async fn open_with_a_voice(
         let _mark = mark;
         let _hang_up = hang_up;
         let mut engine = agent.lock().await;
-        hold(&task_state, &mut engine, stood, (asked.level, place_text)).await;
+        hold(
+            &task_state,
+            &mut engine,
+            stood,
+            (asked.level, at_this_mac, place_text),
+        )
+        .await;
         // However the turn ended, the talk is over and can be asked about.
         task_talk.end(Ended::Failed);
         task_talk.close_lines().await;
@@ -210,7 +218,13 @@ async fn open_with_a_voice(
 
 /// The talk on record as one Ling can end (`hang_up`), when its page does it.
 fn takes_hang_up(state: &ServerState, session: &str, page_does: bool) -> Option<HangUpMark> {
-    page_does.then(|| state.manager.global_sessions.running_places.takes_hang_up(session))
+    page_does.then(|| {
+        state
+            .manager
+            .global_sessions
+            .running_places
+            .takes_hang_up(session)
+    })
 }
 
 /// Where the talk stands, by the door of a person's typed turn, and the
@@ -330,7 +344,7 @@ async fn hold(
     state: &Arc<ServerState>,
     engine: &mut AgentEngine,
     stood: Stood,
-    (level, place_text): (PermissionMode, Option<String>),
+    (level, at_this_mac, place_text): (PermissionMode, bool, Option<String>),
 ) {
     // Only the owner opens a talk (`routes::who_may`).
     let policy = turn_policy(TurnBy::Owner);
@@ -358,6 +372,7 @@ async fn hold(
         place: stood.place,
         turn: TurnSettings {
             place_text,
+            at_this_mac,
             ..Default::default()
         },
     };

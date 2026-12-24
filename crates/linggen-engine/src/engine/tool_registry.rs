@@ -80,7 +80,11 @@ impl ToolRegistry {
                     self.dispatch_via_skill_http(&skill_tool.name, &call.args)
                         .await
                 }
-                _ => {
+                SkillToolKind::Press => {
+                    let app = skill_tool.skill_name.as_deref().unwrap_or_default();
+                    self.builtins.press_button(app, skill_tool, call.args).await
+                }
+                SkillToolKind::Shell | SkillToolKind::Data => {
                     // A tool held from before the Mac's account changed is
                     // asked again here, at each call.
                     let reach = skill_tool

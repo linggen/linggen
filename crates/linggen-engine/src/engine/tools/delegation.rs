@@ -1,5 +1,7 @@
 use super::{AskUserBridge, ToolResult, Tools};
 use crate::engine::agent::AgentManager;
+use crate::engine::skill::launch::{launched, page_url};
+use crate::engine::skill::{AppConfig, Skill};
 use anyhow::Result;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -129,6 +131,14 @@ impl Tools {
         Ok((manager.clone(), caller_id))
     }
 
+    /// Bring `skill`'s app up on this Mac's surfaces, for this session.
+    /// False when no surface can be told: a run with no page above it.
+    pub(super) fn send_launch(&self, skill: &Skill, app: &AppConfig, url: String) -> bool {
+        self.ask_user_bridge.as_ref().is_some_and(|bridge| {
+            bridge.events_tx.send(launched(skill, app, url, bridge.session_id.clone())).is_ok()
+        })
+    }
+
     pub(super) async fn run_app(&self, args: RunAppArgs) -> Result<ToolResult> {
         let manager = self
             .manager
@@ -149,21 +159,8 @@ impl Tools {
 
                 match app.launcher.as_str() {
                     "web" => {
-                        let url = format!("/apps/{}/{}", skill.name, app.entry);
-                        // Emit AppLaunched event if we have the bridge.
-                        if let Some(bridge) = &self.ask_user_bridge {
-                            let _ = bridge.events_tx.send(
-                                crate::engine::events::ServerEvent::AppLaunched {
-                                    skill: skill.name.clone(),
-                                    launcher: "web".to_string(),
-                                    url: url.clone(),
-                                    title: skill.description.clone(),
-                                    width: app.width,
-                                    height: app.height,
-                                    session_id: bridge.session_id.clone(),
-                                },
-                            );
-                        }
+                        let url = page_url(&skill, app);
+                        self.send_launch(&skill, app, url.clone());
                         Ok(ToolResult::Success(format!(
                             "Launched web app '{}' at {}",
                             skill.name, url
@@ -171,19 +168,7 @@ impl Tools {
                     }
                     "url" => {
                         let url = app.entry.clone();
-                        if let Some(bridge) = &self.ask_user_bridge {
-                            let _ = bridge.events_tx.send(
-                                crate::engine::events::ServerEvent::AppLaunched {
-                                    skill: skill.name.clone(),
-                                    launcher: "url".to_string(),
-                                    url: url.clone(),
-                                    title: skill.description.clone(),
-                                    width: app.width,
-                                    height: app.height,
-                                    session_id: bridge.session_id.clone(),
-                                },
-                            );
-                        }
+                        self.send_launch(&skill, app, url.clone());
                         Ok(ToolResult::Success(format!(
                             "Launched URL app '{}': {}",
                             skill.name, url

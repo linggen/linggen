@@ -2,6 +2,7 @@
 //!
 //! - `record` — the `Skill` runtime record (frontmatter + manifest +
 //!   permission + tool defs). Pure data type the engine reads.
+//! - `launch` — bringing an app up: the one event every way of it sends.
 //! - `params` — session parameters: values a skill session is bound to.
 //! - `tools` — running a declared shell tool outside a turn (the page
 //!   door and the companion's `AppTool`).
@@ -17,6 +18,7 @@
 //! `SkillRegistry`.
 
 pub mod judge;
+pub mod launch;
 pub mod outside;
 pub mod params;
 pub mod reach;

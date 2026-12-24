@@ -776,6 +776,7 @@ const APP_ASKERS: &[(&str, usize, &str)] = &[
     // A turn's ways into an app.
     ("crates/linggen-engine/src/engine/tool_registry.rs", 1, "a tool the turn holds, at each call"),
     ("crates/linggen-engine/src/engine/tools/delegation.rs", 1, "the Skill tool and RunApp, as they run"),
+    ("crates/linggen-engine/src/engine/tools/press.rs", 1, "a button of an app's open page, as it is pressed"),
     ("crates/linggen-engine/src/engine/tools/drawing.rs", 1, "a picture drawn in an app: the copy kept for its page, the reference read"),
     ("crates/linggen-engine/src/engine/tool_exec.rs", 1, "the Skill tool and RunApp, before anyone is asked"),
     ("crates/linggen-engine/src/engine/tools/builtin/app_tool.rs", 3, "AppTool: what it offers, its run, and whether its agent is kept away"),
@@ -797,6 +798,7 @@ const APP_ASKERS: &[(&str, usize, &str)] = &[
     ("crates/linggen-engine/src/perception/apps/mod.rs", 1, "a world line, as the reader's account"),
     // Other doors that run or read an app's data.
     ("src/server/api/skill_tools.rs", 1, "the page's door"),
+    ("src/server/api/page_press.rs", 1, "a page standing for Ling's presses, and its answer"),
     ("src/server/api/workspace.rs", 1, "a page's shell command"),
     ("src/server/app_pages.rs", 2, "a page's data files; the home account's own files in the folder"),
     ("src/server/mcp/app.rs", 1, "the MCP door's app tool"),

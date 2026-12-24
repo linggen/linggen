@@ -24,6 +24,12 @@ pub(super) fn routes() -> Routes {
         // A skill script bringing its app's page up (no model turn for RunApp).
         // Opens are counted where the page is served (`serve_app_file`), not here.
         .route("/api/apps/launch", post(api::app_launch::launch))
+        // An app's open page on this Mac, standing for Ling's presses.
+        .route("/api/apps/{skill}/presses", post(api::page_press::stand))
+        .route(
+            "/api/apps/{skill}/presses/answer",
+            post(api::page_press::answer),
+        )
         .route("/api/skill-cloud/{skill}", get(api::skill_cloud::get_cloud))
         .route(
             "/api/skill-cloud/{skill}/sync",

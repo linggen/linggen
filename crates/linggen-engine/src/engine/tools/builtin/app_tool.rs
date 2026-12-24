@@ -12,7 +12,7 @@ use crate::engine::skill::tools::{
     action_row, model_may_start, offered_tools, pet_tools, resolve_offered, run, run_for_pet, Refusal,
 };
 use crate::engine::skill::Skill;
-use crate::engine::skill_tool::SkillToolDef;
+use crate::engine::skill_tool::{SkillToolDef, SkillToolKind};
 use crate::engine::tool_card::ToolCard;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -82,7 +82,10 @@ impl Tool for AppTool {
         };
         let tool_args = object_args(args.args)
             .ok_or_else(|| anyhow::anyhow!("AppTool: `args` is the action's args, as an object"))?;
-        let (skill, _, _) = tools.app_action(app, tool).await.map_err(|r| anyhow::anyhow!(r.to_string()))?;
+        let (skill, def, _) = tools.app_action(app, tool).await.map_err(|r| anyhow::anyhow!(r.to_string()))?;
+        if def.kind() == SkillToolKind::Press {
+            return tools.press_button(&skill.name, &def, tool_args).await;
+        }
         let reach = tools
             .reach_app(&skill.name)
             .ok_or_else(|| anyhow::anyhow!(crate::account::data::not_your_app(&skill.name)))?;
