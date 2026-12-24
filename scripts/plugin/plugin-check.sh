@@ -217,7 +217,7 @@ PY
       '.op == "session_start" and .cwd == "'"$PROJ/story"'" and .root == "'"$PROJ"'"' "session_start args"
     out="$(cd "$rundir" && jq -nc --arg c "$PROJ" '{session_id:"pc-1", hook_event_name:"UserPromptSubmit", prompt:"what is the central artifact in the nine bronze cauldrons novel?", cwd:$c}' \
       | "${hook_env[@]}" CLAUDE_PLUGIN_ROOT="$root" bash "$root/hooks/recall.sh" 2>&1)"
-    if printf '%s' "$out" | grep -q '^From memory (.*from=\(user\|agent\).*id=' && printf '%s' "$out" | grep -q 'Memory capture:'; then
+    if printf '%s' "$out" | grep -q '^From memory (.*from=\(user\|agent\).*id=' && printf '%s' "$out" | grep -q 'Memory comes first:'; then
       pass "$host recall: lines carry from=, capture nudge" "$(printf '%s' "$out" | grep -c '^From memory') hits"
     else
       fail "$host recall: lines carry from=, capture nudge" "$(printf '%s' "$out" | head -c 200 | tr '\n' ' ')"

@@ -597,7 +597,7 @@ async fn memory_at_the_bench(keeps: &str) {
             "{keeps:?}: no {part:?} in the prompt"
         );
     }
-    let nudge = "Memory capture: before finishing this turn";
+    let nudge = "Memory comes first: call memory_add";
     assert!(
         calls[0].text().contains(nudge),
         "{keeps:?}: the reminder to save"

@@ -851,7 +851,7 @@ fn the_reminders_are_memorys_words() {
     assert!(files.len() > 4, "{files:?}");
     let words = [
         "From memory (",
-        "Memory capture:",
+        "Memory comes first:",
         "a recalled row is wrong",
         "Open tasks:",
         "not settled",
