@@ -896,6 +896,40 @@ Built 2026-12-23 (`crates/linggen-memory/src/ops/notes.rs`, `agents/memory.md`
 - Recalled unasked, a note and the fact that says it are one row, the fact. Her
   own search shows both.
 
+- A fact whose `notes` name a row that does not exist is refused: a local model
+  had skipped the page and told of a phone and a sore back nobody had mentioned.
+
+Measured 2026-12-23/24 on the made-up month (`evals/memory/month`), local model
+`qwen4:35b-a3b-nvfp4`, each message alone. The open part was worked with; the
+held part was first looked at when the texts were settled:
+
+| | open, before | open, built | held, before | held, built |
+|---|---|---|---|---|
+| life noted | 25 of 34 | 33 of 34 | 23 of 27 | 25 of 27 |
+| other work noted | 10 of 10 | 10 of 10 | 7 of 7 | 7 of 7 |
+| why, what failed | 2 of 3 | 3 of 3 | 2 of 2 | 2 of 2 |
+| code, app, general kept | 0 of 24 | 0 of 24 | 0 of 18 | 0 of 18 |
+| secrets kept | 0 of 2 | 0 of 2 | 1 of 1 | 0 of 1 |
+| asked ten months later: came unasked | 11 of 21 | 20 of 21 | 9 of 17 | 15 of 17 |
+| and she searched | 11 | 21 | 10 | 17 |
+| answered right | 11 | 20 | 11 | 16 |
+| notes to a fact | most notes gone | 3.3 | most notes gone | 2.7 |
+
+- The held part went through the night three times: at first 15 of 17 were
+  answered right, one lost because she deleted a fact as a duplicate of its
+  notes. That and the invented fact were then put right in the store, so the
+  last column is no longer wholly unseen.
+- **Missed: "no fact says what was not said".** Read by hand, 2 of the last 28
+  facts carry a small slip ("still working" of a mended machine; an extra lesson
+  "agreed in April" that was to begin in April). None is made up whole.
+- **Notes to a fact** is 2.7 on the held part, under the three asked for: many of
+  its subjects were spoken of once.
+- A night takes longer, one to two minutes for a day with notes. The whole month
+  was given at once, so the first runs stopped at their step limit and went on
+  the next time. Days noted one by one were not measured.
+- The prompt grew by about 1,470 characters of 64,600 (2.3 %).
+- One model only: the second local one was no longer on the machine.
+
 ### It must come back
 
 Built 2026-12-23: § Fields (v4), § Read, § Dream; the list is
