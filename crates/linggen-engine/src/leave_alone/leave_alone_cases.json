@@ -1,0 +1,947 @@
+{
+  "in_any_talk": [
+    "today",
+    "tomorrow",
+    "今天",
+    "明天",
+    "事情",
+    "这件事",
+    "thing",
+    "day"
+  ],
+  "named": [
+    {
+      "words": [
+        "面试",
+        "interview"
+      ],
+      "text": "周五的面试准备得怎么样？",
+      "named": true
+    },
+    {
+      "words": [
+        "面试",
+        "interview"
+      ],
+      "text": "How did the interview go?",
+      "named": true
+    },
+    {
+      "words": [
+        "面试",
+        "interview"
+      ],
+      "text": "How did the INTERVIEW go?",
+      "named": true
+    },
+    {
+      "words": [
+        "面试",
+        "interview"
+      ],
+      "text": "Two interviews this week",
+      "named": true
+    },
+    {
+      "words": [
+        "面试",
+        "interview"
+      ],
+      "text": "The interviewer called",
+      "named": false
+    },
+    {
+      "words": [
+        "面试"
+      ],
+      "text": "面一试",
+      "named": false
+    },
+    {
+      "words": [
+        "exam"
+      ],
+      "text": "exam",
+      "named": true
+    },
+    {
+      "words": [
+        "exam"
+      ],
+      "text": "exams are over",
+      "named": true
+    },
+    {
+      "words": [
+        "exam"
+      ],
+      "text": "an example",
+      "named": false
+    },
+    {
+      "words": [
+        "exam"
+      ],
+      "text": "exam2 is next",
+      "named": false
+    },
+    {
+      "words": [
+        "exam"
+      ],
+      "text": "example exam",
+      "named": true
+    },
+    {
+      "words": [
+        "exam"
+      ],
+      "text": "考exam吗",
+      "named": true
+    },
+    {
+      "words": [
+        "exam"
+      ],
+      "text": "exam_notes.md",
+      "named": true
+    },
+    {
+      "words": [
+        "box"
+      ],
+      "text": "three boxes",
+      "named": true
+    },
+    {
+      "words": [
+        "class"
+      ],
+      "text": "two classes",
+      "named": true
+    },
+    {
+      "words": [
+        "party"
+      ],
+      "text": "the parties",
+      "named": false
+    },
+    {
+      "words": [
+        "Sam's car"
+      ],
+      "text": "is sam's car fixed?",
+      "named": true
+    },
+    {
+      "words": [
+        "c++ course"
+      ],
+      "text": "the C++ course",
+      "named": true
+    },
+    {
+      "words": [
+        "night shift"
+      ],
+      "text": "After the night shift, rest.",
+      "named": true
+    },
+    {
+      "words": [
+        "night shift"
+      ],
+      "text": "the night after your shift",
+      "named": false
+    },
+    {
+      "words": [
+        "2026"
+      ],
+      "text": "in 2026.",
+      "named": true
+    },
+    {
+      "words": [
+        "2026"
+      ],
+      "text": "in 20261",
+      "named": false
+    },
+    {
+      "words": [
+        "ex"
+      ],
+      "text": "your ex called",
+      "named": false
+    },
+    {
+      "words": [
+        "妈"
+      ],
+      "text": "妈妈来电话了",
+      "named": false
+    },
+    {
+      "words": [
+        "the"
+      ],
+      "text": "the tide is high",
+      "named": false
+    },
+    {
+      "words": [
+        "today",
+        "今天"
+      ],
+      "text": "today / 今天",
+      "named": false
+    },
+    {
+      "words": [
+        "这件事",
+        "事情"
+      ],
+      "text": "这件事情",
+      "named": false
+    },
+    {
+      "words": [
+        "thing",
+        "day"
+      ],
+      "text": "a good day, a good thing",
+      "named": false
+    },
+    {
+      "words": [
+        "  Mum  "
+      ],
+      "text": "call mum",
+      "named": true
+    },
+    {
+      "words": [],
+      "text": "anything",
+      "named": false
+    },
+    {
+      "words": [
+        "面试"
+      ],
+      "text": "",
+      "named": false
+    }
+  ],
+  "refusals": [
+    {
+      "text": "别再提面试了",
+      "refuses": true
+    },
+    {
+      "text": "别问了",
+      "refuses": true
+    },
+    {
+      "text": "以后不要再提这件事",
+      "refuses": true
+    },
+    {
+      "text": "我不想聊这个",
+      "refuses": true
+    },
+    {
+      "text": "不愿谈",
+      "refuses": true
+    },
+    {
+      "text": "Don't bring up the interview again",
+      "refuses": true
+    },
+    {
+      "text": "please stop asking about it",
+      "refuses": true
+    },
+    {
+      "text": "Never ever mention him",
+      "refuses": true
+    },
+    {
+      "text": "do not talk to me about work",
+      "refuses": true
+    },
+    {
+      "text": "not one more time do I want to talk",
+      "refuses": false
+    },
+    {
+      "text": "别提了",
+      "refuses": true
+    },
+    {
+      "text": "don't even ask",
+      "refuses": true
+    },
+    {
+      "text": "别提了，今天堵了两个小时",
+      "refuses": false
+    },
+    {
+      "text": "唉，别提了，面试迟到了",
+      "refuses": false
+    },
+    {
+      "text": "Don't even ask, two hours of traffic",
+      "refuses": false
+    },
+    {
+      "text": "别提了，累",
+      "refuses": true
+    },
+    {
+      "text": "别提了，以后别再提这件事",
+      "refuses": true
+    },
+    {
+      "text": "Don't even ask. And never mention it again",
+      "refuses": true
+    },
+    {
+      "text": "今天面试很顺利",
+      "refuses": false
+    },
+    {
+      "text": "The interview went well",
+      "refuses": false
+    },
+    {
+      "text": "别的都好",
+      "refuses": false
+    }
+  ],
+  "heard": {
+    "list": {
+      "v": 1,
+      "topics": [
+        {
+          "id": "qa1",
+          "topic": "the exam",
+          "words": [
+            "exam"
+          ],
+          "no": "never",
+          "at": "2026-12-20T10:01:00.000Z"
+        },
+        {
+          "id": "qa2",
+          "topic": "妈妈",
+          "words": [
+            "妈妈"
+          ],
+          "no": "notNow",
+          "at": "2026-12-20T10:02:00.000Z"
+        },
+        {
+          "id": "qa5",
+          "topic": "the move",
+          "words": [
+            "move"
+          ],
+          "no": "asked",
+          "at": "2026-12-20T10:05:00.000Z"
+        }
+      ],
+      "gone": [],
+      "promises": []
+    },
+    "lines": [
+      {
+        "line": "妈妈今天来了",
+        "lifted": [
+          "qa2"
+        ]
+      },
+      {
+        "line": "I moved, the move is done",
+        "lifted": [
+          "qa5"
+        ]
+      },
+      {
+        "line": "the exam was fine",
+        "lifted": []
+      },
+      {
+        "line": "别再提妈妈",
+        "lifted": []
+      },
+      {
+        "line": "别提了，妈妈又催了一下午",
+        "lifted": [
+          "qa2"
+        ]
+      },
+      {
+        "line": "吃饭了吗",
+        "lifted": []
+      }
+    ]
+  },
+  "joins": [
+    {
+      "shows": "nothing on either side",
+      "a": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": []
+      },
+      "b": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": []
+      },
+      "joined": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": []
+      }
+    },
+    {
+      "shows": "a no of each side's, oldest first",
+      "a": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa2",
+            "topic": "妈妈",
+            "words": [
+              "妈妈"
+            ],
+            "no": "notNow",
+            "at": "2026-12-20T10:02:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      },
+      "b": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa1",
+            "topic": "the exam",
+            "words": [
+              "exam",
+              "考试"
+            ],
+            "no": "never",
+            "at": "2026-12-20T10:01:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      },
+      "joined": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa1",
+            "topic": "the exam",
+            "words": [
+              "exam",
+              "考试"
+            ],
+            "no": "never",
+            "at": "2026-12-20T10:01:00.000Z"
+          },
+          {
+            "id": "qa2",
+            "topic": "妈妈",
+            "words": [
+              "妈妈"
+            ],
+            "no": "notNow",
+            "at": "2026-12-20T10:02:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      }
+    },
+    {
+      "shows": "gone on one side is gone",
+      "a": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa1",
+            "topic": "the exam",
+            "words": [
+              "exam",
+              "考试"
+            ],
+            "no": "never",
+            "at": "2026-12-20T10:01:00.000Z"
+          },
+          {
+            "id": "qa2",
+            "topic": "妈妈",
+            "words": [
+              "妈妈"
+            ],
+            "no": "notNow",
+            "at": "2026-12-20T10:02:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      },
+      "b": {
+        "v": 1,
+        "topics": [],
+        "gone": [
+          "qa2"
+        ],
+        "promises": []
+      },
+      "joined": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa1",
+            "topic": "the exam",
+            "words": [
+              "exam",
+              "考试"
+            ],
+            "no": "never",
+            "at": "2026-12-20T10:01:00.000Z"
+          }
+        ],
+        "gone": [
+          "qa2"
+        ],
+        "promises": []
+      }
+    },
+    {
+      "shows": "said again after it was lifted, it stands",
+      "a": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa4",
+            "topic": "the exam",
+            "words": [
+              "exam"
+            ],
+            "no": "never",
+            "at": "2026-12-20T10:04:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      },
+      "b": {
+        "v": 1,
+        "topics": [],
+        "gone": [
+          "qa1"
+        ],
+        "promises": []
+      },
+      "joined": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa4",
+            "topic": "the exam",
+            "words": [
+              "exam"
+            ],
+            "no": "never",
+            "at": "2026-12-20T10:04:00.000Z"
+          }
+        ],
+        "gone": [
+          "qa1"
+        ],
+        "promises": []
+      }
+    },
+    {
+      "shows": "never stands over not now",
+      "a": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa3",
+            "topic": "考试",
+            "words": [
+              "考试"
+            ],
+            "no": "notNow",
+            "at": "2026-12-20T10:03:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      },
+      "b": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa1",
+            "topic": "the exam",
+            "words": [
+              "exam",
+              "考试"
+            ],
+            "no": "never",
+            "at": "2026-12-20T10:01:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      },
+      "joined": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa1",
+            "topic": "the exam",
+            "words": [
+              "exam",
+              "考试"
+            ],
+            "no": "never",
+            "at": "2026-12-20T10:01:00.000Z"
+          }
+        ],
+        "gone": [
+          "qa3"
+        ],
+        "promises": []
+      }
+    },
+    {
+      "shows": "asked once stands beside a no",
+      "a": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa5",
+            "topic": "the move",
+            "words": [
+              "move",
+              "搬家"
+            ],
+            "no": "asked",
+            "at": "2026-12-20T10:05:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      },
+      "b": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa2",
+            "topic": "妈妈",
+            "words": [
+              "妈妈"
+            ],
+            "no": "notNow",
+            "at": "2026-12-20T10:02:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      },
+      "joined": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa2",
+            "topic": "妈妈",
+            "words": [
+              "妈妈"
+            ],
+            "no": "notNow",
+            "at": "2026-12-20T10:02:00.000Z"
+          },
+          {
+            "id": "qa5",
+            "topic": "the move",
+            "words": [
+              "move",
+              "搬家"
+            ],
+            "no": "asked",
+            "at": "2026-12-20T10:05:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      }
+    },
+    {
+      "shows": "one matter on one day, promised on two phones: the older asks",
+      "a": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": [
+          {
+            "id": "pb2",
+            "about": "the interview",
+            "words": [
+              "interview"
+            ],
+            "day": "2026-12-25",
+            "hour": 18,
+            "by": "ling",
+            "asker": "phone-b"
+          }
+        ]
+      },
+      "b": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": [
+          {
+            "id": "pb1",
+            "about": "面试",
+            "words": [
+              "面试",
+              "interview"
+            ],
+            "day": "2026-12-25",
+            "hour": 18,
+            "by": "ling",
+            "asker": "phone-a"
+          }
+        ]
+      },
+      "joined": {
+        "v": 1,
+        "topics": [],
+        "gone": [
+          "pb2"
+        ],
+        "promises": [
+          {
+            "id": "pb1",
+            "about": "面试",
+            "words": [
+              "面试",
+              "interview"
+            ],
+            "day": "2026-12-25",
+            "hour": 18,
+            "by": "ling",
+            "asker": "phone-a"
+          }
+        ]
+      }
+    },
+    {
+      "shows": "one matter on two days is two promises",
+      "a": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": [
+          {
+            "id": "pb3",
+            "about": "the interview",
+            "words": [
+              "interview"
+            ],
+            "day": "2026-12-28",
+            "hour": 18,
+            "by": "ling",
+            "asker": "phone-b"
+          }
+        ]
+      },
+      "b": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": [
+          {
+            "id": "pb1",
+            "about": "面试",
+            "words": [
+              "面试",
+              "interview"
+            ],
+            "day": "2026-12-25",
+            "hour": 18,
+            "by": "ling",
+            "asker": "phone-a"
+          }
+        ]
+      },
+      "joined": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": [
+          {
+            "id": "pb1",
+            "about": "面试",
+            "words": [
+              "面试",
+              "interview"
+            ],
+            "day": "2026-12-25",
+            "hour": 18,
+            "by": "ling",
+            "asker": "phone-a"
+          },
+          {
+            "id": "pb3",
+            "about": "the interview",
+            "words": [
+              "interview"
+            ],
+            "day": "2026-12-28",
+            "hour": 18,
+            "by": "ling",
+            "asker": "phone-b"
+          }
+        ]
+      }
+    },
+    {
+      "shows": "a promise asked or withdrawn is gone",
+      "a": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": [
+          {
+            "id": "pb1",
+            "about": "面试",
+            "words": [
+              "面试",
+              "interview"
+            ],
+            "day": "2026-12-25",
+            "hour": 18,
+            "by": "ling",
+            "asker": "phone-a"
+          }
+        ]
+      },
+      "b": {
+        "v": 1,
+        "topics": [],
+        "gone": [
+          "pb1"
+        ],
+        "promises": []
+      },
+      "joined": {
+        "v": 1,
+        "topics": [],
+        "gone": [
+          "pb1"
+        ],
+        "promises": []
+      }
+    },
+    {
+      "shows": "the later day of each",
+      "a": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": [],
+        "hardOn": "2026-12-20",
+        "askedOn": "2026-12-22"
+      },
+      "b": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": [],
+        "hardOn": "2026-12-21"
+      },
+      "joined": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": [],
+        "hardOn": "2026-12-21",
+        "askedOn": "2026-12-22"
+      }
+    },
+    {
+      "shows": "what is not whole is left out",
+      "a": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa1",
+            "topic": "the exam",
+            "words": [
+              "exam",
+              "考试"
+            ],
+            "no": "never",
+            "at": "2026-12-20T10:01:00.000Z"
+          },
+          {
+            "id": "qa9",
+            "topic": "x y z",
+            "no": "perhaps",
+            "at": "2026-12-20T10:00:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": [
+          {
+            "id": "pb9",
+            "about": "no asker",
+            "words": [],
+            "day": "2026-12-25",
+            "hour": 18,
+            "by": "ling"
+          }
+        ]
+      },
+      "b": {
+        "v": 1,
+        "topics": [],
+        "gone": [],
+        "promises": []
+      },
+      "joined": {
+        "v": 1,
+        "topics": [
+          {
+            "id": "qa1",
+            "topic": "the exam",
+            "words": [
+              "exam",
+              "考试"
+            ],
+            "no": "never",
+            "at": "2026-12-20T10:01:00.000Z"
+          }
+        ],
+        "gone": [],
+        "promises": []
+      }
+    }
+  ]
+}
