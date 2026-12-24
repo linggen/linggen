@@ -265,21 +265,25 @@ const NAME_WORD: &str = r"[\p{L}\p{M}\p{N}]+(?:['’·・-][\p{L}\p{M}\p{N}]+)*"
 static NAME_STATED: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
         // "The user's name is X", "call them X": the shape Yinyue's onboarding writes.
-        r"(?i:name is|call them|call me|be called|goes by) ",
+        // Another's name is no name of theirs: `whose` is read, "her daughter's name is Mia" is not.
+        r"(?i:(?:(?P<whose>\S+)['’]s (?:\w+ )?)?name is|call them|call me|be called|goes by) ",
         // 「用户叫X」「用户的名字是X」「我叫X」, at the head of a clause: 「她女儿名叫X」 names someone else.
         r"(?:^|[\s，。；、,.;])(?:用户|我|本人)(?:的?(?:中文名|名字|姓名|全名|名)\s*(?:叫做|叫作|叫|是|为|：|:)|叫做|叫作|叫)\s*",
         // 「请叫我X」「希望别人叫他X」.
         r"(?:请|希望|喜欢)[^，。；,.;\n]{0,8}?(?:称呼|称|叫)(?:用户|我|他|她|TA)(?:为|作|做)?\s*",
     ]
     .iter()
-    .map(|said| Regex::new(&format!(r#"{said}["“「]?({NAME_WORD})"#)).expect("name statement"))
+    .map(|said| Regex::new(&format!(r#"{said}["“「]?(?P<name>{NAME_WORD})"#)).expect("name statement"))
     .collect()
 });
 
 fn user_name_from_rows(rows: &[CoreRow]) -> Option<String> {
     for r in rows {
         for said in NAME_STATED.iter() {
-            let named = said.captures_iter(&r.content).map(|c| c[1].to_string());
+            let named = said
+                .captures_iter(&r.content)
+                .filter(|c| c.name("whose").is_none_or(|w| matches!(w.as_str().to_lowercase().as_str(), "user" | "person" | "owner")))
+                .map(|c| c["name"].to_string());
             if let Some(name) = named.into_iter().find(|n| is_name_shaped(n)) {
                 return Some(name);
             }
@@ -619,6 +623,8 @@ mod tests {
     fn what_is_no_name_is_not_read_as_one() {
         for said in [
             "The user's name is unknown.",
+            "The user has a daughter; her daughter's name is Mia.",
+            "The user's cat's name is 旺财.",
             "用户叫沈芒是因为外婆喜欢这个字",
             "用户的女儿名叫小雨。",
             "狗的名字叫旺财。",

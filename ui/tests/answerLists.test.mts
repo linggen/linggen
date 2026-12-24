@@ -30,6 +30,11 @@ test('an item inside another stays inside it', () => {
   assert.equal(normalizeMarkdownish('Steps: 1. first 2. second'), 'Steps:\n1. first\n2. second', 'a run-in list still splits');
 });
 
+test('a dash inside a sentence stays a dash', () => {
+  for (const said of ['Memory - kept on your Mac.', '- DJ - plays your music\n- CFO - your money']) assert.equal(normalizeMarkdownish(said), said);
+  assert.equal(normalizeMarkdownish('Buy: - milk - eggs'), 'Buy:\n- milk\n- eggs');
+});
+
 test('the marker has room at the left, where it is not cut off', () => {
   assert.ok(parseFloat(set('.markdown-body ul', 'padding')!.split(' ')[3]) >= 1);
   assert.ok(parseFloat(set('.markdown-body ol', 'padding-left')!) >= 1.5);
