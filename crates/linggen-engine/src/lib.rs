@@ -4,6 +4,7 @@
 pub mod account;
 pub mod agent_ids;
 pub mod assets;
+pub mod card;
 pub mod cannot_run;
 pub mod config;
 pub mod credentials;

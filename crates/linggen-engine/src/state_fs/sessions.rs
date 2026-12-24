@@ -462,7 +462,7 @@ pub struct ChatMsg {
     /// (`engine::tool_card`), kept as it was then. The model reads `content`,
     /// which has none of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub card: Option<crate::engine::tool_card::ToolCard>,
+    pub card: Option<crate::card::ToolCard>,
 }
 
 pub use super::row_author::COMPACTION_SENDER;

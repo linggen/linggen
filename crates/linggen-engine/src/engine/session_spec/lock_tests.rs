@@ -83,6 +83,11 @@ const LISTED: &[(&str, usize, &str)] = &[
         1,
         "tests",
     ),
+    (
+        "crates/linggen-engine/src/engine/prompt/left_alone_tests.rs",
+        1,
+        "tests",
+    ),
 ];
 
 /// Assignments to `field` (or to one of its fields, for the profile): an
