@@ -292,3 +292,34 @@ async fn home_put(peer: &mut Peer, id: &str, account: Option<&str>) -> Value {
     assert!(!more, "a refused upload was answered again");
     refused
 }
+
+/// A file asked for on the media channel is asked as the phone that asks: the
+/// Mac's own account's phone downloads what the app keeps for it, and another
+/// account's is given nothing of the owner's.
+#[tokio::test]
+async fn a_download_is_the_asking_phones() {
+    let w = Box::pin(world()).await;
+    let folder = w.home.home().join("Music/Tapes");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("One.mp3"), "one").unwrap();
+    crate::app_index::install_app_with(
+        &w,
+        "tapes",
+        "Plays tapes.",
+        &format!("data: per-account\nsync:\n  dir: {}\n  items: [mp3]\n", folder.display()),
+        &crate::app_index::action("Read", "read", true, "echo read"),
+    )
+    .await;
+    let url = "/api/skill-sync/tapes/file?name=One.mp3";
+    let mut got = Vec::new();
+    for (token, account, level) in [(HOME_PHONE, "u-owner", "admin"), (FRIENDS_PHONE, "u-friend", "edit")] {
+        let mut peer = Box::pin(phone(&w, token)).await;
+        peer.send(json!({"type": "identify", "device_token": token, "account": {"id": account}, "contract": 2}));
+        Box::pin(peer.message(|m| m["kind"] == "user_info" && m["data"]["user"]["level"] == level)).await;
+        peer.send_media(json!({"type": "get", "id": url, "url": url}));
+        let begun = Box::pin(peer.message(|m| m["id"] == json!(url))).await;
+        got.push(json!([begun["status"], begun["size"]]));
+    }
+    assert_eq!(got[0], json!([200, 3]), "the owner's own phone");
+    assert_ne!(got[1], json!([200, 3]), "another account's");
+}

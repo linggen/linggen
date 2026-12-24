@@ -1050,12 +1050,14 @@ impl PeerLoop {
         // (`control::media_get`).
         let ctx = self.user_ctx.clone();
         let device = self.peer_actor.lock_ok().as_ref().map(|a| a.device.clone());
+        let asked_by = (self.user_ctx.tunnel_mark(), device.clone());
         let may_get = move |url: &str| control::media_get(&ctx, device.as_deref(), url);
         if media_channel::spawn_get(
             text,
             self.state.port,
             channel,
             self.media_out_tx.clone(),
+            asked_by,
             may_get,
         ) {
             return;

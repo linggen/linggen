@@ -500,8 +500,10 @@ fn is_text(content_type: &str) -> bool {
 /// every other method sends `body` as JSON. `actor_device` names the paired
 /// device asking, for handlers that keep per-device state; `level` is the
 /// standing it was judged at (`LEVEL_HEADER`), for handlers that judge
-/// within a route.
-async fn loopback(
+/// within a route. The one place a peer's request is re-issued from, the
+/// control channel's and a media `get`'s alike, so a handler learns who asks
+/// the same way of both.
+pub(super) async fn loopback(
     client: &reqwest::Client,
     (method, url, body): (&str, &str, &serde_json::Value),
     tunnel_mark: &str,
