@@ -539,6 +539,7 @@ pub(crate) async fn trigger_mission_core(
                     heard: false,
                     side: None,
                     offers: Vec::new(),
+                    card: None,
                 },
             );
         }

@@ -159,6 +159,7 @@ fn seed_row(meta: &SessionMeta, content: String) -> ChatMsg {
         heard: false,
         side: None,
         offers: Vec::new(),
+        card: None,
     }
 }
 
@@ -237,6 +238,7 @@ mod tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         }
     }
 

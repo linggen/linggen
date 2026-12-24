@@ -751,6 +751,11 @@ printed is an answer, not a failure), and no fault of the run. One rule
 decides, on the page: `ui/src/lib/toolFold.mts`. Live, a finished reply and
 after a reload fold alike, so the rule reads only what a saved call has.
 
+A call whose tool brought a card shows it under the call, outside the fold. The
+card is kept on the call's result row (`ChatMsg::card`) and rides the call in the
+history (`tools[].card`), so a reload draws it as it was said; the model's copy of
+the row has none of it (`skill-spec.md` § A tool that brings a card).
+
 ### Message model
 
 A row can carry user words, agent words, a tool observation or a system note.

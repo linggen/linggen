@@ -106,6 +106,7 @@ fn check_tool(
         page_only: true,
         others_read: Vec::new(),
         sound: None,
+        card: None,
         pet: false,
         remote: false,
         reach: Default::default(),

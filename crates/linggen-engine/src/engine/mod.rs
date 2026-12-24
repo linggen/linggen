@@ -64,6 +64,7 @@ mod streaming;
 pub mod suggestion;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_registries;
+pub mod tool_card;
 pub mod tool_exec;
 pub mod tool_registry;
 pub mod tool_render;
@@ -234,6 +235,7 @@ impl AgentEngine {
                     heard: false,
                     side: None,
                     offers: Vec::new(),
+                    card: None,
                 },
             )
             .await;
@@ -505,6 +507,7 @@ impl AgentEngine {
                         heard: false,
                         side: None,
                         offers: Vec::new(),
+                        card: None,
                     },
                 )
                 .await;

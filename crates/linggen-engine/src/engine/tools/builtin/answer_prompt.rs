@@ -387,7 +387,7 @@ impl Tool for AnswerPromptTool {
         })
     }
     async fn execute(&self, tools: &Tools, call: ToolCall) -> Result<ToolResult> {
-        if !tools.person_spoke || tools.delegated_session || tools.delegation_depth() > 0 {
+        if !tools.answers_a_person() {
             return Ok(ToolResult::Success(
                 "refused: only a turn started by a person can relay an answer.".into(),
             ));

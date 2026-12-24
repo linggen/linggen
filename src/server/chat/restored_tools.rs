@@ -232,6 +232,7 @@ mod tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         }
     }
     fn call(name: &str) -> ChatMsg {

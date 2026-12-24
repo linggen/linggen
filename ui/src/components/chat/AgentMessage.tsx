@@ -5,6 +5,7 @@ import { ToolFoldLine } from './ToolFoldLine';
 import type { ChatMessage, ContentBlock } from '../../types';
 import type { SpecialBlockProps } from './types';
 import { MarkdownContent } from './MarkdownContent';
+import { ToolCardView } from './ToolCardView';
 import { SubagentTreeView } from './SubagentTreeView';
 import { SubagentReports } from './SubagentReports';
 import { ContentBlockView, TurnSummaryFooter } from './ContentBlockView';
@@ -214,6 +215,8 @@ export const AgentMessage: React.FC<{
           <React.Fragment key={segmentKey(seg, idx)}>
             {fold && renderFold(fold)}
             {!folded.has(idx) && renderSegment(seg, idx)}
+            {/* Outside the fold: the calls close over their rows, never over what she shows. */}
+            {seg.card && <ToolCardView card={seg.card} />}
           </React.Fragment>
         );
       })}

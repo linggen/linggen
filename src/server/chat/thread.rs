@@ -658,6 +658,7 @@ mod tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         }
     }
 

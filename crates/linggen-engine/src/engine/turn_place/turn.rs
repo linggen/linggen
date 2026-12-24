@@ -162,6 +162,7 @@ impl AgentEngine {
         self.run_faults = Default::default();
         self.refills = Default::default();
         self.made_sound = false;
+        self.cards_shown.clear();
         let TurnSettings {
             person_spoke,
             heard,

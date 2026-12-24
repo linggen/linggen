@@ -277,6 +277,22 @@ At a shared table (`session.md`) another member reads a tool's call as labelled 
 
 `sound: <field>` names the field of the tool's JSON result that is `true` once the call has made this Mac play sound (`sound: playing` for `{"ok": true, "playing": true}`). It is the tool's word after the fact, never a promise. While a page listens through the microphone, as in a live talk (`session.md` § A live talk), it is told, and waits, so that the voice does not hear the sound.
 
+### A tool that brings a card
+
+`card: figures` says that the tool's JSON answer holds a `card` object, drawn in the chat beside the agent's words: the page shows the facts, the model tells.
+
+```json
+{"card": {"title": "Dec 2026, up to Dec 11", "view": "2026-12", "groups": [
+  {"name": null, "figures": [{"label": "Spent", "amount": "$982", "short": false}],
+   "bars": [{"label": "dining", "amount": "$500", "share": 0.51}], "note": "$40 more than usual by day 11"}]}}
+```
+
+- Data only, words and amounts already written in the person's language (`LINGGEN_LANGUAGE`). At most 6 groups, each 1–3 `figures` and up to 6 `bars`; a long name is cut, a long amount or note refuses the card. A wrong shape is no card, never an error.
+- The engine takes `card` out of every answer, so no model is sent it (an outside agent's neither); she is told in one line that it stands. The page door hands a page the answer as the script wrote it.
+- It stands only in a turn that answers a person's own words: not in a mission, a turn of the agent's own or a delegate's. The same card stands once in a turn, two at most.
+- A tap opens the tool's own app at `view`, as a tapped offer does (`linggen:view`, below).
+- One gate checks it (`SkillToolDef::take_card`), one place says it stands (`AgentEngine::card_beside`, `engine/tool_card.rs`), one component draws it by kind (`ToolCardView.tsx`). A second kind is a new case of `CardBody`. A kind the engine or the page does not know draws nothing.
+
 ### A live talk: `live.instant`
 
 ```yaml

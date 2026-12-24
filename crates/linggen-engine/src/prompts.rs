@@ -70,6 +70,7 @@ pub mod keys {
     pub const NUDGE_INVALID_JSON: &str = "system-reminder.nudge_invalid_json";
     pub const NUDGE_REPETITION: &str = "system-reminder.nudge_repetition";
     pub const NUDGE_REDUNDANT_TOOL: &str = "system-reminder.nudge_redundant_tool";
+    pub const CARD_BESIDE: &str = "system-reminder.card_beside";
     pub const NUDGE_EMPTY_SEARCH: &str = "system-reminder.nudge_empty_search";
     pub const TOOL_NOT_ALLOWED: &str = "system-reminder.tool_not_allowed";
     pub const WRITE_SAFETY_BLOCKED: &str = "system-reminder.write_safety_blocked";
@@ -514,6 +515,7 @@ mod tests {
             keys::NUDGE_INVALID_JSON,
             keys::NUDGE_REPETITION,
             keys::NUDGE_REDUNDANT_TOOL,
+            keys::CARD_BESIDE,
             keys::NUDGE_EMPTY_SEARCH,
             keys::TOOL_NOT_ALLOWED,
             keys::WRITE_SAFETY_BLOCKED,

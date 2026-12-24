@@ -159,6 +159,7 @@ pub(crate) async fn compact_session(
         heard: false,
         side: None,
         offers: Vec::new(),
+        card: None,
     };
     let mut applied = false;
     let edited = store.edit_chat_history(session_id, |now| {
@@ -256,6 +257,7 @@ mod tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         }
     }
 

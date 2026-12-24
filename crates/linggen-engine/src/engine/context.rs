@@ -88,6 +88,19 @@ impl AgentEngine {
         failed: bool,
         session_id: Option<&str>,
     ) -> anyhow::Result<()> {
+        self.persist_result(tool, rendered, failed, None, session_id).await
+    }
+
+    /// [`Self::persist_observation`] of a call that put `card` beside her
+    /// words: kept on the same row, so a reload draws it as it was said.
+    pub(crate) async fn persist_result(
+        &self,
+        tool: &str,
+        rendered: &str,
+        failed: bool,
+        card: Option<super::tool_card::ToolCard>,
+        session_id: Option<&str>,
+    ) -> anyhow::Result<()> {
         if self.tools.get_manager().is_some() {
             let aid = self
                 .agent_id
@@ -122,6 +135,7 @@ impl AgentEngine {
                     heard: false,
                     side: None,
                     offers: Vec::new(),
+                    card,
                 },
             )
             .await;
@@ -185,6 +199,7 @@ impl AgentEngine {
                 heard: false,
                 side: None,
                 offers: Vec::new(),
+                card: None,
             },
         )
         .await;
@@ -264,6 +279,7 @@ impl AgentEngine {
                         heard: false,
                         side: None,
                         offers: Vec::new(),
+                        card: None,
                     },
                 )
                 .await;

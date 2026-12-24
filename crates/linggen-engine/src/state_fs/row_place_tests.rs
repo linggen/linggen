@@ -22,6 +22,7 @@ fn row(content: &str) -> ChatMsg {
         heard: false,
         side: None,
         offers: Vec::new(),
+        card: None,
     }
 }
 

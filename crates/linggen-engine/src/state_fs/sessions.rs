@@ -458,6 +458,11 @@ pub struct ChatMsg {
     /// 2026-12-20 kept her labels as `[offer N: label]` text in `content`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<crate::perception::offer::Shown>,
+    /// A tool's result row: the card it put beside the agent's words
+    /// (`engine::tool_card`), kept as it was then. The model reads `content`,
+    /// which has none of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<crate::engine::tool_card::ToolCard>,
 }
 
 pub use super::row_author::COMPACTION_SENDER;
@@ -1502,6 +1507,7 @@ mod tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         };
         let msg2 = ChatMsg {
             run_id: None,
@@ -1520,6 +1526,7 @@ mod tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         };
         store.add_chat_message("s1", &msg1).unwrap();
         store.add_chat_message("s1", &msg2).unwrap();
@@ -1551,6 +1558,7 @@ mod tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         };
         let kept = serde_json::to_string(&row(Some("c-1-ab"))).unwrap();
         let back: ChatMsg = serde_json::from_str(&kept).unwrap();
@@ -1616,6 +1624,7 @@ mod tests {
                     heard: false,
                     side: None,
                     offers: Vec::new(),
+                    card: None,
                 },
             )
             .unwrap();
@@ -1639,6 +1648,7 @@ mod tests {
                     heard: false,
                     side: None,
                     offers: Vec::new(),
+                    card: None,
                 },
             )
             .unwrap();
@@ -1701,6 +1711,7 @@ mod tests {
                     heard: false,
                     side: None,
                     offers: Vec::new(),
+                    card: None,
                 },
             )
             .unwrap();
@@ -1761,6 +1772,7 @@ mod tests {
                     heard: false,
                     side: None,
                     offers: Vec::new(),
+                    card: None,
                 },
             )
             .unwrap();
@@ -1883,6 +1895,7 @@ mod tests {
                     heard: false,
                     side: None,
                     offers: Vec::new(),
+                    card: None,
                 },
             )
             .unwrap();

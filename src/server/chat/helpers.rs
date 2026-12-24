@@ -301,6 +301,7 @@ pub(crate) async fn persist_and_emit_with_images(
         heard: heard_mark(heard, from, via),
         side: None,
         offers: Vec::new(),
+        card: None,
     };
     keep_and_show((store, events_tx), session_id, msg, images)
 }
@@ -456,6 +457,7 @@ fn chat_row(
         heard: false,
         side: None,
         offers: Vec::new(),
+        card: None,
     }
 }
 
