@@ -292,6 +292,18 @@ The channel's account (`user.user_id`, `user_name`, `avatar_url`; on the LAN, th
 
 **The relay's word on an account.** A paired phone dials the relay on its device grant and may send its own account credential beside it (`x-linggen-account`, to the relay only). When that account owns the instance, the offer the Mac collects carries `owner: true`; an offer made with the owner's own account credential is the owner's. That is how the Mac verifies a phone's claim of its own account.
 
+### What is left alone
+
+What a person asked not to have brought up again (`agent-spec.md` § What is left alone) is one list, kept on the phone and on the Mac and joined when they meet. The phone sends its whole list on the control channel, when it connects and after its own changes:
+
+`{"type":"leave_alone","request_id","account":"<id>","have":<document>}`
+
+The Mac joins it to its own, writes, and answers `{"request_id","data":<document>}`: the list both now hold, which the phone keeps in place of its own. The join is the same from either side and changes nothing the second time. The document is `{"v":1,"topics":[…],"gone":[…],"promises":[…]}`, with the days `hardOn` and `askedOn` when there are any; its fields and the joining rules are held by `crates/linggen-engine/src/leave_alone/leave_alone_cases.json`, which both sides test against. A `have` that is not such a document, or a list that could not be written, is answered `{"request_id","error":"not joined"}` and changes nothing.
+
+Taken from the owner's own devices only, on a signed-in Mac, and the frame must name its account: none named is refused `not-identified`, another's `other-account` (`{"request_id","refused"}`), and so is a household member's phone naming its own.
+
+When the Mac's list changed, the event `leave_alone_changed` goes to every surface of that account and to no other. It carries nothing of the list: a phone that hears it sends the frame again. The phone whose frame made the change hears it too, and its next answer is the list it has. A Mac older than this frame does not answer it.
+
 ## Instance identification
 
 Each linggen instance generates a stable instance ID (stored in `~/.linggen/instance_id`). This is the "address" used by the signaling relay to route offers to the correct linggen server.

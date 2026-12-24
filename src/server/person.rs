@@ -151,6 +151,10 @@ impl Refused {
     }
 }
 
+/// The kinds of frame that must name their account: newer than contract 1,
+/// and never taken on the word of a device row alone.
+const MUST_NAME: [&str; 1] = ["leave_alone"];
+
 /// A device's request is judged as its own account. A frame a peer sends on
 /// the channel may name the linggen.dev account its sender is signed in to
 /// (`account`, contract 2): it must be the account the peer's standing
@@ -159,7 +163,9 @@ impl Refused {
 /// no account (signed out, a claim not vouched for, no device named) and
 /// `other-account` when it carries another; then nothing of the frame runs.
 /// A frame that names none (`account` absent or null: contract 1) is judged
-/// by its standing alone, as before. `identify` is where a phone states its
+/// by its standing alone, as before — but a frame carrying a person's own
+/// list ([`MUST_NAME`]) says whose it is, and one that does not is refused
+/// `not-identified`. `identify` is where a phone states its
 /// account record (`api::pair::set_device_account`), not a request. The one
 /// place a frame's account is read and compared (`person/frame_lock.rs`).
 /// `standing` is resolved only for a frame that names an account.
@@ -167,10 +173,14 @@ pub(crate) fn judge_frame_account(
     frame: &serde_json::Value,
     standing: impl FnOnce() -> Standing,
 ) -> Result<(), AccountRefused> {
-    if frame.get("type").and_then(serde_json::Value::as_str) == Some("identify") {
+    let kind = frame.get("type").and_then(serde_json::Value::as_str);
+    if kind == Some("identify") {
         return Ok(());
     }
     let named = match frame.get("account") {
+        None | Some(serde_json::Value::Null) if kind.is_some_and(|k| MUST_NAME.contains(&k)) => {
+            return Err(AccountRefused::NotIdentified);
+        }
         None | Some(serde_json::Value::Null) => return Ok(()),
         Some(named) => named.as_str(),
     };

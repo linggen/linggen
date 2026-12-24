@@ -39,6 +39,7 @@ import {
   handleRoomChat,
   handleDeviceTopic,
   handleSkillSaveChanged,
+  handleLeaveAloneChanged,
   handleQuestsChanged,
   handleAllowanceSpent,
 } from './misc';
@@ -81,6 +82,7 @@ export const eventHandlers: { [K in EventKind]: (item: UiEventByKind[K]) => void
   device_topic: handleDeviceTopic,
   skill_save_changed: handleSkillSaveChanged,
   quests_changed: handleQuestsChanged,
+  leave_alone_changed: handleLeaveAloneChanged,
   allowance_spent: handleAllowanceSpent,
 
   // Pet (Yinyue today)

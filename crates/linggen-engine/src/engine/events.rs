@@ -570,6 +570,14 @@ pub enum ServerEvent {
         #[serde(skip)]
         place: std::path::PathBuf,
     },
+    /// What `account`'s person wants left alone changed here. Told to that
+    /// account's surfaces and to no other, without what is on the list: a
+    /// phone sends its own and is answered with both joined
+    /// (`doc/webrtc-spec.md` § What is left alone).
+    LeaveAloneChanged {
+        #[serde(skip)]
+        account: crate::account::data::DataAccount,
+    },
     /// A turn was refused because the account's Linggen Cloud allowance is
     /// spent (`reason`: `"trial"` or `"monthly"`). Session-scoped, so a page
     /// whose turns run unseen (hidden kickoffs, light turns) learns it as a

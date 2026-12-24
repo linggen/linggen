@@ -3,12 +3,14 @@
 //! they asked for still comes. The list is the home account's, as a phone
 //! left it; every other rule is as in a world without one.
 
+use crate::frame_account::{phone, world_with, FRIENDS_PHONE, HOME_PHONE};
 use crate::heralds::every_row;
 use crate::missions::{beat_present, install_beacon, run_once, set_exit};
 use crate::notes::{she_writes_the_note, spoken, the_clock_moves};
 use crate::support::model::Agent;
+use crate::support::peer::Peer;
 use crate::support::{say, text, Setup, World};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 /// A world whose person asked that `topic` never be brought up.
@@ -177,4 +179,182 @@ async fn lings_finished_work_is_told_all_the_same() {
             .any(|x| x["kind"] == "pet_speak" && x["text"] == line)
     })
     .await;
+}
+
+// ---- a phone's list meets this Mac's ----
+
+/// A phone's connection, off this test's stack: two of them do not fit it.
+async fn joined_by(w: &World, token: &str) -> Box<Peer> {
+    Box::pin(async { Box::new(phone(w, token).await) }).await
+}
+
+/// What `peer` is answered to a list of one "never" about `topic`, sent as
+/// `account`.
+async fn sends(peer: &mut Peer, rid: &str, topic: &str, account: Option<&str>) -> Value {
+    let have = json!({ "v": 1, "topics": [{ "id": rid, "topic": topic, "no": "never", "at": "2026-12-20T10:00:00Z" }] });
+    let mut frame = json!({ "type": "leave_alone", "request_id": rid, "have": have });
+    if let Some(account) = account {
+        frame["account"] = json!(account);
+    }
+    peer.send(frame);
+    Box::pin(peer.message(|m| m["request_id"] == rid)).await
+}
+
+fn topics(answer: &Value) -> Vec<&str> {
+    let list = answer["data"]["topics"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    list.iter().filter_map(|t| t["topic"].as_str()).collect()
+}
+
+/// Every list kept under the Mac's home, as one text.
+fn kept(w: &World) -> String {
+    let root = w.home.linggen_home();
+    let mut dirs = vec![root.clone()];
+    let accounts = std::fs::read_dir(root.join("accounts"));
+    dirs.extend(accounts.into_iter().flatten().flatten().map(|e| e.path()));
+    let file =
+        |d: &std::path::PathBuf| std::fs::read_to_string(d.join("leave-alone/list.json")).ok();
+    dirs.iter().filter_map(file).collect()
+}
+
+fn told_of_a_change(m: &Value) -> bool {
+    m.to_string().contains("leave_alone_changed")
+}
+
+/// The owner's phone is answered with both lists joined, what it left holds
+/// here at once, and the account's surfaces hear that it changed and nothing
+/// more; the same list again changes nothing and is told to nobody.
+#[tokio::test]
+async fn the_owners_phone_and_the_mac_hold_one_list() {
+    let w = world_with(json!({})).await;
+    let mut one = joined_by(&w, HOME_PHONE).await;
+    let mut other = joined_by(&w, HOME_PHONE).await;
+    let first = sends(&mut one, "r1", "exam", Some("u-owner")).await;
+    assert_eq!(topics(&first), ["exam"], "{first}");
+    let event = other.message(told_of_a_change).await;
+    assert!(!event.to_string().contains("exam"), "{event}");
+
+    let both = sends(&mut other, "r2", "dentist", Some("u-owner")).await;
+    let mut names = topics(&both);
+    names.sort_unstable();
+    assert_eq!(names, ["dentist", "exam"], "{both}");
+    assert!(kept(&w).contains("dentist"));
+    assert!(
+        one.heard_within(Duration::from_secs(5), told_of_a_change)
+            .await
+    );
+
+    // Whatever the two changes told is heard before the same list comes again.
+    while one
+        .heard_within(Duration::from_secs(1), told_of_a_change)
+        .await
+    {}
+    let again = sends(&mut other, "r2", "dentist", Some("u-owner")).await;
+    assert_eq!(again["data"], both["data"]);
+    assert!(
+        !one.heard_within(Duration::from_secs(2), told_of_a_change)
+            .await,
+        "nothing changed"
+    );
+    never_logged_words(&w, &["exam", "dentist"]);
+}
+
+fn never_logged_words(w: &World, words: &[&str]) {
+    let log = w.engine.log();
+    let ours: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("[leave-alone]"))
+        .collect();
+    assert!(!ours.is_empty(), "the join is logged");
+    assert!(
+        ours.iter().all(|l| words.iter().all(|x| !l.contains(x))),
+        "{ours:?}"
+    );
+}
+
+/// A frame that names no account, another person's phone whichever account it
+/// names, and a document that is no list: refused, and nothing is kept.
+#[tokio::test]
+async fn nobody_elses_phone_gets_or_gives_a_list() {
+    let w = world_with(json!({ "u-friend": { "level": "edit" } })).await;
+    let mut owner = joined_by(&w, HOME_PHONE).await;
+    let mut friend = joined_by(&w, FRIENDS_PHONE).await;
+    let unnamed = sends(&mut owner, "r1", "exam", None).await;
+    assert_eq!(
+        unnamed,
+        json!({ "request_id": "r1", "refused": "not-identified" })
+    );
+    let wrong = sends(&mut owner, "r2", "exam", Some("u-friend")).await;
+    assert_eq!(
+        wrong,
+        json!({ "request_id": "r2", "refused": "other-account" })
+    );
+    let as_owner = sends(&mut friend, "r3", "exam", Some("u-owner")).await;
+    assert_eq!(
+        as_owner,
+        json!({ "request_id": "r3", "refused": "other-account" })
+    );
+    let as_self = sends(&mut friend, "r4", "exam", Some("u-friend")).await;
+    assert_eq!(
+        as_self,
+        json!({ "request_id": "r4", "refused": "other-account" })
+    );
+    let bad = json!({ "type": "leave_alone", "request_id": "r5", "account": "u-owner", "have": ["exam"] });
+    owner.send(bad);
+    let bad = owner.message(|m| m["request_id"] == "r5").await;
+    assert_eq!(bad, json!({ "request_id": "r5", "error": "not joined" }));
+    assert_eq!(kept(&w), "");
+
+    // The owner's list changes: the other account's phone is told nothing.
+    let good = sends(&mut owner, "r6", "exam", Some("u-owner")).await;
+    assert_eq!(topics(&good), ["exam"]);
+    let heard = friend.heard_within(Duration::from_secs(2), told_of_a_change);
+    assert!(!heard.await);
+    let before = kept(&w);
+
+    // A phone that says it is now somebody no relay vouched for is not them.
+    let claim = json!({ "type": "identify", "device_token": HOME_PHONE, "account": { "id": "u-pal" }, "contract": 2 });
+    owner.send(claim);
+    for account in ["u-pal", "u-owner"] {
+        let claimed = sends(&mut owner, account, "dentist", Some(account)).await;
+        assert_eq!(
+            claimed,
+            json!({ "request_id": account, "refused": "not-identified" })
+        );
+    }
+    assert_eq!(kept(&w), before);
+}
+
+/// A signed-out Mac has nobody whose list it is.
+#[tokio::test]
+async fn a_signed_out_mac_takes_no_list() {
+    let w = world_with(json!({})).await;
+    let account = w.home.linggen_home().join("account.toml");
+    std::fs::remove_file(account).unwrap();
+    let mut owner = joined_by(&w, HOME_PHONE).await;
+    let answer = sends(&mut owner, "r1", "exam", Some("u-owner")).await;
+    assert!(
+        answer["refused"].is_string() && answer.get("data").is_none(),
+        "{answer}"
+    );
+    assert_eq!(kept(&w), "");
+}
+
+/// A list that does not read is kept aside, and the phone's is the list.
+#[tokio::test]
+async fn a_broken_list_is_set_aside_when_a_phone_comes() {
+    let w = world_with(json!({})).await;
+    let dir = w.home.linggen_home().join("leave-alone");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("list.json"), "{ not a list").unwrap();
+    let mut owner = joined_by(&w, HOME_PHONE).await;
+    let answer = sends(&mut owner, "r1", "exam", Some("u-owner")).await;
+    assert_eq!(topics(&answer), ["exam"]);
+    let texts: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .collect();
+    assert!(texts.iter().any(|t| t == "{ not a list"), "{texts:?}");
 }
