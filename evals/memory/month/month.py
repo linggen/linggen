@@ -69,7 +69,8 @@ def composed(o, message):
     """The recorded request with this message in it, on this message's day."""
     place = "code" if message["place"] == "code" else "home"
     text = (o.dir / f"request-{place}.json").read_text()
-    today = datetime.date.today()
+    # The day it was recorded, not today: a run may go on past midnight.
+    today = datetime.date.fromisoformat(re.search(r"as of (\d{4}-\d\d-\d\d) \d\d:\d\d", text)[1])
     day = datetime.date.fromisoformat(message["day"])
     for form in ("%Y-%m-%d", "%A", "%B %d, %Y", "%a %b %d %Y"):
         text = text.replace(today.strftime(form), day.strftime(form))
@@ -258,7 +259,7 @@ def ask(o):
             if time.time() > o.end:
                 return print("stopped; run again to go on")
             start = time.time()
-            _, ms = w.chat(q["ask"])
+            _, ms = w.chat(q["ask"], wait=300, or_leave=True)
             came = [l for m in ms if m["from_id"] == "memory-recall" for l in LINE.findall(m["content"])]
             found = [m["content"] for m in ms if m["from_id"] == "system" and "memory_search: success" in m["content"]]
             reply = [m["content"] for m in ms if m["from_id"] == "ling" and not m["content"].startswith("{")][-1:]

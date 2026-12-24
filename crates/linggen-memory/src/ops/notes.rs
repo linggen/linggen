@@ -8,6 +8,9 @@
 //!   note names the fact that says it; when that fact is replaced by a newer one
 //!   the note follows ([`follow`]), and when the person forgets it the note goes too
 //!   ([`deleted`]). Recalled unasked, the two are one row ([`folded`]).
+//! - **No fact without its notes**: a fact written from a note that does not
+//!   exist is refused ([`taken`]). A local model had skipped the page and told of
+//!   a phone and a sore back nobody had mentioned, ids and all.
 //! - **Nothing vanishes silently** ([`Settled`]): a page is closed only when
 //!   each of its life notes is in a fact or was dropped with a reason, which the
 //!   day's record keeps. A run that will not say is asked [`ASKED`] times; then
@@ -21,6 +24,7 @@ use crate::memory::hybrid::Hit;
 use crate::memory::store::cosine_similarity;
 use crate::memory::{AccountScope, Filters, Memory as Row, Origin, SortOrder, Tier};
 use crate::ops::memory::dto::{fact_public, AddRequest};
+use crate::ops::memory::write::locate_row;
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
@@ -36,6 +40,8 @@ const ASKED: u32 = 2;
 const NO_REASON: &str = "the run gave no reason";
 /// Said when an agent deleted a fact whose notes still say it.
 const NOTES_LEFT: &str = "The notes this fact was written from are still there. If the person asked to forget it, delete them too; if not, the fact was no copy of them: write it again.";
+/// Said when the dream names a note that is not there.
+const UNREAD: &str = "Nothing was written. Open the day's page (remember_day, page=open) and write only what its rows say, with their ids.";
 /// A reason is one line.
 const MAX_WHY: usize = 160;
 
@@ -166,9 +172,10 @@ pub(crate) async fn page(
 
 /// The notes the dream writes this long-term fact from, taken out of its
 /// call: those it names in `notes`, and any it names in `replace_ids`, since a
-/// note is never replaced by its fact. Only the writer's own. The fact is
-/// then in the dream's words, so that a later night may write it anew, unless
-/// it is one note word for word.
+/// note is never replaced by its fact. Only the writer's own. An id that names
+/// no row refuses the write: the fact was made from a note nobody wrote. It is
+/// in the dream's words, so that a later night may write it anew, unless it is
+/// one note word for word.
 pub(crate) async fn taken(
     state: &Memory,
     req: &mut AddRequest,
@@ -188,10 +195,14 @@ pub(crate) async fn taken(
     req.replace_ids.retain(|id| !ids.contains(id));
     let mut verbatim = false;
     for id in named {
-        let note = state.episodic.get(&id).await?;
-        let Some(note) = note.filter(|n| whose.admits(n) && is_life_note(n)) else {
-            continue;
+        let Some(note) = locate_row(state, &id).await?.filter(|n| whose.admits(n)) else {
+            return Err(MemError::bad_request(format!(
+                "NO SUCH NOTE: {id}. {UNREAD}"
+            )));
         };
+        if !is_life_note(&note) {
+            continue;
+        }
         verbatim |= note.content.trim() == req.content.trim();
         if !ids.contains(&id) {
             ids.push(id);

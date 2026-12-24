@@ -172,14 +172,17 @@ class World:
         found = [p for p in (self.home / ".linggen").rglob("messages.jsonl") if sid in str(p)]
         return lines(found[0]) if found else []
 
-    def chat(self, say, sid=None, root=None, wait=1500):
-        """One turn with Ling, to its end. Returns the session and its messages."""
+    def chat(self, say, sid=None, root=None, wait=1500, or_leave=False):
+        """One turn with Ling, to its end, or, with `or_leave`, as far as it got: she may be
+        waiting for a yes nobody gives. Returns the session and its messages."""
         sid = self.api("POST", "/api/chat", {"project_root": str(root or self.home), "agent_id": "ling",
                                              "message": say, "session_id": sid})["session_id"]
         end, idle = time.time() + wait, 0
         time.sleep(1)
         while idle < 4:
             if time.time() > end:
+                if or_leave:
+                    break
                 raise RuntimeError("the turn did not end in time")
             run = self.api("GET", "/api/sessions/running?session_id=" + sid)
             idle = 0 if (run.get("turn") or run.get("tasks") or run.get("subagents")) else idle + 1

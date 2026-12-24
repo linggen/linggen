@@ -290,6 +290,33 @@ async fn a_note_is_never_replaced_by_its_fact() {
     assert_eq!(kept["fact"]["from"], json!("user"), "{kept}");
 }
 
+/// A fact told from a note nobody wrote is refused, and nothing is written.
+#[tokio::test]
+async fn a_fact_from_a_note_that_is_not_there_is_refused() {
+    let m = Mem::start().await;
+    let day = days_ago(3);
+    let slept = note(&m, &day, "Alex goes to bed without the phone").await;
+    let made_up = json!({"id": "cUg1vXsN9s"});
+    let (status, refused) = fact(
+        &m,
+        &day,
+        "Phone: a new one is ordered.",
+        &[&slept, &made_up],
+        &[],
+    )
+    .await;
+    assert_eq!(status, 400, "{refused}");
+    let why = refused["error"].as_str().unwrap();
+    assert!(why.starts_with("NO SUCH NOTE: cUg1vXsN9s."), "{why}");
+    assert!(m
+        .ok("list", json!({"tier": "semantic"}))
+        .await
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert_eq!(under(&m, &slept).await, Value::Null);
+}
+
 /// Another person's note is not put under the owner's fact.
 #[tokio::test]
 async fn a_note_of_another_account_stays_its_own() {

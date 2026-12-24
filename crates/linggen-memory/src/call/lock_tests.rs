@@ -251,11 +251,6 @@ const UNFILTERED: &[(&str, &str)] = &[
         "ops/tasks.rs",
         "let Some(row) = state.episodic.get(id).await?.filter(|r| whose.admits(r)) else {",
     ),
-    // A note the dream says a fact was written from: `admits` on the next line.
-    (
-        "ops/notes.rs",
-        "let note = state.episodic.get(&id).await?;",
-    ),
     // The user-voice guard reads only rows the write already admitted.
     (
         "ops/memory/voice.rs",

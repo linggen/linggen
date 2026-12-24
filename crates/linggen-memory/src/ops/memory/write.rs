@@ -205,7 +205,7 @@ async fn locate_rows(
 }
 
 /// One row by id, semantic table first.
-async fn locate_row(state: &Memory, id: &str) -> Result<Option<Row>, MemError> {
+pub(in crate::ops) async fn locate_row(state: &Memory, id: &str) -> Result<Option<Row>, MemError> {
     for store in stores_for_read(state, None) {
         if let Some(row) = store.get(id).await? {
             return Ok(Some(row));
