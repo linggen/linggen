@@ -106,9 +106,7 @@ impl AgentEngine {
         allowed: Option<&HashSet<String>>,
         purpose: PromptPurpose,
     ) -> String {
-        let now = chrono::Local::now()
-            .format("%A, %Y-%m-%d, %H:%M")
-            .to_string();
+        let now = super::day_and_time(chrono::Local::now());
         let zone = super::local_timezone();
         let mut out = self.voice_text(keys::VOICE_NOW, &[("now", &now), ("zone", &zone)]);
         if let Some(world) = self.world_note(allowed, purpose) {

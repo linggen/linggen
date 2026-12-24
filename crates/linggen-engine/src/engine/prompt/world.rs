@@ -70,11 +70,7 @@ impl AgentEngine {
 /// When a block was read, as a reader of the thread sees it later.
 fn as_of(secs: u64) -> String {
     chrono::DateTime::from_timestamp(secs as i64, 0)
-        .map(|t| {
-            t.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M")
-                .to_string()
-        })
+        .map(|t| super::day_and_time(t.with_timezone(&chrono::Local)))
         .unwrap_or_default()
 }
 

@@ -501,8 +501,8 @@ sides are Ling: the same soul, memory, place, gate and thread.
 
 One world, one memory. Each app may declare a **world line**, a short,
 non-private reading of what is true now. Every session a person is in reads
-that world rather than loading every app or its log. It rides as a dated
-system note, not in the stable prompt. The unattended and trust boundaries
+that world rather than loading every app or its log. It rides as a
+system note dated with its weekday (kept anew on a new day), not in the stable prompt. The unattended and trust boundaries
 in the table still apply. The room and an agent's open notes, where offered,
 are live context, not thread history. See [perception](perception-spec.md)
 for the world, presence and the activity log.

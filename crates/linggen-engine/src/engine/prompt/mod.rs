@@ -78,6 +78,12 @@ fn get_os_version() -> String {
         .clone()
 }
 
+/// The moment as a model is told it, typed and aloud, with its weekday: from
+/// "2026-12-24" alone one made the next Friday the 26th.
+fn day_and_time(at: chrono::DateTime<chrono::Local>) -> String {
+    at.format("%A, %Y-%m-%d, %H:%M").to_string()
+}
+
 /// Best-effort IANA timezone name (e.g. "America/Halifax") from the
 /// `/etc/localtime` symlink. Falls back to "unknown" where it can't be read.
 /// Stable for the process lifetime, so it's safe in the cached prompt prefix.
