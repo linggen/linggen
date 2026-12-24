@@ -138,9 +138,10 @@ fn owner_memory_from_fetched(
         None => store.render_or_fallback(keys::CORE_MEMORY_BLOCK_EMPTY, &[]),
     };
     let block = format!(
-        "{head}{}\n\n{}",
+        "{head}{}\n\n{}\n{}",
         store.render_or_fallback(keys::CORE_MEMORY_SHARED, &[]),
-        ling_mem::reminders::RULES_TEXT
+        ling_mem::reminders::RULES_TEXT,
+        ling_mem::reminders::PERSON_GOES_ON
     );
     OwnerMemory { block, start_note, answered }
 }
@@ -415,6 +416,7 @@ mod tests {
         let note = built.start_note.expect("start_note present");
         assert_eq!(note, "[memory-start core=1 index=2]\n## Profile\n- Alex (id=a)");
         assert!(built.block.contains("## Profile\n- Alex (id=a)"));
+        assert!(built.block.ends_with(ling_mem::reminders::PERSON_GOES_ON), "after the task rules");
 
         // Empty store still answered cleanly (cacheable), with no start_note chip.
         let empty = super::owner_memory_from_fetched(

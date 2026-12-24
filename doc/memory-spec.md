@@ -630,6 +630,16 @@ must be easy to write, hard to miss, and visible to the person.
     so the other tasks in the commit still move). The message names the
     holder (host and the first eight characters of its session) and how long
     ago the row was last written.
+  - **The person goes on in another chat** (2026-12-24, after a new Linggen
+    chat minutes later was told the person's own report was NOT YOURS): the
+    claim stands between agents at work at the same time. A write passes, and
+    takes the task, when the writer is a Linggen chat the person talks in and
+    the holder is a session of the same engine with no run and no background
+    work going (`AgentManager::person_goes_on`, asked through
+    `Memory::set_goes_on`). A running holder, a holder the engine does not know
+    (Claude Code, Codex, another machine) and a delegated run or mission as the
+    writer are guarded as before. Linggen's agents read it as one line after
+    the rules block (`reminders::PERSON_GOES_ON`).
   - Passes: the same session; a write with no session (the person's page, a
     bare CLI), which leaves the last writer as it was; the dream (`dream`),
     which neither meets a hold nor becomes the last writer; any row that is

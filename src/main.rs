@@ -474,6 +474,7 @@ async fn run() -> Result<()> {
                 missions.clone(),
                 interface_mode,
             );
+            memory_host::tell_who_goes_on(manager.clone());
 
             // Boot: the first read, before any session. Every later change
             // of skills goes through `server::api::skills::skills_changed`.

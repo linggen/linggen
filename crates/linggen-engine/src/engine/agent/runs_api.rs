@@ -263,6 +263,22 @@ impl AgentManager {
             .any(|r| r.parent_run_id.is_none() && r.status == AgentRunStatus::Running)
     }
 
+    /// Whether the person goes on, in the session `writer`, with what they
+    /// began in `holder`: the first is a chat they talk in, the second a
+    /// session of this engine with no run and no background work going.
+    /// Memory asks it when a write meets a task the other session holds
+    /// (`ling_mem` `ops::memory::claim`).
+    pub fn person_goes_on(&self, writer: &str, holder: &str) -> bool {
+        let meta = |session: &str| self.global_sessions.get_session_meta(session).ok().flatten();
+        let theirs = meta(writer).is_some_and(|m| {
+            let owner = crate::engine::session_spec::hands::owner_word(&m);
+            crate::engine::prompt::world::world_rides(Some(owner), false)
+        });
+        let running = self.run_store.list_runs(Some(holder)).iter().any(|r| r.status == AgentRunStatus::Running)
+            || self.background.list_session(holder).iter().any(|t| t.is_running());
+        theirs && !running && meta(holder).is_some()
+    }
+
     pub async fn list_agent_runs(
         &self,
         _project_root: &PathBuf,
@@ -525,6 +541,34 @@ mod message_tests {
         assert!(manager
             .send_run_message("s", &root, &child, "late")
             .is_err());
+    }
+
+    /// A new chat of the person goes on with what an idle one holds; nobody
+    /// goes on with a running one's, nor with a session not of this engine,
+    /// and an `agent_run` never takes another session's work.
+    #[tokio::test]
+    async fn the_person_goes_on_from_an_idle_session_only() {
+        let manager = AgentManager::new(
+            crate::config::Config::default(),
+            None,
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            crate::engine::InterfaceMode::Web,
+        )
+        .0;
+        let id = |name: &str| format!("sess-goes-on-{}-{name}", std::process::id());
+        for (name, creator) in [("old", "user"), ("new", "user"), ("run", "external")] {
+            let meta = crate::state_fs::sessions::SessionMeta { id: id(name), creator: creator.into(), ..Default::default() };
+            manager.global_sessions.add_session(&meta).unwrap();
+        }
+        assert!(manager.person_goes_on(&id("new"), &id("old")));
+        assert!(!manager.person_goes_on(&id("run"), &id("old")), "a delegated run is not the person");
+        assert!(!manager.person_goes_on(&id("new"), "claude-code-session"), "not known to be idle");
+        let run = manager.begin_agent_run(Path::new("."), Some(&id("old")), "ling", None, None).await.unwrap();
+        assert!(!manager.person_goes_on(&id("new"), &id("old")), "at work now");
+        manager.finish_agent_run(&run, AgentRunStatus::Completed, None).await.unwrap();
+        assert!(manager.person_goes_on(&id("new"), &id("old")));
     }
 
     /// A run lives while its life is held; reaping takes its row, mailbox

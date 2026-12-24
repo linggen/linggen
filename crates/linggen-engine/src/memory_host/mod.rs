@@ -122,6 +122,16 @@ pub async fn start(port: u16) {
     });
 }
 
+/// Let the store ask the engine when the person goes on in a new chat with a
+/// task an earlier one left active ([`AgentManager::person_goes_on`]).
+///
+/// [`AgentManager::person_goes_on`]: crate::engine::agent::AgentManager::person_goes_on
+pub fn tell_who_goes_on(manager: std::sync::Arc<crate::engine::agent::AgentManager>) {
+    if let Some(Ok(served)) = HOST.get().map(|host| &host.served) {
+        served.state.set_goes_on(std::sync::Arc::new(move |writer, holder| manager.person_goes_on(writer, holder)));
+    }
+}
+
 async fn open(data_dir: &Path, port: u16) -> Result<Served, String> {
     takeover::stop_old_daemon(data_dir).await?;
     let lock = acquire_lock(data_dir.to_path_buf(), port).await?;

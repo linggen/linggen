@@ -163,6 +163,10 @@ If `task_get` is not among your tools, ignore this block.
 /// The task rules as Linggen's own agents read them in their prompt.
 pub const RULES_TEXT: &str = rules_text!();
 
+/// Said after [`RULES_TEXT`] to Linggen's own agents: a new chat of the same
+/// person is no other agent (`ops::memory::claim`, [`crate::handle::Memory::goes_on`]).
+pub const PERSON_GOES_ON: &str = "- The person asks to go on with work an earlier Linggen chat left active: it is theirs, so take it here and keep its row. It is another's only while that chat is still running.";
+
 /// Said after [`RULES_TEXT`] in Ling's own talk, where most tasks are the
 /// person's errands (`doc/memory-spec.md` § Decided 2026-12-23: which task is
 /// brought up): the three moments one comes up, and silence at any other.

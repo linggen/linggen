@@ -35,7 +35,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     let action = if notes.is_empty() { VoiceAction::Replace } else { VoiceAction::Gather };
     guard_user_voice(state, &req.replace_ids, action, warrant).await?;
     // Another session's active task is not this one's to retire.
-    claim::check_now(&losers, &writer)?;
+    claim::check_now(state, &losers, &writer)?;
 
     let skip_dedup = req.skip_dedup;
     let replace_ids = req.replace_ids.clone();
@@ -86,7 +86,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
         for store in stores_for_read(state, None) {
             if let Some(existing) = store.find_exact_content_public(&fact.content, fact.r#type, &replace_ids, &whose).await? {
                 // The row this add merges into is changed by it.
-                claim::check_now(std::slice::from_ref(&existing), &writer)?;
+                claim::check_now(state, std::slice::from_ref(&existing), &writer)?;
                 if super::settle::reopening(&existing, Some(fact.status)) {
                     super::voice::check(std::slice::from_ref(&existing), VoiceAction::Reopen, warrant)?;
                 }

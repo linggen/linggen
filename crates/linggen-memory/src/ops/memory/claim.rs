@@ -16,6 +16,11 @@
 //! - **Refused**: a write to a row whose status is `active` whose last
 //!   writer ([`Row::last_writer`]) is another session. The message names
 //!   the holder and how long ago the row was last written.
+//! - **The person goes on in another chat** (2026-12-24): the claim stands
+//!   between two agents at work at once, never between the person and what
+//!   they began a chat ago. The host says so ([`Memory::goes_on`]): the writer
+//!   is a chat the person talks in, and nothing runs in the holder's session.
+//!   A holder the host does not know (Claude Code, another machine) holds.
 //! - **Passes**: the same session; a write with no session (the person's
 //!   page, a bare CLI), which also leaves the last writer as it was; the
 //!   nightly dream (`dream`), which does not become the last writer; and a
@@ -29,6 +34,7 @@
 //!   sessions writing the same row within one request can both pass.
 
 use crate::error::MemError;
+use crate::handle::Memory;
 use crate::memory::Memory as Row;
 use crate::memory::{LastWriter, MemoryPatch, Status};
 use chrono::{DateTime, Utc};
@@ -64,30 +70,34 @@ impl Writer {
     pub(crate) fn last_writer(&self) -> Option<LastWriter> {
         self.session.clone()
     }
-
-    /// This writer is a different session from the one that holds `row`.
-    fn is_another_than(&self, held: &str) -> bool {
-        self.session.as_ref().is_some_and(|me| me.session != held)
-    }
 }
 
 /// Refuse the write when it changes one of `rows` that another session has
-/// `active`. `now` is the clock the age in the message reads.
-pub(crate) fn check(rows: &[Row], who: &Writer, now: DateTime<Utc>) -> Result<(), MemError> {
+/// `active`, unless the person `goes_on` with it (writer, holder). `now` is
+/// the clock the age in the message reads.
+fn check(
+    rows: &[Row],
+    who: &Writer,
+    now: DateTime<Utc>,
+    goes_on: impl Fn(&str, &str) -> bool,
+) -> Result<(), MemError> {
     for row in rows.iter().filter(|r| r.status == Status::Active) {
         let Some((host, session)) = row.last_writer() else {
             continue;
         };
-        if who.is_another_than(session) {
+        let Some(me) = who.session.as_ref().filter(|me| me.session != session) else {
+            continue;
+        };
+        if !goes_on(&me.session, session) {
             return Err(MemError::bad_request(refusal(row, host, session, now)));
         }
     }
     Ok(())
 }
 
-/// [`check`] with the clock of the call.
-pub(crate) fn check_now(rows: &[Row], who: &Writer) -> Result<(), MemError> {
-    check(rows, who, Utc::now())
+/// [`check`] with the clock of the call and the host's word.
+pub(crate) fn check_now(state: &Memory, rows: &[Row], who: &Writer) -> Result<(), MemError> {
+    check(rows, who, Utc::now(), |me, holder| state.goes_on(me, holder))
 }
 
 /// `session` holds `row`: the row is `active` and `session` wrote it last.
@@ -180,15 +190,15 @@ mod tests {
             (Writer::nobody(), true),    // the page, a bare CLI
             (dream, true),               // the nightly dream
         ] {
-            assert_eq!(check(std::slice::from_ref(&mine), &writer, now).is_ok(), pass, "{writer:?}");
+            assert_eq!(check(std::slice::from_ref(&mine), &writer, now, |_, _| false).is_ok(), pass, "{writer:?}");
         }
         // Not active: anyone may take or change it (the claim is todo -> active).
         for status in [Status::Todo, Status::Waiting, Status::Close, Status::None] {
             let row = task(status, Some("aaaaaaaa-1"));
-            assert!(check(&[row], &who("bbbbbbbb-2"), now).is_ok(), "{status:?}");
+            assert!(check(&[row], &who("bbbbbbbb-2"), now, |_, _| false).is_ok(), "{status:?}");
         }
         // Active but no session ever wrote it: nobody holds it.
-        assert!(check(&[task(Status::Active, None)], &who("bbbbbbbb-2"), now).is_ok());
+        assert!(check(&[task(Status::Active, None)], &who("bbbbbbbb-2"), now, |_, _| false).is_ok());
     }
 
     #[test]
@@ -198,7 +208,7 @@ mod tests {
         row.writer_host = Some("codex".into());
         row.writer_session = Some("bbbbbbbb-2".into());
         assert_eq!(row.last_writer(), Some((Some("codex"), "bbbbbbbb-2")));
-        assert!(check(std::slice::from_ref(&row), &who("aaaaaaaa-1"), Utc::now()).is_err());
+        assert!(check(std::slice::from_ref(&row), &who("aaaaaaaa-1"), Utc::now(), |_, _| false).is_err());
     }
 
     #[test]
@@ -206,7 +216,7 @@ mod tests {
         let now = Utc::now();
         let mut row = task(Status::Active, Some("aaaaaaaa-1234"));
         row.updated_at = Some(now - Duration::minutes(125));
-        let said = check(&[row], &who("bbbbbbbb-2"), now).unwrap_err().message;
+        let said = check(&[row], &who("bbbbbbbb-2"), now, |_, _| false).unwrap_err().message;
         assert!(said.contains("claude-code session aaaaaaaa"), "{said}");
         assert!(!said.contains("aaaaaaaa-1234"), "{said}");
         assert!(said.contains("2 h ago"), "{said}");
@@ -264,7 +274,6 @@ mod tests {
 
     // ── the claim through the verbs ─────────────────────────────────────────
 
-    use crate::handle::Memory;
     use serde_json::{json, Value};
     use std::sync::Arc;
 
@@ -339,6 +348,25 @@ mod tests {
         call(&state, "update", json!({"id": task.id, "status": "todo", "log_line": "back to todo, the session died"})).await.unwrap();
         call(&state, "update", by(json!({"id": task.id, "status": "active"}), "codex", "bbbbbbbb-2")).await.unwrap();
         assert_eq!(now(&state, &task.id).await.last_writer(), Some((Some("codex"), "bbbbbbbb-2")));
+    }
+
+    /// The person opens a new chat and goes on with the work an earlier chat
+    /// left active: the host says nothing runs there, so the write passes and
+    /// the new chat holds the task. A chat still at work keeps its own, and so
+    /// does a session that is not the host's.
+    #[tokio::test]
+    async fn the_person_goes_on_in_a_new_chat_and_a_running_one_keeps_its_task() {
+        let (_dir, state) = scratch().await;
+        state.set_goes_on(Arc::new(|me, holder| me == "chat-new" && holder == "chat-idle"));
+        let task = put(&state, Status::Active, Some("chat-idle")).await;
+        let line = |id: &str| json!({"id": id, "log_line": "sections two and three written"});
+        call(&state, "update", by(line(&task.id), "linggen", "agent-run")).await.unwrap_err();
+        call(&state, "update", by(line(&task.id), "linggen", "chat-new")).await.unwrap();
+        let row = now(&state, &task.id).await;
+        assert_eq!((row.last_writer(), row.status), (Some((Some("linggen"), "chat-new")), Status::Active));
+        let busy = put(&state, Status::Active, Some("chat-busy")).await;
+        let refused = call(&state, "update", by(line(&busy.id), "linggen", "chat-new")).await.unwrap_err().message;
+        assert!(refused.contains("chat-bus"), "{refused}");
     }
 
     /// An add that retires, or merges into, another session's active task.
