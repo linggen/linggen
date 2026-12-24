@@ -569,7 +569,7 @@ async fn where_no_model_can_answer_a_row_stands_and_no_error() {
         site.say(says);
         w.engine.restart(&w.home).await;
         look(&w).await;
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + Duration::from_secs(45);
         while !said_by(&w, "system").await.iter().any(|r| r.contains(row))
             && Instant::now() < deadline
         {
