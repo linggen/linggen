@@ -138,12 +138,16 @@ pub fn save_account(config: &AccountConfig) -> Result<()> {
         std::fs::create_dir_all(parent).context("create ~/.linggen")?;
     }
     let toml_str = toml::to_string_pretty(config)?;
-    std::fs::write(&path, toml_str).context("write account.toml")?;
+    // Whole or not at all: a reader must never take a half-written file for a
+    // Mac that is signed out.
+    let aside = path.with_extension(format!("toml.{}", std::process::id()));
+    std::fs::write(&aside, toml_str).context("write account.toml")?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        std::fs::set_permissions(&aside, std::fs::Permissions::from_mode(0o600))?;
     }
+    std::fs::rename(&aside, &path).context("write account.toml")?;
     invalidate_entitlement_cache();
     // The first account this Mac signs in to becomes its home (`data`).
     data::adopt_home();

@@ -591,7 +591,7 @@ async fn a_phone_over_the_lan_stands_at_its_level() {
     // set anything for is the Guest role: chat).
     set_people(&w, json!({"people": {"u-friend": {"level": "read"}}})).await;
     let health = lan.get("/api/health").await;
-    if health["contract"] != json!(2) || health["oldest_peer"] != json!(1) {
+    if health["contract"] != json!(3) || health["oldest_peer"] != json!(1) {
         wrong.push(format!("health does not say the contract: {health}"));
     }
 
@@ -971,7 +971,7 @@ async fn a_person_reaches_and_is_shown_only_the_apps_they_may_use() {
     };
     let mut wrong = Vec::new();
 
-    // Nobody set anything: the Guest role, which gives no app but Lingjing.
+    // Nobody set anything: the Guest role, which gives no app but Lingjing and DJ.
     let (status, page) = lan.send(Method::GET, "/apps/dice/index.html", None).await;
     if (status, page["error"].as_str()) != (403, Some("not_your_app")) {
         wrong.push(format!("an app's page, by default: {status} {page}"));

@@ -30,6 +30,7 @@ pub(super) fn handle_control_message(
     _channel_sessions: &mut HashMap<str0m::channel::ChannelId, String>,
     view_ctx: &mut crate::server::rtc::page_state::ViewContext,
     force_page_state: &mut bool,
+    greet: &mut Option<u32>,
     user_ctx: &crate::server::rtc::UserContext,
     actor: &super::PeerActor,
     peer_id: u64,
@@ -116,7 +117,6 @@ pub(super) fn handle_control_message(
             if resolved.is_none() && !token.is_empty() {
                 tracing::warn!("[rtc] identify with an unknown device token — staying anonymous");
             }
-            let now_identified = resolved.is_some();
             // This is the moment the Mac learns a device is on the other end,
             // on the LAN as over the relay — so it is where perception learns
             // it too. Idempotent, and silent for peers that are not devices.
@@ -128,16 +128,9 @@ pub(super) fn handle_control_message(
 
             // Every identify is answered with the greeting: what the peer is
             // now (on the LAN the Mac greeted a phone as the owner until it
-            // knew), and the level its device stands at.
-            let device = actor.lock_ok().as_ref().map(|a| a.device.clone());
-            let standing = standing_for(user_ctx, device.as_deref());
-            let unverified = device
-                .as_deref()
-                .map_or(crate::server::person::Unvouched::No, crate::server::person::unvouched_claim);
-            if let Some(mut ch) = rtc.channel(channel_id) {
-                let msg = super::user_info_msg(user_ctx, now_identified, (&standing, unverified));
-                let _ = ch.write(false, msg.to_string().as_bytes());
-            }
+            // knew), and the level its device stands at. The peer's loop
+            // sends it, and again when it changes (`PeerLoop::greet`).
+            *greet = Some(contract);
             None
         }
 

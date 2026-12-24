@@ -82,10 +82,10 @@ pub(super) type PeerActor = Arc<std::sync::Mutex<Option<crate::server::api::pair
 /// (`person::standing_of`), this Mac's contract numbers (`rtc::contract`), and
 /// what its room allows.
 ///
-/// Built in one place because it is sent twice — once when the control channel
-/// opens, and again after every `identify`, which is how a device learns its
-/// level. Two builders would be two chances to describe the same peer
-/// differently.
+/// Built in one place because it is sent when the control channel opens, after
+/// every `identify` (how a device learns its level), and again when what it
+/// said has changed ([`PeerLoop::greet_again`]). Two builders would be two
+/// chances to describe the same peer differently.
 pub(super) fn user_info_msg(
     user_ctx: &super::UserContext,
     identified: bool,
@@ -95,11 +95,22 @@ pub(super) fn user_info_msg(
     // the owner and to a room consumer, whose own it is; any other peer is
     // told its own person.
     let told = user_ctx.is_consumer() || standing.is_owner();
+    // The channel keeps the account this Mac had when it opened; an owner is
+    // told the one it has now.
+    let moved = (standing.is_owner() && !user_ctx.is_consumer())
+        .then(crate::account::load_account)
+        .flatten()
+        .filter(|now| now.user_id.as_ref().is_some_and(|id| *id != user_ctx.user_id));
+    let (user_id, user_name, avatar_url) = match moved {
+        Some(now) => (now.user_id.unwrap_or_default(), now.user_name, now.avatar_url),
+        None if told => (user_ctx.user_id.clone(), user_ctx.user_name.clone(), user_ctx.avatar_url.clone()),
+        None => (standing.person().wire(), None, None),
+    };
     let mut user = serde_json::json!({
-        "user_id": if told { user_ctx.user_id.clone() } else { standing.person().wire() },
+        "user_id": user_id,
         "user_type": user_ctx.user_type_for(identified),
-        "user_name": if told { user_ctx.user_name.clone() } else { None },
-        "avatar_url": if told { user_ctx.avatar_url.clone() } else { None },
+        "user_name": user_name,
+        "avatar_url": avatar_url,
         "level": standing.level(),
     });
     // Its claim is an account the relay has not vouched for yet: it may dial
@@ -130,6 +141,40 @@ pub(super) fn user_info_msg(
     data["contract"] = super::contract::CONTRACT.into();
     data["oldest_peer"] = super::contract::OLDEST_PEER.into();
     serde_json::json!({ "kind": "user_info", "data": data })
+}
+
+/// What a peer that has named its device was last told of itself.
+struct Greeted {
+    person: crate::server::person::Person,
+    greeting: serde_json::Value,
+    /// The contract its `identify` spoke.
+    contract: u32,
+}
+
+/// What a peer told `last` is owed, now that its greeting would be `now` for
+/// `person`.
+#[derive(Debug, PartialEq, Eq)]
+enum Owed {
+    Nothing,
+    /// The greeting, again.
+    Greeting,
+    /// A phone that takes no greeting it did not ask for is let go when it is
+    /// another person here than it was told: it connects again, says who it
+    /// is, and is greeted as what it is now.
+    Reconnect,
+}
+
+fn owed(last: &Greeted, now: &serde_json::Value, person: &crate::server::person::Person) -> Owed {
+    if last.greeting == *now {
+        return Owed::Nothing;
+    }
+    if super::contract::takes_another_greeting(last.contract) {
+        return Owed::Greeting;
+    }
+    match last.person == *person {
+        true => Owed::Nothing,
+        false => Owed::Reconnect,
+    }
 }
 
 /// Create a new WebRTC peer connection from a WHIP SDP offer.
@@ -392,6 +437,9 @@ struct PeerLoop {
     entered_sessions: HashMap<String, (bool, Instant)>,
     /// The standing this peer is judged by (`standing::PeerStanding`).
     standing: standing::PeerStanding,
+    /// What this peer was last told of itself, once it named its device
+    /// ([`PeerLoop::greet`]).
+    greeted: Option<Greeted>,
     // -- Page state push (replaces HTTP polling storm) --
     view_ctx: super::page_state::ViewContext,
     dirty_flags: u64,
@@ -583,6 +631,12 @@ async fn run_peer(
 
             // Receive async control request responses and send on data channel
             Some((rid, cid, result)) = ctrl_resp_rx.recv() => {
+                // The channel keeps its order: a phone hears that it is
+                // another person here before any answer given it as that one.
+                if let Flow::Exit = p.greet_again() {
+                    media_channel::abandon(&mut p.media_transfer).await;
+                    return Ok(());
+                }
                 match rid {
                     Some(rid) => enqueue_response(&mut p.pending_dc_writes, cid, &rid, result),
                     None => {
@@ -595,6 +649,10 @@ async fn run_peer(
 
             // Page state heartbeat — push aggregated state every 2s when dirty
             _ = page_state_interval.tick() => {
+                if let Flow::Exit = p.greet_again() {
+                    media_channel::abandon(&mut p.media_transfer).await;
+                    return Ok(());
+                }
                 p.tell_if_behind();
                 p.push_page_state_heartbeat();
             }
@@ -680,11 +738,67 @@ impl PeerLoop {
             first_request: None,
             entered_sessions: HashMap::new(),
             standing,
+            greeted: None,
             view_ctx: super::page_state::ViewContext::default(),
             dirty_flags: 0,
             behind: 0,
             force_page_state: false,
             last_page_state_at: Instant::now(),
+        }
+    }
+
+    /// The greeting as this peer stands now, resolved anew, and its person.
+    fn greeting(&self) -> (serde_json::Value, crate::server::person::Person) {
+        use crate::server::person::{unvouched_claim, Unvouched};
+        let device = self.peer_actor.lock_ok().as_ref().map(|a| a.device.clone());
+        let standing = control::standing_for(&self.user_ctx, device.as_deref());
+        let unvouched = device.as_deref().map_or(Unvouched::No, unvouched_claim);
+        let msg = user_info_msg(&self.user_ctx, device.is_some(), (&standing, unvouched));
+        (msg, standing.person().clone())
+    }
+
+    /// Answer `identify` on `channel`, spoken at `contract`, with the
+    /// greeting, and keep what it said.
+    fn greet(&mut self, channel: str0m::channel::ChannelId, contract: u32) {
+        let (greeting, person) = self.greeting();
+        self.pending_dc_writes
+            .push_back(DcWrite::text(channel, greeting.to_string()));
+        let named = self.peer_actor.lock_ok().is_some();
+        self.greeted = named.then_some(Greeted {
+            person,
+            greeting,
+            contract,
+        });
+    }
+
+    /// Tell a paired device again when what it was told of itself is no
+    /// longer so: this Mac signed in to another account or out, or its owner
+    /// changed what the person is given. Asked every 2 s, and before each
+    /// answer goes out.
+    fn greet_again(&mut self) -> Flow {
+        let (Some(last), Some(channel)) = (&self.greeted, self.control_channel_id) else {
+            return Flow::Continue;
+        };
+        let contract = last.contract;
+        let (greeting, person) = self.greeting();
+        match owed(last, &greeting, &person) {
+            Owed::Nothing => Flow::Continue,
+            Owed::Reconnect => {
+                tracing::info!("this Mac's account changed — the phone connects again to be greeted");
+                Flow::Exit
+            }
+            Owed::Greeting => {
+                let mut again = greeting.clone();
+                again["data"]["again"] = true.into();
+                self.pending_dc_writes
+                    .push_back(DcWrite::text(channel, again.to_string()));
+                self.greeted = Some(Greeted {
+                    person,
+                    greeting,
+                    contract,
+                });
+                Flow::Continue
+            }
         }
     }
 
@@ -1004,7 +1118,8 @@ impl PeerLoop {
     }
 
     fn on_control_data(&mut self, channel: str0m::channel::ChannelId, text: String) {
-        let Some(req) = handle_control_message(
+        let mut greet = None;
+        let req = handle_control_message(
             &mut self.rtc,
             channel,
             &text,
@@ -1013,10 +1128,15 @@ impl PeerLoop {
             &mut self.channel_sessions,
             &mut self.view_ctx,
             &mut self.force_page_state,
+            &mut greet,
             &self.user_ctx,
             &self.peer_actor,
             self.peer_id,
-        ) else {
+        );
+        if let Some(contract) = greet {
+            self.greet(channel, contract);
+        }
+        let Some(req) = req else {
             return;
         };
         if !self.may_make_request(channel, &req) {
@@ -1551,6 +1671,32 @@ mod greeting_tests {
         assert_eq!(msg["data"]["user"]["user_name"], "Owner Name");
         assert!(msg["data"]["user"].get("unverified_owner").is_none());
         assert!(msg["data"]["user"].get("unverified").is_none());
+    }
+
+    /// This Mac's account changed under a connected phone: one that takes
+    /// another greeting is told; one from before is let go, to be greeted as
+    /// it connects again; what did not change is not said twice.
+    #[test]
+    fn a_phone_is_told_when_it_is_another_person_here() {
+        use super::{owed, Greeted, Owed};
+        use crate::server::person::{for_test, Unvouched};
+        let ctx = crate::server::rtc::UserContext::paired();
+        let say = |s: &crate::server::person::Standing| super::user_info_msg(&ctx, true, (s, Unvouched::No));
+        let own = crate::server::person::unnamed(true);
+        let another = for_test("u-friend", PermissionMode::Chat);
+        let raised = for_test("u-friend", PermissionMode::Read);
+        let told = |s: &crate::server::person::Standing, contract| Greeted {
+            person: s.person().clone(),
+            greeting: say(s),
+            contract,
+        };
+        for (was, is) in [(&own, &another), (&another, &own)] {
+            assert_eq!(owed(&told(was, 3), &say(is), is.person()), Owed::Greeting);
+            assert_eq!(owed(&told(was, 2), &say(is), is.person()), Owed::Reconnect);
+            assert_eq!(owed(&told(was, 3), &say(was), was.person()), Owed::Nothing);
+        }
+        assert_eq!(owed(&told(&another, 3), &say(&raised), raised.person()), Owed::Greeting);
+        assert_eq!(owed(&told(&another, 2), &say(&raised), raised.person()), Owed::Nothing);
     }
 
     /// The greeting carries this Mac's contract numbers.

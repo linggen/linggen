@@ -7,6 +7,9 @@
 //! 1), it runs as before. The media channel's `put_begin` and `get` are
 //! judged the same way.
 //!
+//! When the account this Mac is signed in to changes, the phones connected to
+//! it are greeted again, before anything is answered them as the new account's.
+//!
 //! The phones reach this Mac from the LAN with their device tokens; the
 //! accounts are invented ids.
 
@@ -20,12 +23,17 @@ use crate::person_lan::lan_address;
 use crate::support::peer::Peer;
 use crate::support::{Setup, World};
 
-const HOME_PHONE: &str = "tok-e3-home-phone";
-const FRIENDS_PHONE: &str = "tok-e3-friend-phone";
+pub(crate) const HOME_PHONE: &str = "tok-e3-home-phone";
+pub(crate) const FRIENDS_PHONE: &str = "tok-e3-friend-phone";
 
 /// This Mac signed in to `u-owner`, with two phones vouched for by the
 /// relay: its own account's, and `u-friend`'s, raised to edit.
 async fn world() -> World {
+    world_with(json!({"u-friend": {"level": "edit"}})).await
+}
+
+/// [`world`], with these people set.
+pub(crate) async fn world_with(people: Value) -> World {
     World::start_with_home(
         Setup {
             lan: true,
@@ -46,9 +54,7 @@ async fn world() -> World {
                 phone("phone-friend", FRIENDS_PHONE, "u-friend"),
             ]);
             std::fs::write(root.join("paired-devices.json"), rows.to_string()).unwrap();
-            let people = json!({"version": 1, "owner": {"mine_only": []}, "people": {
-                "u-friend": {"level": "edit"},
-            }});
+            let people = json!({"version": 1, "owner": {"mine_only": []}, "people": people});
             std::fs::write(root.join("people.json"), people.to_string()).unwrap();
             std::fs::write(
                 root.join("account.toml"),
@@ -60,7 +66,7 @@ async fn world() -> World {
     .await
 }
 
-async fn phone(w: &World, token: &str) -> Peer {
+pub(crate) async fn phone(w: &World, token: &str) -> Peer {
     let base = format!("http://{}:{}", lan_address(), w.engine.port);
     Peer::connect(&base, Some(token)).await
 }
@@ -186,6 +192,84 @@ async fn a_frame_naming_another_account_keeps_nothing() {
             .await;
     };
     assert_eq!(kept["payload"], json!({"m": "E3-OWN"}), "{kept}");
+}
+
+/// This Mac signs in to `id`, as its page or another process writes it.
+pub(crate) fn sign_in(w: &World, id: &str) {
+    let toml = format!("api_token = ''\nuser_id = '{id}'\n");
+    std::fs::write(w.home.linggen_home().join("account.toml"), toml).unwrap();
+}
+
+pub(crate) fn identify(token: &str, account: &str, contract: u32) -> Value {
+    json!({"type": "identify", "device_token": token, "account": {"id": account}, "contract": contract})
+}
+
+/// A connected phone is told when this Mac signs in to another account, and
+/// again when it signs in to the phone's own: at once, before any answer
+/// given it as the other's, and once each. A phone whose own standing did not
+/// change, or that has not said who it is, hears nothing.
+#[tokio::test]
+async fn a_connected_phone_is_greeted_again_when_this_macs_account_changes() {
+    let w = world().await;
+    let greeting = |level: &'static str, again: bool| {
+        move |msg: &Value| {
+            msg["kind"] == "user_info"
+                && msg["data"]["user"]["level"] == level
+                && (msg["data"]["again"] == json!(true)) == again
+        }
+    };
+    let mut home = phone(&w, HOME_PHONE).await;
+    home.send(identify(HOME_PHONE, "u-owner", 3));
+    home.message(greeting("admin", false)).await;
+    let mut friend = phone(&w, FRIENDS_PHONE).await;
+    friend.send(identify(FRIENDS_PHONE, "u-friend", 3));
+    friend.message(greeting("edit", false)).await;
+
+    sign_in(&w, "u-third");
+    // The next answer is asked for straight away: the greeting is before it.
+    home.send(json!({"type": "http_request", "request_id": "r-1", "method": "GET", "url": "/api/health", "account": "u-owner"}));
+    let first = home
+        .message(|msg| msg["kind"] == "user_info" || msg["request_id"] == "r-1")
+        .await;
+    assert_eq!(first["data"]["again"], json!(true), "the greeting first: {first}");
+    assert_eq!(first["data"]["user"]["level"], "chat");
+    assert_ne!(first["data"]["user"]["user_id"], "u-third", "never whose Mac it is");
+    home.message(|msg| msg["request_id"] == "r-1").await;
+    let again = home.heard_within(Duration::from_secs(5), |msg| msg["kind"] == "user_info").await;
+    assert!(!again, "told once");
+    assert!(
+        !friend.heard_within(Duration::from_millis(500), |msg| msg["data"]["again"] == json!(true)).await,
+        "the friend stands as before"
+    );
+
+    sign_in(&w, "u-owner");
+    let back = home.message(greeting("admin", true)).await;
+    assert_eq!(back["data"]["user"]["user_id"], "u-owner", "{back}");
+}
+
+/// A phone from before contract 3 counts its greetings, so it is let go
+/// instead, and learns the same as it connects again: nothing is answered it
+/// on the old channel.
+#[tokio::test]
+async fn an_older_phone_is_let_go_when_it_is_another_person_here() {
+    let w = world().await;
+    let mut home = phone(&w, HOME_PHONE).await;
+    home.send(identify(HOME_PHONE, "u-owner", 2));
+    let owner = |msg: &Value| msg["kind"] == "user_info" && msg["data"]["user"]["level"] == "admin";
+    home.message(owner).await;
+    home.heard_within(Duration::from_millis(300), |_| false).await;
+
+    sign_in(&w, "u-third");
+    home.send(json!({"type": "http_request", "request_id": "r-1", "method": "GET", "url": "/api/health"}));
+    let heard = home
+        .heard_within(Duration::from_secs(5), |msg| msg["kind"] == "user_info" || msg["request_id"] == "r-1")
+        .await;
+    assert!(!heard, "neither a greeting it did not ask for nor an answer");
+
+    let mut home = phone(&w, HOME_PHONE).await;
+    home.send(identify(HOME_PHONE, "u-owner", 2));
+    home.message(|msg| msg["kind"] == "user_info" && msg["data"]["user"]["level"] == "chat")
+        .await;
 }
 
 fn sha(bytes: &[u8]) -> String {
