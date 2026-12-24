@@ -489,6 +489,17 @@ fn is_text(content_type: &str) -> bool {
         || mime == "image/svg+xml"
 }
 
+/// Send one loopback request ([`loopback_request`]).
+async fn loopback(
+    client: &reqwest::Client,
+    ask: (&str, &str, &serde_json::Value),
+    tunnel_mark: &str,
+    actor_device: Option<&str>,
+    level: crate::engine::permission::PermissionMode,
+) -> reqwest::Result<reqwest::Response> {
+    loopback_request(client, ask, tunnel_mark, actor_device, level).send().await
+}
+
 /// One loopback request to this engine's own HTTP API. GET carries no body;
 /// every other method sends `body` as JSON. `actor_device` names the paired
 /// device asking, for handlers that keep per-device state; `level` is the
@@ -496,13 +507,13 @@ fn is_text(content_type: &str) -> bool {
 /// within a route. The one place a peer's request is re-issued from, the
 /// control channel's and a media `get`'s alike, so a handler learns who asks
 /// the same way of both.
-pub(super) async fn loopback(
+pub(super) fn loopback_request(
     client: &reqwest::Client,
     (method, url, body): (&str, &str, &serde_json::Value),
     tunnel_mark: &str,
     actor_device: Option<&str>,
     level: crate::engine::permission::PermissionMode,
-) -> reqwest::Result<reqwest::Response> {
+) -> reqwest::RequestBuilder {
     let req = match method {
         "POST" => client.post(url).json(body),
         "PUT" => client.put(url).json(body),
@@ -513,11 +524,10 @@ pub(super) async fn loopback(
     let req = req
         .header(crate::server::api::pair::TUNNEL_HEADER, tunnel_mark)
         .header(crate::server::api::pair::LEVEL_HEADER, level.to_string());
-    let req = match actor_device {
+    match actor_device {
         Some(d) => req.header(crate::server::api::pair::ACTOR_DEVICE_HEADER, d),
         None => req,
-    };
-    req.send().await
+    }
 }
 
 /// How long a request waits for its peer to say which device it is, counted

@@ -221,7 +221,7 @@ pub(crate) async fn get_file(
     let Some(base) = s.dir_for(q.dir.as_deref()) else {
         return (StatusCode::BAD_REQUEST, "bad dir").into_response();
     };
-    let Some(served) = serve(&base.join(&q.name), &q.name).await else {
+    let Some(served) = serve(&base.join(&q.name), &q.name, &headers).await else {
         return (StatusCode::NOT_FOUND, "no such file").into_response();
     };
     // Only base-dir fetches count toward coverage — companions are extras.
@@ -238,13 +238,54 @@ pub(crate) async fn get_file(
 
 /// The file at `path` as an answer, called `name`; `None` when there is none.
 /// Streamed, not read whole: an item can be hundreds of MB.
-async fn serve(path: &std::path::Path, name: &str) -> Option<Response> {
-    let (file, len) = open_file(path).await?;
+///
+/// The one place a synced or shared file is answered from. A device whose
+/// download broke off asks (`asked`) for the rest: `Range: bytes=N-` with, in
+/// `If-Range`, the `ETag` its first part came with. It gets the rest only of
+/// that very file; of one changed since, or without a tag, the whole.
+async fn serve(path: &std::path::Path, name: &str, asked: &HeaderMap) -> Option<Response> {
+    use tokio::io::AsyncSeekExt;
+    let (mut file, meta) = open_file(path).await?;
+    let (len, tag) = (meta.len(), file_tag(&meta));
+    let from = rest_from(asked, &tag, len).unwrap_or(0);
+    file.seek(std::io::SeekFrom::Start(from)).await.ok()?;
     let headers = [
         (header::CONTENT_TYPE, mime_for(name).to_string()),
-        (header::CONTENT_LENGTH, len.to_string()),
+        (header::CONTENT_LENGTH, (len - from).to_string()),
+        (header::ETAG, tag),
     ];
-    Some((headers, Body::from_stream(file_chunks(file))).into_response())
+    let mut res = (headers, Body::from_stream(file_chunks(file))).into_response();
+    if from > 0 {
+        let part = format!("bytes {from}-{}/{len}", len - 1).parse().ok()?;
+        *res.status_mut() = StatusCode::PARTIAL_CONTENT;
+        res.headers_mut().insert(header::CONTENT_RANGE, part);
+    }
+    Some(res)
+}
+
+/// What names this version of a file: its length and when it was written.
+fn file_tag(meta: &std::fs::Metadata) -> String {
+    let written = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    format!("\"{:x}-{written:x}\"", meta.len())
+}
+
+/// The byte a device asks the rest from, when the part it holds is of the
+/// file named `tag`.
+fn rest_from(asked: &HeaderMap, tag: &str, len: u64) -> Option<u64> {
+    let value = |name| asked.get(name).and_then(|v| v.to_str().ok());
+    if value(header::IF_RANGE)? != tag {
+        return None;
+    }
+    let from: u64 = value(header::RANGE)?
+        .strip_prefix("bytes=")?
+        .strip_suffix('-')?
+        .parse()
+        .ok()?;
+    (from < len).then_some(from)
 }
 
 /// Read size per chunk of a streamed file.
@@ -269,11 +310,11 @@ fn file_chunks(
     })
 }
 
-/// Open a regular file for streaming, with its length.
-async fn open_file(path: &std::path::Path) -> Option<(tokio::fs::File, u64)> {
+/// Open a regular file for streaming, with what the disk says of it.
+async fn open_file(path: &std::path::Path) -> Option<(tokio::fs::File, std::fs::Metadata)> {
     let file = tokio::fs::File::open(path).await.ok()?;
     let meta = file.metadata().await.ok()?;
-    meta.is_file().then_some((file, meta.len()))
+    meta.is_file().then_some((file, meta))
 }
 
 fn mime_for(name: &str) -> &'static str {

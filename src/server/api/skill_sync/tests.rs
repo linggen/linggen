@@ -63,8 +63,8 @@ async fn file_streams_whole_and_in_order() {
     let path = d.path().join("big.bin");
     let data: Vec<u8> = (0..(STREAM_CHUNK * 3 + 17)).map(|i| i as u8).collect();
     std::fs::write(&path, &data).unwrap();
-    let (file, len) = open_file(&path).await.unwrap();
-    assert_eq!(len, data.len() as u64);
+    let (file, meta) = open_file(&path).await.unwrap();
+    assert_eq!(meta.len(), data.len() as u64);
     let mut got = Vec::new();
     let mut chunks = std::pin::pin!(file_chunks(file));
     while let Some(c) = chunks.next().await {
@@ -72,6 +72,57 @@ async fn file_streams_whole_and_in_order() {
     }
     assert_eq!(got, data);
     assert!(open_file(d.path()).await.is_none(), "a dir is not a file");
+}
+
+/// A broken-off download goes on from where it stopped, and only of the very
+/// file it began with: one changed since, or a part nobody named, is sent
+/// whole, never glued to what the device holds.
+#[tokio::test]
+async fn the_rest_of_a_file_is_only_of_that_file() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("a.mp3");
+    std::fs::write(&path, b"0123456789").unwrap();
+    let ask = |range: Option<&str>, tag: Option<&str>| {
+        let mut h = HeaderMap::new();
+        if let Some(r) = range {
+            h.insert(header::RANGE, r.parse().unwrap());
+        }
+        if let Some(t) = tag {
+            h.insert(header::IF_RANGE, t.parse().unwrap());
+        }
+        h
+    };
+    let get = |h: HeaderMap| {
+        let path = path.clone();
+        async move {
+            let r = serve(&path, "a.mp3", &h).await.unwrap();
+            let head = |n| r.headers().get(n).map(|v| v.to_str().unwrap().to_string());
+            let (status, tag) = (r.status().as_u16(), head(header::ETAG).unwrap());
+            let (len, part) = (head(header::CONTENT_LENGTH).unwrap(), head(header::CONTENT_RANGE));
+            let body = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            assert_eq!(len, body.len().to_string());
+            (status, String::from_utf8(body.to_vec()).unwrap(), part, tag)
+        }
+    };
+    let (status, body, part, tag) = get(ask(None, None)).await;
+    assert_eq!((status, body.as_str(), part), (200, "0123456789", None));
+    let (status, body, part, again) = get(ask(Some("bytes=4-"), Some(&tag))).await;
+    assert_eq!((status, body.as_str()), (206, "456789"));
+    assert_eq!((part.as_deref(), again), (Some("bytes 4-9/10"), tag.clone()));
+    for (range, tag) in [
+        (Some("bytes=4-"), None),
+        (Some("bytes=10-"), Some(tag.as_str())),
+        (Some("bytes=4-6"), Some(tag.as_str())),
+        (Some("bytes=4-"), Some("\"a-1\"")),
+    ] {
+        let (status, body, ..) = get(ask(range, tag)).await;
+        assert_eq!((status, body.as_str()), (200, "0123456789"), "{range:?} {tag:?}");
+    }
+    // The same length, written again.
+    std::fs::write(&path, b"ABCDEFGHIJ").unwrap();
+    let (status, body, _, new) = get(ask(Some("bytes=4-"), Some(&tag))).await;
+    assert_eq!((status, body.as_str()), (200, "ABCDEFGHIJ"));
+    assert_ne!(new, tag);
 }
 
 /// `/devices` lists the devices of the asker's account alone (the test

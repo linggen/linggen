@@ -197,6 +197,14 @@ Messages on the control channel:
 | Bidirectional | `heartbeat` | Keep-alive, detect disconnection |
 | Server → Client | `notification` | Global notifications (mission complete, etc.) |
 
+### Media channel
+
+One data channel (`media`) carries bulk bytes: a phone's photo uploads (`put_*`) and its downloads (`get`), one at a time each way. The frames are written down once, at the head of `src/server/rtc/peer/media_channel.rs`.
+
+- **A download goes on from where it broke off.** `get` may carry `from` (the bytes held) and `tag` (what `get_begin` named the file). When `get_begin` answers with `from`, the chunks are the rest; without it they are the whole file, and the phone starts its copy over. An engine from before this answers without it, so nothing depends on the engine's version.
+- **A download can be given up.** `get_stop` drops what is still queued; the download then ends with its own `get_end` or `get_err`.
+- **A download never holds up an answer.** All channels share one SCTP association, which sends in the order written, so whatever media is already written is ahead of the next answer. Media in the pipe is therefore bounded by time, about one second of what the link has been seen to carry (`peer/pacing.rs`), not by the 1 MiB send buffer. Over a 40 KB/s relay an answer during a song waited 35 s (median) before and 1.1 s with it; `tests/rtc_link_bench.rs` holds it.
+
 ### Session channels
 
 Name: `sess-{session_id}`. One per active session. Carries all chat events for that session — both inbound (user messages) and outbound (agent events).
