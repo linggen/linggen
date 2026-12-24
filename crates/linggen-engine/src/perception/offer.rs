@@ -61,8 +61,9 @@ impl Offer {
     }
 }
 
-/// An offer as the person sees it: her label on it. Kept on her row
-/// (`ChatMsg::offers`) and read back from it.
+/// An offer as the person sees it: her label on it, or an empty one when she
+/// named none — then the page says "Open <app>" (`petOffers.mts` `offerText`).
+/// Kept on her row (`ChatMsg::offers`) and read back from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Shown {
     pub label: String,

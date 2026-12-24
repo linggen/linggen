@@ -12,6 +12,7 @@ import React from 'react';
 import { useUiStore, type SpeechRaised } from '../stores/uiStore';
 import { needsConfirm } from '../lib/petOffers.mts';
 import { tapOnPage } from '../lib/offerTap';
+import { useOfferWords } from '../lib/offerWords';
 import type { OfferButton } from '../types/generated/OfferButton';
 import type { AskUserAnswer, PendingAskUser } from '../types';
 import { PendingAskCard } from './PendingAskCard';
@@ -120,6 +121,7 @@ async function notNow(problem: string): Promise<void> {
  *  ours: "Not now". A tool that changes anything asks once more before it
  *  runs. An app moment's line has no problem: its buttons only open. */
 const Offers: React.FC<{ raised: SpeechRaised; done: () => void }> = ({ raised, done }) => {
+  const words = useOfferWords();
   const [asking, setAsking] = React.useState<number | null>(null);
   const [busy, setBusy] = React.useState(false);
   const tap = async (i: number, o: OfferButton) => {
@@ -142,7 +144,7 @@ const Offers: React.FC<{ raised: SpeechRaised; done: () => void }> = ({ raised, 
           onClick={() => void tap(i, o)}
           className="rounded-full bg-violet-500/80 px-3 py-1 text-[12px] font-medium text-white hover:bg-violet-500 disabled:opacity-50"
         >
-          {asking === i ? `${o.label} ✓?` : o.label}
+          {asking === i ? `${words(o)} ✓?` : words(o)}
         </button>
       ))}
       {/* Only a condition is answered; the other device's where it lives. */}

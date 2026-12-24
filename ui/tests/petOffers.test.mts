@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { needsConfirm, offerRequest, outcomeOf, stripOfferMarkers } from '../src/lib/petOffers.mts';
 
 const scan = { label: 'Look what is big', kind: 'tool', skill: 'apple-shifu', tool: 'ScanDisk', args: null, tier: 'read', view: null };
@@ -35,7 +36,22 @@ test('her thread row keeps the line and the labels, never the markers', () => {
   assert.deepEqual(stripOfferMarkers('Just a line.'), { text: 'Just a line.', labels: [] });
 });
 
-import { rowOffers, tapOffer } from '../src/lib/petOffers.mts';
+import { offerText, rowOffers, tapOffer } from '../src/lib/petOffers.mts';
+import { translateFrom } from '../src/lib/i18nMatch.mts';
+
+// The table as a value: node reads no types out of a .ts data file (as aiNote.test.mts).
+const ZH = new Function(
+  readFileSync(new URL('../src/lib/strings-zh.ts', import.meta.url), 'utf8').replace(/^export const ZH[^=]*=/m, 'return '),
+)() as Record<string, string>;
+
+test('a button with no label of hers says what it opens, in the page\'s language', () => {
+  const bare = { ...files, label: '' };
+  assert.equal(offerText(files, 'Shifu'), 'Open Files');
+  assert.equal(offerText(bare, 'Shifu'), 'Open Shifu');
+  assert.equal(offerText(bare, undefined), 'Open apple-shifu');
+  assert.equal(translateFrom(ZH, offerText(bare, 'Shifu')), '打开Shifu');
+  assert.equal(translateFrom(ZH, 'Open network'), '开放网络', 'an exact entry stands before the pattern');
+});
 
 test('a chat row draws only places to open, never a tool', () => {
   assert.deepEqual(rowOffers([scan, files, clear]), [files]);

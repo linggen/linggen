@@ -34,6 +34,12 @@ export function stripOfferMarkers(text: string): { text: string; labels: string[
   return { text: rest.trim(), labels };
 }
 
+/** The words on a button: her label, else — she named none — the page's own,
+ *  a key of the page's string table ("Open {app}"). `app`: the app's shown name. */
+export function offerText(o: Pick<OfferButtonLike, 'label' | 'skill'>, app: string | undefined): string {
+  return o.label.trim() || `Open ${app || o.skill}`;
+}
+
 /** A tool that changes anything asks before it runs; a read and a place do not. */
 export function needsConfirm(o: OfferButtonLike): boolean {
   return o.kind === 'tool' && o.tier !== 'read';

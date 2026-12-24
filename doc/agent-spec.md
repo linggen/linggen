@@ -433,7 +433,9 @@ never an offer): her wake is shown those places to open, and a line she labels
 carries them as buttons on her bubble and her row; a tap opens the page at its
 view and nothing more. Only the app's own places — never a tool, never another
 app's declaration — and never on an asked moment, whose answer the turn keeps
-itself. See [perception](perception-spec.md) §5 "On an app moment".
+itself. A moment that names no key offers its app's page, and a line she did
+not label still has that button. See [perception](perception-spec.md) §5
+"On an app moment".
 
 ### Notices
 

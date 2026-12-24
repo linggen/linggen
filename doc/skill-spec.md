@@ -517,7 +517,8 @@ The same keys serve the skill's own app moments: a moment that names a key
 (`POST /api/yinyue/event {…, offers: "<key>"}`) lets her line carry that key's
 `open` entries as buttons — its `tool` entries are never offered from a moment
 (`lingjing`: `offers: { lingtian-ripe: [{open: lingtian}] }`, posted by its ripe
-mission).
+mission). Declare one only to open a certain view: a moment that names none
+already offers the app's page.
 
 ## Place
 

@@ -235,14 +235,19 @@ fn about_fits(about: &[String]) -> bool {
     about.len() <= ABOUT_MAX && about.iter().all(|k| !k.trim().is_empty() && k.len() <= ABOUT_KEY_MAX)
 }
 
-/// What a moment of `app` may offer, by the key it named: the app's own
-/// declared places to open. A key not fit to be one (empty, over 32, with a
-/// `/`, which names another device's) offers nothing — dropped, not refused.
-fn moment_offers(app: &str, key: Option<&str>) -> Vec<crate::perception::offer::Offer> {
-    let Some(key) = key.map(str::trim).filter(|k| !k.is_empty() && k.len() <= 32 && !k.contains('/')) else {
-        return Vec::new();
-    };
-    crate::perception::offer::declared_by(app, key)
+/// What a moment of `app` may offer: the app's own declared places to open
+/// under the key it named, else — when `opens`, news told outside the app that
+/// has a page — that page (Hanli 2026-12-24: 「其他消息如果有app的, 也给一个链接」).
+/// A key not fit to be one (empty, over 32, with a `/`, which names another
+/// device's) is as none.
+fn moment_offers(app: &str, key: Option<&str>, opens: bool) -> Vec<crate::perception::offer::Offer> {
+    use crate::perception::offer::{declared_by, Offer};
+    let key = key.map(str::trim).filter(|k| !k.is_empty() && k.len() <= 32 && !k.contains('/'));
+    let named = key.map(|k| declared_by(app, k)).unwrap_or_default();
+    if named.is_empty() && opens {
+        return vec![Offer::Open { skill: app.to_string(), view: None }];
+    }
+    named
 }
 
 /// An app's language tag, cut to what Linggen writes by (`language::normalize`);
@@ -318,6 +323,8 @@ pub(crate) async fn event_handler(
     // An ask is answered each time it is asked: it names nothing to say once.
     let about = if req.asked { Vec::new() } else { req.about };
     let named = !about.is_empty();
+    // At the app's own chat they are in it: nothing to open.
+    let opens = !req.asked && session.is_none() && state.manager.skills.get_skill(app).await.is_some_and(|s| s.app.is_some());
     let pushed = crate::server::yinyue_moments::push(crate::server::yinyue_moments::Moment {
         app: app.to_string(),
         text,
@@ -331,7 +338,7 @@ pub(crate) async fn event_handler(
         lang: event_language(req.lang.as_deref()),
         keep: crate::server::yinyue_moments::shelf_life(req.keep),
         news: req.news,
-        offers: moment_offers(app, req.offers.as_deref()),
+        offers: moment_offers(app, req.offers.as_deref(), opens),
         about,
     });
     match named {
@@ -719,5 +726,17 @@ mod event_language_tests {
         assert_eq!(event_language(Some("")), None);
         assert_eq!(event_language(Some("Reply in French please")), None);
         assert_eq!(event_language(Some("x".repeat(40).as_str())), None);
+    }
+
+    /// News of an app always has a way there: the app's page when it named no
+    /// usable key. An asked moment, one at the app's own chat, or an app with
+    /// no page (`opens` false) has none.
+    #[test]
+    fn news_that_names_no_place_offers_the_apps_own_page() {
+        let page = vec![crate::perception::offer::Offer::Open { skill: "no-such-app".into(), view: None }];
+        for key in [None, Some(""), Some("not-declared"), Some("other/device")] {
+            assert_eq!(super::moment_offers("no-such-app", key, true), page, "{key:?}");
+            assert!(super::moment_offers("no-such-app", key, false).is_empty(), "{key:?}");
+        }
     }
 }

@@ -282,8 +282,13 @@ phone's Mac-session viewer draws no row buttons (3.2).
 resolves among that skill's own declarations only, places to open only
 (`perception::offer::declared_by` — another skill's declaration under the same key
 and any `tool` are never offered). Her wake lists them (`offer::listed`) with the
-labelling contract; her labelled line carries them on the bubble and the row. A
-moment raises no condition: no `problem`, no "Not now", no page-in-front gate, no
+labelling contract; her labelled line carries them on the bubble and the row.
+**The way there is not left to her** (Hanli 2026-12-24): a moment that names no
+key, from an app with a page, offers that page (`moment_offers`,
+`src/server/api/yinyue.rs`) — not when it is asked or told at the app's own chat —
+and a line she labelled nothing on still opens the first page offered, in the
+page's own words, "Open <app>" (`offer_labels::shown`; `offerText`). A tool never
+shows without her words. A moment raises no condition: no `problem`, no "Not now", no page-in-front gate, no
 told record, no result turn after the tap. It joins the one offer path
 (`resident::triggers::wake_and_offer`, `Offered { offers, condition }`): only
 `condition` brings a condition's rules.

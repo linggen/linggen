@@ -76,16 +76,23 @@ pub(super) fn bind(offers: &[Offer], labels: &[(usize, String)]) -> Vec<Shown> {
     out
 }
 
-/// What a reply shows for a problem's offers, and whether the line is
-/// unlabelled — offers to show and none named. Such a line is said without
-/// buttons (`triggers::wake_and_offer`): never silent comes first.
+/// What a reply shows for the offers it was given, and whether the line is
+/// unlabelled — offers to show and none named. Whether a place can be opened
+/// is not left to her (Hanli 2026-12-24): the first page offered is then shown
+/// with no label, and the surface words it. A tool is never shown without her
+/// words for it. The line is said either way (`triggers::wake_and_offer`).
 pub(super) fn shown(offers: Option<&[Offer]>, labels: Option<&[(usize, String)]>) -> (Vec<Shown>, bool) {
     let (Some(offers), Some(labels)) = (offers, labels) else {
         return (Vec::new(), false);
     };
     let shown = bind(offers, labels);
     let unlabelled = !offers.is_empty() && shown.is_empty();
-    (shown, unlabelled)
+    if !unlabelled {
+        return (shown, false);
+    }
+    let page = offers.iter().find(|o| matches!(o, Offer::Open { .. }));
+    let bare = page.map(|o| Shown { label: String::new(), offer: o.clone() });
+    (bare.into_iter().collect(), true)
 }
 
 #[cfg(test)]
@@ -134,6 +141,17 @@ mod tests {
         assert!(!shown(Some(&o), Some(&labels("Full. [offer 1: Open Files]"))).1);
         assert!(!shown(Some(&[]), Some(&labels("Nothing can be done here."))).1, "a none-remedy line is said bare");
         assert!(!shown(None, Some(&labels("A quiet remark."))).1);
+    }
+
+    #[test]
+    fn an_unlabelled_line_still_opens_the_page_and_never_runs_a_tool() {
+        let o = offers();
+        let none = take("The mushrooms are ready.").1;
+        let (kept, unlabelled) = shown(Some(&o), Some(&none));
+        assert!(unlabelled);
+        assert_eq!(kept, vec![Shown { label: String::new(), offer: o[0].clone() }]);
+        assert!(shown(Some(&o[1..]), Some(&none)).0.is_empty(), "a tool needs her words");
+        assert!(shown(Some(&o), None).0.is_empty(), "nothing was said");
     }
 
     #[test]

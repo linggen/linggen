@@ -380,8 +380,7 @@ impl Offered<'_> {
 /// [`wake_and_speak`] for a line that may offer something: when there are
 /// offers the kickoff asks her to label one or two of them, and the bubble
 /// and her row carry them as buttons. A line she labelled no offer on is
-/// still said, bare: a line with no button is a lesser thing than a line
-/// kept from the person.
+/// still said, with the first page to open under it (`offer_labels::shown`).
 pub(super) async fn wake_and_offer(
     state: Arc<ServerState>,
     (kickoff, table): (String, Option<Table>),
@@ -441,7 +440,7 @@ async fn deliver(
         said.as_ref().map(|e| e.labels.as_slice()),
     );
     if unlabelled {
-        tracing::warn!("[yinyue-watch] a line's offers were left unlabelled — said without buttons");
+        tracing::warn!("[yinyue-watch] a line's offers were left unlabelled — said with {} page(s) to open", shown.len());
     }
     let said = said?;
     let source = unprompted_source(reach, origin);
