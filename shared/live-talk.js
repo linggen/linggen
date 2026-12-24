@@ -79,7 +79,7 @@ function meter(now) {
  * Call start from a gesture and end when the host leaves the page/session.
  * subscribe receives view snapshots; onEvent receives talk door events/codes.
  */
-export function createLiveTalk({ sessionId, app, placeText, language, pageState = () => null,
+export function createLiveTalk({ sessionId, app, placeText, pageState = () => null,
   chat = {}, consent = () => false, onEvent = () => {} }, {
   post = channelPost, sendChat = request => post('/api/chat', request),
   openSocket, openMic = openStreamingMicrophone, makePlayer = quiet => createStreamPlayer(undefined, quiet),
@@ -410,7 +410,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
             : code === 'not_subscribed' && grant.limit === 'trial_lessons' ? 'trial_lesson_used' : code);
           return;
         }
-        const opts = { openSocket, language, newTaskId: newId, onEvent: item => receive(role, item) };
+        const opts = { openSocket, newTaskId: newId, onEvent: item => receive(role, item) };
         try {
           const opener = { talk: openTalkSocket, hear: openHearSocket, speak: openSpeakSocket }[role];
           conn.sockets[role] = opener(address, opts);

@@ -3,7 +3,6 @@ import { createLiveTalk, type TalkController } from '@linggen/live-talk';
 import { requestOnPageChannel } from '../lib/channelHost';
 import { toResponse } from '../lib/channelFetch.mts';
 import { confirmDialog } from '../lib/confirmDialog';
-import { language } from '../lib/i18n';
 import { TALK_CONSENT, talkNotice } from '../lib/talkCopy.mts';
 import { talkPage, watchTalkEvents, watchTalkPage } from '../lib/talkEvents.mts';
 import { createTalkPreferences } from '../lib/talkPreferences.mts';
@@ -39,7 +38,7 @@ export function useChatTalk(sessionId: string | null | undefined, root: string |
     if (!sessionId || !person || !allowed) return;
     const account = person;
     const controller = createLiveTalk({
-      sessionId, app: app ?? undefined, language: language(),
+      sessionId, app: app ?? undefined,
       chat: { get project_root() { return effectiveProjectRoot(rootRef.current); }, get model_id() { return useUiStore.getState().sessionModel ?? undefined; } },
       consent: () => preferences.consent(account, () => confirmDialog(TALK_CONSENT)),
     }, { post });

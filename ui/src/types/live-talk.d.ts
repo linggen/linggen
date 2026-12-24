@@ -17,7 +17,6 @@ declare module '@linggen/live-talk' {
   export function createLiveTalk(options: {
     sessionId: string;
     app?: string;
-    language: string;
     consent: () => boolean | Promise<boolean>;
     chat: { project_root: string; model_id?: string };
   }, dependencies: {

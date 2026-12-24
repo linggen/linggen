@@ -1,5 +1,6 @@
 // Provider wire only. The caller owns grants, reconnects, chat turns and playback.
 // Realtime follows Lingyu's scripts/live.mjs (Alibaba); hear/speak follow the S0 probes.
+import { CAPTION_NAMES, HEARING_CONTEXT, notTheirWords } from './hearing-context.js';
 import { encodeWav, SPEECH_RATE, toBase64 } from './hold-to-talk.js';
 
 export const MIC_PIECE_MS = 100;
@@ -55,7 +56,7 @@ export const talk = Object.freeze({
   setup: ({ instruction, tools = [] }) => session({
     modalities: ['text', 'audio'], voice: LING_VOICE,
     audio: { input: { format: { type: 'pcm', sample_rate: SPEECH_RATE } }, output: { format: { type: 'pcm', sample_rate: VOICE_RATE } } },
-    input_audio_transcription: { model: ASR }, turn_detection: { type: 'smart_turn' },
+    input_audio_transcription: { model: ASR, corpus: { vocabulary: CAPTION_NAMES } }, turn_detection: { type: 'smart_turn' },
     instructions: instruction, ...(tools.length ? toolFields(tools) : {}),
   }),
   change: ({ instruction, tools = [] }) => [session({ instructions: instruction, ...toolFields(tools) })],
@@ -104,11 +105,9 @@ export const hear = Object.freeze({
   micRate: SPEECH_RATE,
   url: key => `${ROOT}/realtime?model=${ASR}&api_key=${encodeURIComponent(key)}`,
   noUsage: () => ({ seconds: 0 }),
-  setup: ({ language } = {}) => session({
+  setup: () => session({
     input_audio_format: 'pcm', sample_rate: SPEECH_RATE,
-    // The service names a language by its base code (zh, en); the page's
-    // may carry a script or region (zh-Hans, en-US).
-    input_audio_transcription: language ? { language: language.split('-')[0].toLowerCase() } : {},
+    input_audio_transcription: { corpus: { text: HEARING_CONTEXT } },
     // As measured in S0 (clean synthesized speech). Unproven in a real room:
     // tune threshold and silence by ear with a person and a fan (slice S7).
     turn_detection: { type: 'server_vad', threshold: 0, silence_duration_ms: 500 },
@@ -123,8 +122,8 @@ export const hear = Object.freeze({
       case 'input_audio_buffer.speech_started': return [{ kind: 'speech_started', at_ms: offset(frame.audio_start_ms) }];
       case 'input_audio_buffer.speech_stopped': return [{ kind: 'speech_stopped', at_ms: offset(frame.audio_end_ms) }];
       case 'conversation.item.input_audio_transcription.completed': return [{
-        kind: 'transcript', text: typeof frame.transcript === 'string' ? frame.transcript.trim() : '',
-        usage: { seconds: amount(frame.usage?.duration) },
+        kind: 'transcript', text: typeof frame.transcript === 'string' && !notTheirWords(frame.transcript) ? frame.transcript.trim() : '',
+        heardInAll: amount(frame.usage?.duration),
       }];
       case 'conversation.item.input_audio_transcription.failed': return [{ kind: 'transcription_failed' }];
       case 'error': return [{ kind: 'refused' }];
@@ -189,14 +188,19 @@ export function openTalkSocket(url, { onEvent, openSocket = browserSocket }) {
 
 // `append` takes mono 16 kHz floats (e.g. one 100 ms mic piece). No buffering
 // before ready or between calls: a larger piece is split, a smaller one sent at once.
-export function openHearSocket(key, { language, onEvent, openSocket = browserSocket }) {
+// The service tells the seconds heard since the connection began, on every line: each line's `usage` is what came since the last.
+export function openHearSocket(key, { onEvent, openSocket = browserSocket }) {
   let ready = false;
   let greeted = false;
+  let told = 0;
   const wire = wireSocket(hear.url(key), openSocket, onEvent, data => {
     for (const event of hear.meaning(data)) {
-      if (event.kind === 'greeted' && !greeted) greeted = wire.send(hear.setup({ language }));
+      if (event.kind === 'greeted' && !greeted) greeted = wire.send(hear.setup());
       if (event.kind === 'ready') ready = true;
-      onEvent(event);
+      if (event.kind !== 'transcript') { onEvent(event); continue; }
+      const { heardInAll, ...line } = event;
+      onEvent({ ...line, usage: { seconds: Math.max(0, heardInAll - told) } });
+      told = Math.max(told, heardInAll);
     }
   });
   return {

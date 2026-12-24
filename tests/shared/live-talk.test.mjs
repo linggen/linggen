@@ -300,7 +300,7 @@ test('usage retries freeze per-role sequences, with new deltas on the next seque
   r.polls[0].take({ events: [] }); await settle();
   const first = [{ role: 'hear', sequence: 0, usage: { seconds: 2 } }, { role: 'speak', sequence: 0, usage: { characters: 13 } }];
   assert.deepEqual(r.polls[0].body.usage, first);
-  r.said('嗯。', 3); r.polls[0].fail(); await settle(); await r.time(1500);
+  r.said('嗯。', 5); r.polls[0].fail(); await settle(); await r.time(1500);
   assert.deepEqual(r.polls[0].body.usage, first);
   r.polls[0].take({ events: [] }); await settle();
   const ended = r.controller.end(); await settle(); await r.time(1500); await ended;
