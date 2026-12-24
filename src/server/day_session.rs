@@ -404,7 +404,7 @@ mod tests {
 
     /// Whose a session is, is not read again on the channel's side: nothing
     /// under `rtc/` reads a session's `user_id` (a `.user_id` there is the
-    /// channel's own), and the rule is asked where these files ask it.
+    /// channel's own, or this Mac's `account`), and the rule is asked where these files ask it.
     #[test]
     fn the_channel_judges_no_session_by_itself() {
         let files = crate::server::lock_scan::production_code(&["src/server/rtc"]);
@@ -414,7 +414,7 @@ mod tests {
                 let before = code[..at].trim_end();
                 let of = before.rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
                 assert!(
-                    matches!(of, "user_ctx" | "user"),
+                    matches!(of, "user_ctx" | "user" | "account"),
                     "{file}: reads `{of}.user_id`: whose a session is, is `day_session::may_be_sent`'s to say"
                 );
             }

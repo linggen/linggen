@@ -100,9 +100,9 @@ pub(super) fn user_info_msg(
     let moved = (standing.is_owner() && !user_ctx.is_consumer())
         .then(crate::account::load_account)
         .flatten()
-        .filter(|now| now.user_id.as_ref().is_some_and(|id| *id != user_ctx.user_id));
+        .filter(|account| account.user_id.as_ref().is_some_and(|id| *id != user_ctx.user_id));
     let (user_id, user_name, avatar_url) = match moved {
-        Some(now) => (now.user_id.unwrap_or_default(), now.user_name, now.avatar_url),
+        Some(account) => (account.user_id.unwrap_or_default(), account.user_name, account.avatar_url),
         None if told => (user_ctx.user_id.clone(), user_ctx.user_name.clone(), user_ctx.avatar_url.clone()),
         None => (standing.person().wire(), None, None),
     };
