@@ -88,13 +88,13 @@ export const MemoryRecallMessage: React.FC<{ text: string }> = ({ text }) => {
                     {row.id.slice(0, 8)}
                   </button>
                 </div>
-                <div className="text-slate-700 dark:text-slate-300 break-words">
+                <div data-no-i18n className="text-slate-700 dark:text-slate-300 break-words">
                   {row.content}
                 </div>
               </div>
             ))}
             {parsed.trailer && (
-              <div className="pt-1 mt-1 border-t border-slate-200/60 dark:border-white/[0.06] text-[10px] text-slate-400 dark:text-slate-500 italic whitespace-pre-wrap">
+              <div data-no-i18n className="pt-1 mt-1 border-t border-slate-200/60 dark:border-white/[0.06] text-[10px] text-slate-400 dark:text-slate-500 italic whitespace-pre-wrap">
                 {parsed.trailer}
               </div>
             )}

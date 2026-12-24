@@ -51,8 +51,8 @@ export const MemoryToolbar: React.FC<Props> = (p) => {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox text={query.text} onSubmit={(text) => p.onChange({ text })} />
-        <Choice label="Type" value={query.type} options={TYPES} onChange={(type) => p.onChange({ type })} />
-        <Choice label="From" value={query.from} options={ORIGINS} onChange={(from) => p.onChange({ from })} />
+        <Choice label="Type" any="Type: any" value={query.type} options={TYPES} onChange={(type) => p.onChange({ type })} />
+        <Choice label="From" any="From: any" value={query.from} options={ORIGINS} onChange={(from) => p.onChange({ from })} />
         {!query.text && (
           <select aria-label="Sort" className={`${inputCls} min-h-11 md:min-h-0 !w-auto`} value={query.sort} onChange={(e) => p.onChange({ sort: e.target.value as Sort })}>
             <option value="newest">Newest</option>
@@ -91,9 +91,9 @@ const SearchBox: React.FC<{ text: string; onSubmit: (text: string) => void }> = 
   );
 };
 
-const Choice: React.FC<{ label: string; value: string; options: readonly string[]; onChange: (v: string) => void }> = ({ label, value, options, onChange }) => (
+const Choice: React.FC<{ label: string; any: string; value: string; options: readonly string[]; onChange: (v: string) => void }> = ({ label, any, value, options, onChange }) => (
   <select aria-label={label} className={`${inputCls} min-h-11 md:min-h-0 !w-auto`} value={value} onChange={(e) => onChange(e.target.value)}>
-    <option value="">{`${label}: any`}</option>
+    <option value="">{any}</option>
     {options.map((o) => <option key={o} value={o}>{rowWord(o)}</option>)}
   </select>
 );

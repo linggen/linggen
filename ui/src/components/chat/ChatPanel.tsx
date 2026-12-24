@@ -413,7 +413,7 @@ export const ChatPanel: React.FC<{
           >
             <p className="line-clamp-4 whitespace-pre-wrap break-words">
               <span className="font-medium text-slate-500 dark:text-slate-400 mr-1.5">You:</span>
-              {floatingUserMsg.text}
+              <span data-no-i18n>{floatingUserMsg.text}</span>
             </p>
           </div>
         )}
