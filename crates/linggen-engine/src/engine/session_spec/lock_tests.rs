@@ -78,6 +78,11 @@ const LISTED: &[(&str, usize, &str)] = &[
         6,
         "tests",
     ),
+    (
+        "crates/linggen-engine/src/engine/tools/builtin/agent_chat.rs",
+        1,
+        "tests",
+    ),
 ];
 
 /// Assignments to `field` (or to one of its fields, for the profile): an
