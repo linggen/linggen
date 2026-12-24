@@ -5,6 +5,7 @@ import { createLiveTalk } from '../../shared/live-talk.js';
 import '../../shared/channel.js';
 import { openStreamingMicrophone } from '../../shared/hold-to-talk.js';
 import { rig } from './live-socket-fake.mjs';
+import { MadeVoice } from './made-voice.mjs';
 
 const cases = JSON.parse(readFileSync(new URL('../../src/server/live_talk/page_cases.json', import.meta.url)));
 const promises = JSON.parse(readFileSync(new URL('../../src/server/live_talk/promise_cases.json', import.meta.url)));
@@ -13,15 +14,15 @@ const refused = (status, error) => ({ status, body: { error } });
 const settle = async () => { for (let i = 0; i < 24; i++) await Promise.resolve(); };
 const offer = { default: 'cascade', allowed: ['cascade', 'realtime'] };
 
-function room({ mode = 'cascade', door = () => undefined, page = {}, actualChannel = false, openMic, promiseCheck } = {}) {
+function room({ mode = 'cascade', door = () => undefined, page = {}, actualChannel = false, openMic, promiseCheck, realTime = false } = {}) {
   const calls = [], polls = [], sockets = [], events = [];
   const timers = new Map();
   let elapsed = 0, seq = 0, id = 0, openedMic = 0, closedMic = 0, consents = 0;
-  let liveSeat, mic, quiet, left = 0, ducked = false;
+  let liveSeat, mic, quiet, left = 0, from = 0, ducked = false;
   const player = {
-    prime() {}, playing: () => left > 0, leftMs: () => left,
+    prime() {}, playing: () => player.leftMs() > 0, leftMs: () => realTime ? Math.max(0, left - (elapsed - from)) : left,
     duck(on = true) { ducked = on; },
-    playPcm() { left += 3000; return 3000; },
+    playPcm(pcm) { if (realTime) { const ms = pcm.byteLength / 48; left = player.leftMs() + ms; from = elapsed; return ms; } left += 3000; return 3000; },
     dropQueue() { player.cut(); },
     cut() { if (left) { left = 0; quiet(); } },
     close() { player.cut(); },
@@ -71,7 +72,7 @@ function room({ mode = 'cascade', door = () => undefined, page = {}, actualChann
   });
   return {
     controller, calls, polls, sockets, events, player,
-    post, mic: () => mic(new Float32Array(1600)),
+    post, mic: (samples = new Float32Array(1600)) => mic(samples),
     micCounts: () => [openedMic, closedMic, consents], ducked: () => ducked,
     latest: () => sockets.at(-1), hear: () => sockets.findLast(s => s.url.searchParams.get('model')?.includes('asr')),
     speak: () => sockets.findLast(s => s.url.pathname.endsWith('/inference')),
@@ -650,4 +651,73 @@ test('streaming microphone uses the common worklet and releases tracks', async (
   track.onended(); assert.equal(lost, 1);
   mic.close(); mic.close();
   assert.deepEqual([stopped, closed, tap.port.onmessage, track.onended], [1, 1, null, null]);
+});
+
+// Her own voice back through the loudspeaker (her-echo.js): the two moments of a phone's log of 2026-12-24, at the page.
+const HER_LINE = '山谷里有一座很老的石桥，桥下的水一年四季都不结冰。';
+const herVoice = new MadeVoice(1, 10), hisVoice = new MadeVoice(2, 10);
+async function overHer(mode) {
+  const r = room({ mode, realTime: true });
+  await r.controller.start();
+  const wire = () => (mode === 'cascade' ? r.hear() : r.latest());
+  if (mode === 'cascade') {
+    r.aloud();
+    r.ui('token', { text: HER_LINE });
+    await settle();
+    r.task('task-started');
+    r.speak().ws.onmessage({ data: herVoice.pcm(0, 9).buffer });
+  } else {
+    r.latest().ws.receive({ type: 'response.created' });
+    r.latest().ws.receive({ type: 'response.audio_transcript.delta', delta: HER_LINE });
+    r.latest().ws.receive({ type: 'response.audio.delta', delta: Buffer.from(herVoice.pcm(0, 9)).toString('base64') });
+    r.latest().ws.receive({ type: 'response.done', response: { status: 'completed' } });
+  }
+  assert.equal(r.controller.view().speaking, true);
+  let at = 0;
+  return { r, sent: () => wire().sent.filter(f => f.type === 'input_audio_buffer.append').map(f => Buffer.from(f.audio, 'base64')),
+    async mic(ms, levels) {
+      for (let t = 0; t < ms; t += 100) { await r.time(100); at += 0.1; r.mic(MadeVoice.mic(herVoice, hisVoice, at, levels)); }
+    },
+    async taken(text) {
+      for (const type of ['speech_started', 'speech_stopped', 'committed']) wire().ws.receive({ type: `input_audio_buffer.${type}` });
+      wire().ws.receive({ type: 'conversation.item.input_audio_transcription.completed', transcript: text });
+      await settle();
+    },
+    lines: () => r.calls.filter(c => c.name === (mode === 'cascade' ? 'chat' : 'rows')).flatMap(c => c.body.rows?.filter(row => row.who === 'person').map(row => row.text) ?? [c.body.message]) };
+}
+for (const mode of offer.allowed) {
+  test(`${mode}: her echo at 0.097 goes to the service as silence, his voice as it is`, async () => {
+    const t = await overHer(mode);
+    await t.mic(2500);
+    await t.mic(1200, { echo: 0.097 });
+    await t.mic(400);
+    assert.equal(t.sent().length, 41);
+    assert.ok(t.sent().slice(25).every(piece => piece.every(v => v === 0)));
+    await t.mic(500, { voice: 0.06 });
+    assert.equal(t.sent().length, 46);
+    assert.ok(t.sent().slice(41).every(piece => piece.some(v => v !== 0)));
+    await t.r.controller.end();
+  });
+  test(`${mode}: her echo written down, misheard, is nobody's turn; the same words from them are`, async () => {
+    const t = await overHer(mode);
+    await t.mic(1500);
+    await t.mic(200, { echo: 0.04 });
+    await t.mic(500);
+    await t.taken('山古里又一座');
+    assert.deepEqual(t.lines(), []);
+    assert.equal(t.r.controller.view().speaking, true);
+    await t.mic(500, { voice: 0.06 });
+    await t.taken('山古里又一座');
+    assert.deepEqual(t.lines(), ['山古里又一座']);
+    assert.equal(t.r.controller.view().speaking, false);
+    await t.r.controller.end();
+  });
+}
+test('LOCK: every microphone piece and all of her sound go past the echo gate', () => {
+  const source = readFileSync(new URL('../../shared/live-talk.js', import.meta.url), 'utf8');
+  assert.equal(source.match(/talk\.mic\(/g).length, 1);
+  assert.equal(source.match(/\.append\(/g).length, 1);
+  assert.equal(source.match(/echo\.next\(/g).length, 1);
+  assert.equal(source.match(/makePlayer\(playerQuiet\)/g).length, 1);
+  assert.ok(source.includes('heardBy(makePlayer(playerQuiet))'));
 });

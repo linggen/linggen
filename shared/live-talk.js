@@ -1,5 +1,6 @@
 // One page's live talk. The page supplies consent and forwards its existing
 // scoped UI events (including page_state); this module owns no DOM or chat run.
+import { createEchoGate, nearHerWords } from './her-echo.js';
 import { encodeWav, micOffInSystem, openStreamingMicrophone, toBase64 } from './hold-to-talk.js';
 import { addUsage, hear, heardOf, isListening, MIC_PIECE_MS, openHearSocket, openSpeakSocket, openTalkSocket, SOUND_LATE_MS, speak, talk } from './live-wire.js';
 import { CLAUSE_CHARS, createSpokenStream, createStreamPlayer, spokenPart } from './speak-aloud.js';
@@ -87,6 +88,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   newId = () => crypto.randomUUID(),
 } = {}) {
   const listeners = new Set();
+  const echo = createEchoGate();
   let snapshot = { state: 'idle', code: null, mode: null, sessionId, heard: '', reply: '', speaking: false };
   let accepted = false;
   let muted = false;
@@ -225,7 +227,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
           if (mine !== epoch) return view();
           if (!accepted) return show({ state: 'idle', code: 'consent_declined' });
         }
-        player = makePlayer(playerQuiet);
+        player = heardBy(makePlayer(playerQuiet));
         player.prime();
       } catch {
         releaseMedia();
@@ -423,6 +425,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     if (!conn || seat.connection !== conn) return;
     seat.connection = null;
     seat.uncaptioned = false;
+    echo.end(); // what waited there was for this connection
     conn.abort?.();
     for (const socket of Object.values(conn.sockets)) socket.close();
     seat.check = null;
@@ -432,11 +435,26 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     seat.speaks = seat.making = seat.waiting = seat.transcribing = false;
   }
 
+  // HER ECHO on a loudspeaker is no voice of theirs (her-echo.js decides whose a voice over her is, in both modes): the gate is told all
+  // that plays and all that stops here, and every microphone piece goes past it.
+  function heardBy(raw) {
+    const stop = name => () => { echo.stops(now()); raw[name](); };
+    return { ...raw, cut: stop('cut'), dropQueue: stop('dropQueue'),
+      playPcm(pcm, rate) { echo.plays(pcm, now() + raw.leftMs()); return raw.playPcm(pcm, rate); } };
+  }
+  // A caption of her own words when the page heard no voice but hers: nobody's turn.
+  const isHers = (text, hers) => !echo.heardThem() && nearHerWords(text, hers ?? '');
+
   function micPiece(samples) {
+    if (!muted) sendMic(echo.next(samples, now()));
+  }
+  function sendMic(pieces) {
     const seat = current;
-    if (muted || !seat || !ready(seat) || seat.paused || seat.handingOff || seat.engineEnded || snapshot.state === 'ending') return;
-    if (seat.mode === 'cascade') seat.connection.sockets.hear.append(samples);
-    else seat.connection.sockets.talk.send(talk.mic(toBase64(encodeWav(samples).subarray(44))));
+    if ( !seat || !ready(seat) || seat.paused || seat.handingOff || seat.engineEnded || snapshot.state === 'ending') return;
+    for (const samples of pieces) {
+      if (seat.mode === 'cascade') seat.connection.sockets.hear.append(samples);
+      else seat.connection.sockets.talk.send(talk.mic(toBase64(encodeWav(samples).subarray(44))));
+    }
   }
 
   /** `dropped`: a socket closed (the speech watchdog's stall is no drop). */
@@ -789,14 +807,17 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
       }
       case 'student_text': {
         const asks = seat.cut?.line.question?.id;
-        const filler = Boolean(seat.cut?.rest.length && isListening(item.text) && !seat.askedCards.size && !asks);
+        const hers = isHers(item.text, seat.cut?.line.text);
+        const filler = Boolean(seat.cut?.rest.length && (hers || (isListening(item.text) && !seat.askedCards.size && !asks)));
         seat.uncaptioned = false;
         untimer(seat, 'caption');
         if (filler) { untimer(seat, 'watch'); seat.waiting = false; resolveCut(seat, true); break; }
         const buffered = seat.cut?.hers.splice(0) ?? [];
         resolveCut(seat, false);
-        say(seat, 'person', tidy(item.text));
-        show({ heard: tidy(item.text) });
+        if (!hers) {
+          say(seat, 'person', tidy(item.text));
+          show({ heard: tidy(item.text) });
+        }
         for (const next of buffered) realtimeEvent(seat, next);
         break;
       }
@@ -1067,6 +1088,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   function speakEvent(seat, item) {
     if (seat.task?.id !== item.id) return;
     if (item.kind === 'audio') {
+      if (!seat.task.spokenMs) seat.herWords = tail(`${seat.herWords ?? ''} ${seat.task.text}`, 200);
       seat.task.spokenMs += player.playPcm(item.data, item.rate);
       show();
     } else if (item.kind === 'task_finished' || item.kind === 'task_failed') {
@@ -1101,9 +1123,10 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
       case 'transcription_failed': seat.speaks = seat.transcribing = false; player.duck(false); pumpSpeech(seat); show(); return;
       case 'transcript': {
         seat.speaks = seat.transcribing = false;
-        if (!item.text || isListening(item.text)) { player.duck(false); pumpSpeech(seat); show(); return; }
+        if (isHers(item.text, seat.herWords) || !item.text || isListening(item.text)) { player.duck(false); pumpSpeech(seat); show(); return; }
         seat.sendingChat = (seat.sendingChat ?? 0) + 1;
         const unheard = cutCascade(seat);
+        seat.herWords = '';
         player.duck(false);
         show({ heard: item.text });
         const request = { project_root: '', ...(app ? { skill_name: app } : {}), ...chat, session_id: seat.session,
@@ -1136,6 +1159,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   }
 
   function toggleMute() {
+    if (!muted) sendMic(echo.end());
     muted = !muted;
     return show();
   }

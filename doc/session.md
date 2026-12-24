@@ -328,6 +328,13 @@ first words, and reads a marked run aloud. A heard line may carry `unheard` (at 
 of her last reply their voice cut off, told in the same note. Her row stays
 whole.
 
+**Her own voice is not theirs.** On a loudspeaker the microphone hears her
+too. A voice over hers is compared with the sound being played before it goes
+to the service: hers goes as silence, theirs as it was, in both modes
+(`shared/her-echo.js`, the page's copy of the phone's `her_echo.dart`; both run
+`tests/shared/her_echo_cases.json`). A caption nearly her own words, when no
+other voice was heard, is nobody's line.
+
 In a coding session the realtime voice is told the project her text side
 works in (`voice.toml` `[project]`).
 
