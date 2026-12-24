@@ -13,11 +13,12 @@
 //!   by `chat::policy::turn_policy`);
 //! - whether they may use an app ([`People::may_use_app`], asked by every
 //!   way into an app and every list of apps they are shown);
+//! - whether they may read what the owner shares of an app (`people/share.rs`);
 //! - whether their next turn may start ([`People::refusal_for`]), counted
 //!   against the day's tokens they have used.
 //!
 //! The owner has no row and no limit. New members inherit the editable
-//! guest preset, initially chat and Lingjing on Linggen Cloud's model.
+//! guest preset, initially chat, Lingjing and DJ on Linggen Cloud's model.
 //! Legacy individual rows retain their previous settings. A room's guest keeps the room's own config as its
 //! ceiling (`chat::policy`), the same type, built in the same place.
 
@@ -29,7 +30,9 @@ use std::time::{Duration, Instant, SystemTime};
 use serde::{Deserialize, Serialize};
 
 mod roles;
+mod share;
 pub(crate) use roles::{Role, RoleMode};
+pub(crate) use share::NotShared;
 
 use crate::engine::permission::PermissionMode;
 use crate::server::person::{Person, DEVICE_DEFAULT, MOST_FOR_ANOTHER};
@@ -133,6 +136,9 @@ pub(crate) struct OwnerSide {
     /// Apps no one else uses.
     #[serde(default)]
     pub mine_only: Vec<String>,
+    /// Apps whose sync folder the household may read (`people/share.rs`).
+    #[serde(default, skip_serializing_if = "share::Shares::is_empty")]
+    shared: share::Shares,
 }
 
 /// The file: the owner's side, configurable roles, and each person's row.
@@ -153,7 +159,8 @@ pub(crate) struct People {
     closed: bool,
 }
 
-const VERSION: u32 = 2;
+/// 3: a new household's Guest has DJ ([`People::brought_up`]).
+const VERSION: u32 = 3;
 
 impl Default for People {
     fn default() -> Self {
@@ -178,6 +185,16 @@ fn closed_settings(arrival: Option<Arrival>) -> PersonSettings {
 }
 
 impl People {
+    /// A file kept before [`VERSION`] as it is read now: its Guest, when the
+    /// owner never edited it, is given what a new household's has. An edited
+    /// one is left as it is, and the first write settles it.
+    fn brought_up(mut self) -> Self {
+        if self.version < VERSION {
+            roles::bring_guest_up(&mut self.roles);
+        }
+        self
+    }
+
     /// All configured roles.
     pub(crate) fn roles(&self) -> &[Role] {
         &self.roles
@@ -642,7 +659,9 @@ impl Store {
     /// only once it is written is the origin told ([`Origin::made`]).
     fn read(&self, origin: &dyn Origin) -> std::io::Result<People> {
         match std::fs::read_to_string(&self.path) {
-            Ok(text) => serde_json::from_str(&text).map_err(std::io::Error::other),
+            Ok(text) => serde_json::from_str(&text)
+                .map(People::brought_up)
+                .map_err(std::io::Error::other),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 // What the owner chose is known from the origin whether or
                 // not the file can be written: a failed write keeps the
@@ -882,13 +901,14 @@ mod tests {
     }
 
     /// Nobody having set anything: falls back to the `guest` preset (chat,
-    /// `["lingjing"]`, Linggen Cloud's model).
+    /// `["lingjing", "dj"]`, Linggen Cloud's model).
     #[test]
     fn a_person_nobody_set_anything_for_falls_back_to_guest_preset() {
         let people = People::default();
-        per_account(&["lingjing", "pa-music", "pa-cfo"]);
+        per_account(&["lingjing", "dj", "pa-music", "pa-cfo"]);
         let installed = vec![
             "lingjing".to_string(),
+            "dj".to_string(),
             "pa-music".to_string(),
             "pa-cfo".to_string(),
             "home-only".to_string(),
@@ -898,7 +918,7 @@ mod tests {
         assert_eq!(
             people.ceiling_of(&friend(), &installed),
             Ceiling {
-                skills: vec!["lingjing".to_string()],
+                skills: vec!["lingjing".to_string(), "dj".to_string()],
                 models: vec![crate::provider::models::LINGGEN_CLOUD_MODEL_ID.to_string()]
             }
         );
@@ -1320,7 +1340,7 @@ mod tests {
                     "id": "guest",
                     "name": "Guest",
                     "level": "chat",
-                    "apps": ["lingjing"],
+                    "apps": ["lingjing", "dj"],
                     "models": ["qwen3.8-flash"],
                     "daily_tokens": null,
                     "default_mode": "ask",
@@ -1625,6 +1645,40 @@ mod tests {
         assert!(!loaded.may_use_app(&newcomer, "pa-music"));
     }
 
+    /// A file kept while the Guest had Lingjing alone: a Guest nobody edited
+    /// has DJ now, once — taken away after, it stays away; an edited one is
+    /// left as it is.
+    #[test]
+    fn an_unedited_guest_gains_dj_once_and_an_edited_one_is_left_alone() {
+        per_account(&["lingjing", "dj"]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("people.json");
+        let mut guest = roles::default_roles()[0].clone();
+        guest.apps = Some(vec!["lingjing".into()]);
+        let kept = |guest: &Role| {
+            let file = serde_json::json!({"version": 2, "owner": {"mine_only": []}, "roles": [guest], "people": {}});
+            std::fs::write(&path, file.to_string()).unwrap();
+            Store::at(path.clone())
+        };
+        let has_dj = |store: &Store| store.current(&Nothing).may_use_app(&friend(), "dj");
+
+        let store = kept(&guest);
+        assert!(has_dj(&store));
+        let without = guest.clone();
+        store.modify(&Nothing, |p| p.save_role(without).unwrap()).unwrap();
+        assert!(!has_dj(&Store::at(path.clone())), "the owner took it away: once is once");
+
+        for edited in [
+            Role { apps: Some(vec![]), ..guest.clone() },
+            Role { apps: Some(vec!["lingjing".into(), "cfo".into()]), ..guest.clone() },
+            Role { name: "Visitors".into(), ..guest.clone() },
+        ] {
+            let store = kept(&edited);
+            assert!(!has_dj(&store), "{edited:?}");
+            assert_eq!(store.current(&Nothing).roles()[0], edited);
+        }
+    }
+
     #[test]
     fn roles_and_assignments_persist_and_deleted_presets_stay_deleted() {
         let dir = tempfile::tempdir().unwrap();
@@ -1665,7 +1719,7 @@ mod tests {
         let newcomer = Person::for_test(Some("u-new"));
         assert_eq!(reloaded.role_id_of(&newcomer), Some("guest"));
         assert_eq!(reloaded.level_of(&newcomer), PermissionMode::Chat);
-        assert_eq!(reloaded.settings_of(&newcomer).apps, Some(vec!["lingjing".into()]));
+        assert_eq!(reloaded.settings_of(&newcomer).apps, Some(vec!["lingjing".into(), "dj".into()]));
     }
 
     #[test]
@@ -1775,6 +1829,7 @@ mod tests {
                     "the seam: every request that names an app (`judge_app`)",
                 ),
                 ("src/server/api/skills.rs", 1, "GET /api/skills"),
+                ("src/server/people/share.rs", 1, "what the owner shares of an app (`shared_reach`)"),
                 ("src/server/rtc/page_state.rs", 1, "the page state's apps"),
                 ("src/server/mac_tools.rs", 1, "the phone's tool catalog"),
                 ("src/server/mcp/app.rs", 1, "the MCP door's app tool, for the owner at this Mac"),

@@ -127,9 +127,9 @@ test('roles an older engine does not know leave everyone on their own settings',
   assert.equal(roleUnknown(person('a', 'r1'), replyRoles(now)), false);
 });
 
-test('the presets are editable data: guest is chat with lingjing and asks; family is chat, no apps, auto', () => {
+test('the presets are editable data: guest is chat with lingjing and dj, and asks; family is chat, no apps, auto', () => {
   const guest = ROLE_PRESETS.find((p) => p.key === 'guest')!.role;
-  assert.deepEqual([guest.level, guest.apps, guest.default_mode, guest.maximum_mode], ['chat', ['lingjing'], 'ask', 'ask']);
+  assert.deepEqual([guest.level, guest.apps, guest.default_mode, guest.maximum_mode], ['chat', ['lingjing', 'dj'], 'ask', 'ask']);
   const family = ROLE_PRESETS.find((p) => p.key === 'family')!.role;
   assert.deepEqual([family.level, family.apps, family.default_mode, family.maximum_mode], ['chat', [], 'auto', 'auto']);
   // A preset is an empty id: saving it creates a role.

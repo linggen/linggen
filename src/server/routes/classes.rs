@@ -55,6 +55,10 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("POST", "/api/stt", At(Chat)),
     ("GET", "/api/stt", At(Chat)),
     ("GET", "/api/user/language", At(Chat)),
+    // What the owner shares of an app, read by another account whose group has
+    // it: the app and the share are asked by name (`people::share`).
+    ("GET", "/api/skill-share/{skill}/items", At(Chat)),
+    ("GET", "/api/skill-share/{skill}/file", At(Chat)),
     // Live voice: reached at chat like hearing and her voice; the handlers
     // keep all to the owner (`api::live`, `live_talk::routes`), as
     // `/api/stt`'s do.
@@ -162,6 +166,8 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("GET", "/api/mcp/outside-apps", At(Admin)),
     ("PUT", "/api/mcp/outside-apps", At(Admin)),
     ("GET", "/api/open-lan", At(Admin)),
+    ("GET", "/api/skill-share/{skill}", At(Admin)),
+    ("PUT", "/api/skill-share/{skill}", At(Admin)),
     ("PUT", "/api/open-lan", At(Admin)),
     ("GET", "/api/uses", At(Admin)),
     ("PUT", "/api/uses", At(Admin)),

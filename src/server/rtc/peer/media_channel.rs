@@ -122,6 +122,7 @@ pub(super) fn spawn_get(
     port: u16,
     channel: str0m::channel::ChannelId,
     out: tokio::sync::mpsc::Sender<super::response::DcWrite>,
+    (tunnel_mark, device): (&'static str, Option<String>),
     may_get: impl Fn(&str) -> Option<(String, crate::engine::permission::PermissionMode)>,
 ) -> bool {
     let Ok(msg) = serde_json::from_str::<Value>(text) else {
@@ -157,12 +158,8 @@ pub(super) fn spawn_get(
     tracing::info!("[media] get {url}");
     tokio::spawn(async move {
         let client = reqwest::Client::new();
-        let resp = client
-            .get(format!("http://127.0.0.1:{port}{url}"))
-            .header(crate::server::api::pair::TUNNEL_HEADER, "1")
-            .header(crate::server::api::pair::LEVEL_HEADER, level.to_string())
-            .send()
-            .await;
+        let url = format!("http://127.0.0.1:{port}{url}");
+        let resp = super::control::loopback(&client, ("GET", &url, &Value::Null), tunnel_mark, device.as_deref(), level).await;
         let result = match resp {
             Ok(r) => relay_response(r, &id, channel, &out).await,
             Err(e) => Err(format!("fetch: {e}")),

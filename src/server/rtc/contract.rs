@@ -13,8 +13,10 @@
 /// The contract this Mac speaks. 2: a request a phone sends on the channel
 /// may name the account it is signed in to (`account`), judged in
 /// `person::judge_frame_account`; a phone at 1 names none and is judged as
-/// before.
-pub(crate) const CONTRACT: u32 = 2;
+/// before. 3: this Mac greets a phone again when what it was told of itself
+/// has changed (`peer::PeerLoop::greet_again`), and marks that greeting
+/// `again`; a phone below 3 counts its greetings and is not sent one.
+pub(crate) const CONTRACT: u32 = 3;
 
 /// The oldest phone contract this Mac still works with.
 pub(crate) const OLDEST_PEER: u32 = 1;
@@ -31,6 +33,11 @@ pub(crate) fn told(identify: &serde_json::Value) -> u32 {
 /// Whether a phone speaking `contract` is too old for this Mac.
 pub(crate) fn behind(contract: u32) -> bool {
     contract < OLDEST_PEER
+}
+
+/// Whether a phone speaking `contract` takes a greeting it did not ask for.
+pub(crate) fn takes_another_greeting(contract: u32) -> bool {
+    contract >= 3
 }
 
 /// The two numbers, as `/api/health` and the greeting carry them.
@@ -51,10 +58,11 @@ mod tests {
         assert_eq!(told(&serde_json::json!({"contract": CONTRACT})), CONTRACT);
         assert!(!behind(CONTRACT));
         assert!(!behind(1), "a phone at contract 1 still works");
+        assert!(takes_another_greeting(CONTRACT) && !takes_another_greeting(2));
         assert_eq!(told(&serde_json::json!({"contract": "1"})), 0);
         assert_eq!(
             numbers(),
-            serde_json::json!({"contract": 2, "oldest_peer": 1})
+            serde_json::json!({"contract": 3, "oldest_peer": 1})
         );
     }
 }

@@ -128,4 +128,11 @@ pub(super) fn routes() -> Routes {
             "/api/skill-sync/{skill}/have",
             post(api::skill_sync::post_have),
         )
+        // What the owner shares of an app's sync folder
+        .route(
+            "/api/skill-share/{skill}",
+            get(api::skill_sync::share::get).put(api::skill_sync::share::set),
+        )
+        .route("/api/skill-share/{skill}/items", get(api::skill_sync::share::items))
+        .route("/api/skill-share/{skill}/file", get(api::skill_sync::share::file))
 }

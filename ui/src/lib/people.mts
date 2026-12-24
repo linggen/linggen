@@ -218,7 +218,7 @@ export const ROLE_PRESETS: readonly { key: 'guest' | 'family'; label: string; ro
   {
     key: 'guest',
     label: 'Guest',
-    role: { id: '', name: 'Guest', level: 'chat', apps: ['lingjing'], models: [CLOUD_MODEL_ID], daily_tokens: null, default_mode: 'ask', maximum_mode: 'ask' },
+    role: { id: '', name: 'Guest', level: 'chat', apps: ['lingjing', 'dj'], models: [CLOUD_MODEL_ID], daily_tokens: null, default_mode: 'ask', maximum_mode: 'ask' },
   },
   {
     key: 'family',
