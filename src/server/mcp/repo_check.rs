@@ -757,16 +757,52 @@ fn the_tier_rule_is_one_constant() {
     assert!(found.is_empty(), "old tier wording in live files:\n{}", found.join("\n"));
 }
 
+/// What is noted by day is one constant (`ling_mem::reminders::NOTE_RULE`).
+/// The reminder of every turn and `memory_add`'s description take it from
+/// there; the texts that save by their own words carry it word for word, and
+/// no live file words its question another way.
+#[test]
+fn the_note_rule_is_one_text() {
+    let rule = ling_mem::reminders::NOTE_RULE;
+    assert!(ling_mem::reminders::CAPTURE_REMINDER.contains(rule));
+    let defs = catalog().tools_list(View::Local);
+    let add = defs.iter().find(|t| t["name"] == "memory_add").unwrap();
+    assert!(add["description"].as_str().unwrap().contains(rule), "memory_add does not carry the rule");
+    let references = "plugins/linggen/skills/linggen/references";
+    for file in [
+        "agents/ling.md".to_string(),
+        "agents/memory.md".to_string(),
+        format!("{references}/routing-rules.md"),
+        format!("{references}/extractor-prompt.md"),
+    ] {
+        let text = quoted_prose(&std::fs::read_to_string(root().join(&file)).unwrap());
+        assert!(text.contains(rule), "{file} does not say the note rule");
+    }
+    // The constant's own source ends where the life-event macro begins.
+    let head = rule.strip_suffix(ling_mem::reminders::LIFE_EVENT_RULE).unwrap().trim_end();
+    for path in live_files() {
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let text = quoted_prose(&text);
+        let asked = text.matches("where else could this be read in a year").count();
+        assert_eq!(asked, text.matches(head).count(), "{} words the note rule its own way", path.display());
+    }
+}
+
+/// A text as one line, its quote marks gone.
+fn quoted_prose(text: &str) -> String {
+    text.replace("\n> ", " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The life-event sentence is one constant
-/// (`ling_mem::reminders::LIFE_EVENT_RULE`), part of the tier rule. The texts
+/// (`ling_mem::reminders::LIFE_EVENT_RULE`), part of the note rule. The texts
 /// that judge or save by their own words say the same sentence: the dream's
 /// bar above all, which would undo what the rule kept. And no live file
 /// words it another way.
 #[test]
 fn the_life_event_rule_is_one_sentence() {
     let rule = ling_mem::reminders::LIFE_EVENT_RULE;
-    assert!(ling_mem::reminders::TIER_RULE.contains(rule));
-    let prose = |text: &str| text.replace("\n> ", " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(ling_mem::reminders::NOTE_RULE.contains(rule));
+    let prose = quoted_prose;
     let references = "plugins/linggen/skills/linggen/references";
     for file in [
         "agents/memory.md".to_string(),

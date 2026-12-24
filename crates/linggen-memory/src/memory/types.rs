@@ -134,7 +134,9 @@ pub struct Memory {
     pub expired_at: Option<DateTime<Utc>>,
 
     /// Id of the row that replaced this one (the merge survivor or the
-    /// digest). Set together with `expired_at`. The unpack query —
+    /// digest). Set together with `expired_at`. On a live short-term note
+    /// (no `expired_at`): the long-term fact the dream wrote it into
+    /// (`ops::notes`); the note stays, under its fact. The unpack query —
     /// "show me what this digest condensed" — is a list filtered on
     /// this field with expired rows included.
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -246,6 +248,10 @@ impl Memory {
         self.content = content;
         self.links = None;
         self.cued_at = None;
+        // A note that says something new is not yet in any fact.
+        if self.expired_at.is_none() {
+            self.superseded_by = None;
+        }
     }
 
     /// `occurred_at` if set, otherwise `created_at`. Used as the effective

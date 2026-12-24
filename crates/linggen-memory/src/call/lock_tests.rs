@@ -162,6 +162,12 @@ const SCOPES: &[(&str, &str)] = &[
         "ops/tasks.rs",
         "let filters = settle::active_rows(AccountScope::Any);",
     ),
+    // The notes under one fact: `taken` lets in only notes the fact's own
+    // writer is admitted to.
+    (
+        "ops/notes.rs",
+        "..Filters::of(AccountScope::Any)",
+    ),
     // A device's rows, to move them (`restamp`).
     (
         "memory/store.rs",

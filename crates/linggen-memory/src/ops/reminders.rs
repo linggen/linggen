@@ -19,10 +19,30 @@ use crate::ops::memory::dto::SearchRequest;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+/// What is noted by day (`doc/memory-spec.md` § "By day: what is noted";
+/// Hanli 2026-12-23: 「小事儿也都记下来」 · 「安全的做法是多记, 但不记成流水账」). THE one
+/// place that decides it. Said every turn ([`CAPTURE_REMINDER`]) and by
+/// `memory_add`'s own description, for a host with no such reminder. The texts
+/// that save by their own words (`agents/ling.md`, the scan in
+/// `agents/memory.md`, the plugin's runbooks) carry it word for word, held by
+/// the engine's repo check `the_note_rule_is_one_text`.
+#[macro_export]
+macro_rules! note_rule {
+    () => {
+        concat!(
+            "Ask of each remark, half a sentence inside a work request too: where else could this be read in a year? Nowhere → note it, small things and unsure ones too: what they did, missed, plan, buy, like or not, the people around them, what was agreed with a client or pupil; a thing or trip they have you look up is one they want: note it too. With day, names, amounts (type=fact, from=user, global:true, no status: a task is a row of its own). In code, git, a document or an app → no note. Why it was decided, what failed and how they like to work stand in no code: note them. ",
+            $crate::life_event_rule!()
+        )
+    };
+}
+
+/// [`note_rule!`], the same words.
+pub const NOTE_RULE: &str = crate::note_rule!();
+
 /// An event that changes the person's year is no passing status: it is kept,
 /// and what is needed about it later is when, where and why. THE one place
-/// that says so. It is part of [`tier_rule!`], so every surface that says the
-/// tier rule says it. The texts that judge or save by their own words (the
+/// that says so. It is the large end of [`note_rule!`], so every surface that
+/// says that rule says it. The texts that judge or save by their own words (the
 /// dream's bar in `agents/memory.md`, `agents/ling.md`, the plugin's runbooks)
 /// carry this sentence word for word, held by the engine's repo check
 /// `the_life_event_rule_is_one_sentence`; the phone's (`memory_rows.dart`)
@@ -44,9 +64,8 @@ pub const LIFE_EVENT_RULE: &str = crate::life_event_rule!();
 macro_rules! tier_rule {
     () => {
         concat!(
-            "Save with no tier (episodic): the nightly dream promotes only what is about the person or how they work everywhere and will hold for months. ",
-            $crate::life_event_rule!(),
-            " Plans, prices, release decisions, go-aheads and progress stay episodic, even in the user's words. Only \"remember this\" or a stated standing rule goes straight to semantic or core, with user_directed:true. Unsure: episodic."
+            "Save with no tier (episodic): the nightly dream decides what lasts. Plans, prices, go-aheads and progress stay episodic, even in the user's words. ",
+            "Only \"remember this\" or a stated standing rule goes straight to semantic or core, with user_directed:true."
         )
     };
 }
@@ -55,11 +74,13 @@ macro_rules! tier_rule {
 /// words.
 pub const TIER_RULE: &str = crate::tier_rule!();
 
-/// Said after every turn's recall, rows or none: keep what is worth keeping.
+/// Said after every turn's recall, rows or none: note what is to be noted.
 pub const CAPTURE_REMINDER: &str = concat!(
-    "Memory capture: before finishing this turn, recognize anything worth remembering. ",
+    "Memory comes first: call memory_add for what this message tells of them, their day or their reasons, then answer or start the work. ",
+    crate::note_rule!(),
+    " ",
     crate::tier_rule!(),
-    " Anchor relative time to absolute dates (\"last month\" → \"2026-06\"). Nothing worth keeping? Skip silently."
+    " Write dates, not \"yesterday\". Nothing to note? Say nothing of it."
 );
 
 /// What to do with a recalled row that is wrong: said under a turn's

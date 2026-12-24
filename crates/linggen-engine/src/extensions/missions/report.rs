@@ -39,6 +39,7 @@ fn memory_result(content: &str) -> Option<&str> {
 pub(crate) fn compose_memory_report(messages: &[ChatMsg]) -> Option<String> {
     let mut worklist: Option<String> = None;
     let mut remembered: Vec<String> = Vec::new();
+    let mut dropped: Vec<String> = Vec::new();
     let mut swept: Vec<String> = Vec::new();
     let mut merges = 0u64;
     let mut retired = 0u64;
@@ -50,6 +51,7 @@ pub(crate) fn compose_memory_report(messages: &[ChatMsg]) -> Option<String> {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
             continue;
         };
+        dropped.extend(dropped_lines(&v));
         if let Some(line) = remember_line(&v) {
             remembered.push(line);
         } else if let Some(line) = sweep_line(&v) {
@@ -70,6 +72,7 @@ pub(crate) fn compose_memory_report(messages: &[ChatMsg]) -> Option<String> {
     let lines: Vec<String> = worklist
         .into_iter()
         .chain(remembered)
+        .chain(dropped)
         .chain(swept)
         .chain(condensed)
         .collect();
@@ -139,6 +142,19 @@ fn remember_line(v: &serde_json::Value) -> Option<String> {
     Some(format!(
         "remembered {date}: {judged} judged, {promoted} promoted to long-term"
     ))
+}
+
+/// The notes of the person's life a page left out of every fact, each with why:
+/// `{"dropped": [{"note": "...", "why": "..."}]}` on a page's `done`.
+fn dropped_lines(v: &serde_json::Value) -> Vec<String> {
+    let Some(notes) = v.get("dropped").and_then(|d| d.as_array()) else {
+        return Vec::new();
+    };
+    let text = |n: &serde_json::Value, field: &str| n.get(field).and_then(|t| t.as_str()).unwrap_or("").to_string();
+    notes
+        .iter()
+        .map(|n| format!("left out: \"{}\" — {}", text(n, "note"), text(n, "why")))
+        .collect()
 }
 
 /// One store-state line from the daemon's `stats` response — appended
@@ -224,6 +240,15 @@ mod tests {
             side: None,
             offers: Vec::new(),
         }
+    }
+
+    /// Nothing of the person's life vanishes silently: a note left out of every
+    /// fact is in the run's report, with why.
+    #[test]
+    fn a_note_left_out_is_named_with_why() {
+        let done = r#"Tool mcp__memory__memory_upkeep: success: {"date":"2026-02-03","done":true,"closed":true,"judged":4,"promoted":1,"dropped":[{"note":"Alex had to fetch Theo at three","why":"over the same day"}],"rows":[]}"#;
+        let report = compose_memory_report(&[sys(done)]).unwrap();
+        assert!(report.contains(r#"left out: "Alex had to fetch Theo at three" — over the same day"#), "{report}");
     }
 
     #[test]

@@ -27,8 +27,20 @@ line. Each row has a `transcript` field with the flattened
 `[role]: text` content (already extracted by `ling mem scan`)
 plus a `[SESSION_CWD]: <path>` header.
 
-For each piece of durable signal in the transcript, write a row,
-applying these **exclusion** filters. Drop a candidate entirely if any
+What is noted, remark by remark (the one rule, `NOTE_RULE` in the engine):
+
+> Ask of each remark, half a sentence inside a work request too: where
+> else could this be read in a year? Nowhere → note it, small things and
+> unsure ones too: what they did, missed, plan, buy, like or not, the
+> people around them, what was agreed with a client or pupil; a thing or
+> trip they have you look up is one they want: note it too. With day,
+> names, amounts (type=fact, from=user, global:true, no status: a task is
+> a row of its own). In code, git, a document or an app → no note. Why it
+> was decided, what failed and how they like to work stand in no code:
+> note them. A life event (a move, job, birth, marriage, illness) lasts
+> too: its own row, with date, places and reason.
+
+Then apply these **exclusion** filters. Drop a candidate entirely if any
 apply:
 
 - **Re-derivable from workspace files.** Code, configs, READMEs, the
@@ -41,13 +53,11 @@ apply:
   git and the host's own session store already record that.
 
 You are the first quality gate — episodic rows are recall-visible
-immediately, not hidden until consolidation. Write a row only if a
-**future task would benefit from it**: durable signal about the user,
-their work, a decision-with-reasoning, or a reusable gotcha. Drop
-garbage. When uncertain but the content is concrete and durable-shaped,
-write it: the nightly dream (remember + forget) still makes the terminal
-promote/delete call past-TTL. The bar is "useful later", not
-"certainly permanent".
+immediately, not hidden until consolidation. Besides the notes above, a
+reusable gotcha of the work is a row. When uncertain but the content is
+concrete, write it: the nightly dream gathers a life's notes into facts and
+makes the final call. The bar is "nowhere else to be read", not "certainly
+permanent".
 
 ## Writing rules
 
@@ -56,8 +66,6 @@ promote/delete call past-TTL. The bar is "useful later", not
   breed, or date. Fabricated detail misleads every future retrieval.
 - **Stamp ages against a date, not "now".** "3-year-old cat" →
   "has a cat, age 3 as of <YYYY-MM-DD from the session date>".
-- A life event (a move, job, birth, marriage, illness) lasts too: its
-  own row, with date, places and reason.
 - **One fact per row.** Pick the narrowest correct `--type` and
   `--from`.
 

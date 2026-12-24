@@ -4,6 +4,7 @@
 
 use crate::error::MemError;
 use crate::handle::Memory;
+use crate::memory::Tier;
 use crate::ops::memory::claim;
 use crate::ops::memory::dto::{DeleteRequest, ForgetRequest, RestampRequest};
 use crate::ops::memory::{pick_store, stores_for_read};
@@ -21,9 +22,17 @@ pub(in crate::ops) async fn delete(state: &Memory, req: DeleteRequest) -> Result
             break;
         }
         // Another session's active task is not this one's to remove.
-        claim::check_now(std::slice::from_ref(&fact), &claim::Writer::of(&req.by, false))?;
+        let writer = claim::Writer::of(&req.by, false);
+        claim::check_now(std::slice::from_ref(&fact), &writer)?;
         if store.delete(&req.id).await? {
-            return Ok(json!({"id": req.id, "removed": true}));
+            let mut done = json!({"id": req.id, "removed": true});
+            if fact.tier != Tier::Episodic {
+                let by_the_person = writer.last_writer().is_none();
+                crate::ops::notes::deleted(state, &req.id, by_the_person, &mut done).await?;
+            } else if let Some(said_by) = fact.superseded_by {
+                done["still_said_by"] = json!(said_by);
+            }
+            return Ok(done);
         }
     }
     Ok(json!({"id": req.id, "removed": false}))

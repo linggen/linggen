@@ -14,7 +14,7 @@ use crate::handle::Memory;
 use crate::memory::bars::about_the_person;
 use crate::memory::store::{cosine_similarity, Cue};
 use crate::memory::{
-    uses, AccountScope, Filters, Memory as Row, MemoryStore, MemoryType, SortOrder,
+    uses, AccountScope, Filters, Memory as Row, MemoryStore, MemoryType, SortOrder, Tier,
 };
 use crate::ops::memory::dto::AccountScopeDTO;
 use chrono::Utc;
@@ -119,8 +119,8 @@ pub(in crate::ops) async fn cues(state: &Memory, req: CuesRequest) -> Result<Val
     take(state, whose, req.rows).await
 }
 
-/// The facts that wait, the newest first, never-filled ones before those the
-/// list outgrew; and the list to choose from.
+/// The facts that wait, long-term before notes, never-filled ones before those
+/// the list outgrew, the newest first; and the list to choose from.
 async fn hand_out(state: &Memory, whose: AccountScope, limit: usize) -> Result<Value, MemError> {
     let facts = Filters {
         types: vec![MemoryType::Fact, MemoryType::Preference],
@@ -130,8 +130,9 @@ async fn hand_out(state: &Memory, whose: AccountScope, limit: usize) -> Result<V
     for store in [&state.store, &state.episodic] {
         waiting.extend(store.list(&facts, SortOrder::Newest, SCAN_LIMIT, 0).await?);
     }
-    waiting.retain(|r| about_the_person(r) && waits(r));
-    waiting.sort_by_key(|r| (r.cued_at.is_some(), Reverse(r.activity_timestamp())));
+    // A note under a fact is found by its fact.
+    waiting.retain(|r| about_the_person(r) && waits(r) && (r.tier != Tier::Episodic || r.superseded_by.is_none()));
+    waiting.sort_by_key(|r| (r.tier == Tier::Episodic, r.cued_at.is_some(), Reverse(r.activity_timestamp())));
     let rows: Vec<Value> = waiting
         .iter()
         .take(limit)

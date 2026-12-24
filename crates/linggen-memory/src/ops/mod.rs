@@ -36,6 +36,7 @@ pub mod compact;
 pub mod config;
 pub mod connect;
 pub mod cues;
+pub(crate) mod notes;
 pub mod days;
 pub mod memory;
 pub mod migration;

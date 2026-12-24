@@ -2243,6 +2243,24 @@ impl MemoryStore {
         Ok(true)
     }
 
+    /// The live notes `ids` name are now said by the fact `fact`, or by none
+    /// (`ops::notes`). Bookkeeping, as [`Self::expire`] is: the clock stays.
+    /// Answers the ids found.
+    pub(crate) async fn put_in_fact(&self, ids: &[String], fact: Option<&str>) -> Result<Vec<String>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let _guard = self.write_lock.lock().await;
+        let quoted: Vec<String> = ids.iter().map(|id| format!("'{}'", escape_sql(id))).collect();
+        let live = format!("expired_at IS NULL AND id IN ({})", quoted.join(", "));
+        let mut rows = self.collect_query(self.table.query().only_if(live)).await?;
+        for row in &mut rows {
+            row.superseded_by = fact.map(str::to_string);
+        }
+        self.upsert_all(&rows).await?;
+        Ok(rows.into_iter().map(|r| r.id).collect())
+    }
+
     /// Archived-row count (`expired_at IS NOT NULL`) — surfaced in stats
     /// so the archive is visible state, never hidden state.
     pub async fn count_expired(&self, whose: &AccountScope) -> Result<usize> {

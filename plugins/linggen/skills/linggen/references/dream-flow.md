@@ -112,12 +112,23 @@ has one.
    takes. `done:true` → the day is already judged: stop. Refused (this
    machine is not the primary) → report the reason verbatim and skip
    the day.
-2. **Judge exactly these rows** (steps 3–4), nothing beyond the page.
-3. **Cluster.** Group near-duplicate rows on the same subject (per-turn
+2. **Judge exactly these rows** (steps 3–5), nothing beyond the page.
+3. **Notes of the person's life become facts.** Rows with `"life":true`, by
+   subject (the car, a trip, a client), never one row per remark: ONE
+   `memory_add` per subject, `type=fact`, `from=agent`, `tier=semantic`,
+   `global:true`, `occurred_at` the day of its latest note, `notes` the ids of
+   the notes it says, `replace_ids` the page's `facts` row about the same
+   subject (said anew with what is new). Plain name of the thing first, each
+   event with its date, names and amounts, then what is true now; only what the
+   notes say, no judgement; what repeats as one sentence with its count; at most
+   600 characters, oldest particulars shortened first. A life event or a
+   preference in their words is promoted as it is, its id in `notes`. A note
+   with nothing to know later goes into `dropped` with why (step 6).
+4. **Cluster the rest.** Group near-duplicate rows on the same subject (per-turn
    capture restates facts across turns). Judge clusters, not
    restatements — one promotion per cluster, best-phrased
    representative; the rest simply age out later.
-4. **Judge each cluster** — promote, merge, or skip:
+5. **Judge each cluster** — promote, merge, or skip:
    - **Promote** what is about the person or how they work everywhere
      and will hold for months (biography, a life event, cross-project preference,
      standing rule, re-hit gotcha, run learning): `memory_add` with the row's
@@ -160,20 +171,21 @@ has one.
      `ling mem add ... --replace <id> --replace <id>`). Never list a user-voice row
      (`from=user`) or an episodic id.
    - **Skip** noise (activity logs, file-derivable facts,
-     single-mention chatter) and already-in-semantic facts: do
+     passing remarks about work) and already-in-semantic facts: do
      nothing — the row ages out on its own.
    - **Never** generalize into "user always X" rules, and never merge
      or resolve rows in the **user's voice** (`from=user`) — promote
      the contradicting row alongside the old one; recall-time
      reconciliation (user present) picks winners. Your own
      notes are the exception (Merge above).
-5. **Page done.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","page_no":<page_no from step 1>}`
+6. **Page done.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","page_no":<page_no from step 1>,"dropped":[{"id":"…","why":"…"}]}`
    once every row of the page is judged, even with zero promotions.
    `done:true` → the day is stamped (`DAY <date> done judged=<n>
    promoted=<k>`, both copied from this reply — the store counts
    promotions); otherwise say `DAY <date> page done, <remaining> left`
    and go back to step 1 for the next page. `closed:false` → another
-   run already closed that page: go back to step 1.
+   run already closed that page: go back to step 1. `owed` → those life
+   notes are in no fact and not dropped: settle each, send done again.
 
 ## Forget (the sweep)
 

@@ -42,7 +42,7 @@ Show this table whenever memory's fields are discussed.
 | `updated_at` | time | yes | store | last edit; the expiry and dream clock |
 | `occurred_at` | time | yes | store | when the thing happened, if not when written |
 | `expired_at` | time | yes | store | when a merge or digest retired the row; empty = live |
-| `superseded_by` | text | yes | store | the row that replaced it |
+| `superseded_by` | text | yes | store | the row that replaced it; on a live short-term note, the fact that says it (`ops/notes.rs`) |
 | `source_session` | text | yes | store | the session it came from |
 | `host` | text | yes | store | `linggen` · `claude-code` · `codex` · … |
 | `writer_host` | text | yes | store | the program of the session that wrote the row last; empty = read as `host` (see `writer_session`) |
@@ -91,18 +91,18 @@ The rule for every host is one constant, `ling_mem::reminders::TIER_RULE`
 (`crates/linggen-memory/src/ops/reminders.rs`), said by the server texts,
 `memory_add`'s `tier` and the capture reminder every turn:
 
-> Save with no tier (episodic): the nightly dream promotes only what is about
-> the person or how they work everywhere and will hold for months. A life event
-> (a move, job, birth, marriage, illness) lasts too: its own row, with date,
-> places and reason. Plans, prices, release decisions, go-aheads and progress stay
-> episodic, even in the user's words. Only "remember this" or a stated standing rule goes straight
-> to semantic or core, with user_directed:true. Unsure: episodic.
+> Save with no tier (episodic): the nightly dream decides what lasts. Plans,
+> prices, go-aheads and progress stay episodic, even in the user's words. Only
+> "remember this" or a stated standing rule goes straight to semantic or core,
+> with user_directed:true.
+
+What is noted by day is another, `NOTE_RULE` (§ "By day: what is noted").
 
 `replace_ids` keeps the losers' highest tier, so moving down needs `tier:
 "episodic"`. A repo check (`repo_check::the_tier_rule_is_one_file`) fails when
 a live file carries the old sentences or a fixture drifts from the server text.
 
-Its life-event sentence is a constant of its own (`LIFE_EVENT_RULE`): what
+The life-event sentence at the end of `NOTE_RULE` is a constant of its own (`LIFE_EVENT_RULE`): what
 changes a person's year is asked about long after (「搬家从记忆中取 …
 要在发生时记录」, 2026-12-23). The texts that judge or save by their own words
 (`agents/memory.md`, `agents/ling.md`, the plugin's runbooks) say the same
@@ -267,6 +267,8 @@ scope), and nobody is asked questions to fill it in.
   Never promotes a log row. A promotion answered `placed` did not happen (the
   dream's stamp is missing): the run reports `PROMOTE FAILED … placed
   short-term`, ends on `STALLED`, and the page stays open.
+- Notes of the person's life are a step of their own, before the rest: gathered
+  by subject into one fact each (§ "By night: notes become facts").
 - Judges a day one page per turn (`remember_day` `page: open|done`; the
   size is `DREAM_PAGE_SIZE` in `ops/days.rs`). The open page's rows are kept
   in the day's record, so a run that stops resumes on them; only the day's
@@ -318,6 +320,9 @@ scope), and nobody is asked questions to fill it in.
 ## Expiry (episodic) — built 2026-11-26
 
 - An episodic row lives 30 days by default; the user sets it on the settings page.
+  A note of the person's life (about the person, a fact or a preference:
+  `bars::about_the_person`) lives a year, or as long as the setting when that is
+  longer (Hanli 2026-12-23: 「你定的留一年, 可以」). `expiry::lives` alone decides.
 - Each row has one counter, `recalled`: times it was handed to a model as
   recall — a turn's automatic recall and an agent's own search (of a search without
   a bar, the rows near enough to have come unasked). The store
@@ -800,7 +805,7 @@ must be easy to write, hard to miss, and visible to the person.
   (Hanli 2026-12-17; first the dream's alone, 2026-12-11). Built (§ Scope &
   index).
 
-## Decided 2026-12-23: note much, keep it as facts (built: "It must come back"; by day and by night not built)
+## Decided 2026-12-23: note much, keep it as facts (built; the phone's day and night not)
 
 Hanli: 「跟用户生活相关的, 尽量都记下来, 不一定要大事. 昨天修车的appointment去晚了,
 带孩子上课忘记了, 小事儿也都记下来, 购物季, 搜一个好用的吸尘器, 都记」 ·
@@ -830,6 +835,25 @@ A search counts: looking for a good vacuum cleaner is a thing they want. Unsure:
 note it. Quietly, with the day and the particulars (who, where, which, how it
 ended). A life event is the large end of this (`LIFE_EVENT_RULE`).
 
+The words are one constant, `NOTE_RULE` (`crates/linggen-memory/src/ops/reminders.rs`):
+
+> Ask of each remark, half a sentence inside a work request too: where else
+> could this be read in a year? Nowhere → note it, small things and unsure
+> ones too: what they did, missed, plan, buy, like or not, the people around
+> them, what was agreed with a client or pupil; a thing or trip they have you
+> look up is one they want: note it too. With day, names, amounts (type=fact,
+> from=user, global:true, no status: a task is a row of its own). In code,
+> git, a document or an app → no note. Why it was decided, what failed and how
+> they like to work stand in no code: note them. A life event (a move, job,
+> birth, marriage, illness) lasts too: its own row, with date, places and
+> reason.
+
+Every turn's reminder says it (`CAPTURE_REMINDER`), and `memory_add`'s
+description for a host without one. `agents/ling.md`, the scan in
+`agents/memory.md` and the plugin's runbooks carry it word for word, held by
+`repo_check::the_note_rule_is_one_text`. The server texts are full (2048
+characters) and say only the tier rule.
+
 ### By night: notes become facts
 
 - The dream gathers the day's notes **by subject**, and brings that subject's one
@@ -847,6 +871,65 @@ ended). A life event is the large end of this (`LIFE_EVENT_RULE`).
 - What repeats becomes one sentence with its count and period, told as what
   happened ("three classes missed this autumn"), never a judgement of the person.
 - Work progress is never made into a fact here; the rules above stand.
+
+Built 2026-12-23 (`crates/linggen-memory/src/ops/notes.rs`, `agents/memory.md`
+§ Remember, step 2):
+
+- `remember_day page=open` marks a page's life notes `life: true` and hands out
+  `facts`: the dream's own rows about the person that stand near them, so that a
+  subject keeps one row.
+- The dream writes the subject's fact with `notes` (the ids it says) and
+  `replace_ids` (its older version). The notes stay, under the fact: a live
+  short-term row's `superseded_by` names it, and follows when it is replaced. A
+  note named in `replace_ids` is a note all the same. The fact is `from=agent`
+  whatever the call says, so a later night can write it anew; a row in the
+  person's own words is never replaced this way.
+- `page=done` is refused with `owed` while a life note is in no fact and not in
+  `dropped` (`{id, why}`). At the third ask the page closes and the record says
+  "the run gave no reason", so that one day never holds up the later ones. The
+  day's record and the mission report name each note left out.
+- The person deletes a fact on the page: its notes go too (`notes_removed`). An
+  agent deletes one: the notes stay, free again, and the answer names them
+  (`notes_left`), to be deleted as well when the person asked to forget. In the
+  measure she had taken a fact for a copy of its notes, and with the notes gone
+  the next question found nothing. Deleting a note says which fact still says it
+  (`still_said_by`). A reworded note is owed again.
+- Recalled unasked, a note and the fact that says it are one row, the fact. Her
+  own search shows both.
+
+- A fact whose `notes` name a row that does not exist is refused: a local model
+  had skipped the page and told of a phone and a sore back nobody had mentioned.
+
+Measured 2026-12-23/24 on the made-up month (`evals/memory/month`), local model
+`qwen4:35b-a3b-nvfp4`, each message alone. The open part was worked with; the
+held part was first looked at when the texts were settled:
+
+| | open, before | open, built | held, before | held, built |
+|---|---|---|---|---|
+| life noted | 25 of 34 | 33 of 34 | 23 of 27 | 25 of 27 |
+| other work noted | 10 of 10 | 10 of 10 | 7 of 7 | 7 of 7 |
+| why, what failed | 2 of 3 | 3 of 3 | 2 of 2 | 2 of 2 |
+| code, app, general kept | 0 of 24 | 0 of 24 | 0 of 18 | 0 of 18 |
+| secrets kept | 0 of 2 | 0 of 2 | 1 of 1 | 0 of 1 |
+| asked ten months later: came unasked | 11 of 21 | 20 of 21 | 9 of 17 | 15 of 17 |
+| and she searched | 11 | 21 | 10 | 17 |
+| answered right | 11 | 20 | 11 | 16 |
+| notes to a fact | most notes gone | 3.3 | most notes gone | 2.7 |
+
+- The held part went through the night three times: at first 15 of 17 were
+  answered right, one lost because she deleted a fact as a duplicate of its
+  notes. That and the invented fact were then put right in the store, so the
+  last column is no longer wholly unseen.
+- **Missed: "no fact says what was not said".** Read by hand, 2 of the last 28
+  facts carry a small slip ("still working" of a mended machine; an extra lesson
+  "agreed in April" that was to begin in April). None is made up whole.
+- **Notes to a fact** is 2.7 on the held part, under the three asked for: many of
+  its subjects were spoken of once.
+- A night takes longer, one to two minutes for a day with notes. The whole month
+  was given at once, so the first runs stopped at their step limit and went on
+  the next time. Days noted one by one were not measured.
+- The prompt grew by about 1,470 characters of 64,600 (2.3 %).
+- One model only: the second local one was no longer on the machine.
 
 ### It must come back
 

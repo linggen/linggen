@@ -13,6 +13,7 @@ mod catalog;
 mod guards;
 mod layers;
 mod mcp;
+mod notes;
 mod person;
 mod replica;
 mod replica_edges;

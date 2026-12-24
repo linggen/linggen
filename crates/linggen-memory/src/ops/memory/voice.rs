@@ -32,6 +32,9 @@ use std::sync::Arc;
 pub(super) enum VoiceAction {
     /// `add` with `replace_ids`: the row is retired for a successor.
     Replace,
+    /// The same, by a fact written from a day's `notes`: the day is judged,
+    /// nothing was looked up, so a row in the person's words stays beside it.
+    Gather,
     /// `update` with new `content`: the row's own words change in place.
     Rewrite,
     /// `update` with a lower `tier`: the row leaves long-term.
@@ -58,7 +61,7 @@ pub(super) fn allowed(warrant: Warrant, action: VoiceAction, row: &Row) -> bool 
         Warrant::Dream => match action {
             VoiceAction::Replace => row.tier == Tier::Semantic && !in_index(row),
             VoiceAction::AddLine => row.tier != Tier::Episodic,
-            VoiceAction::Rewrite | VoiceAction::MoveDown | VoiceAction::Reopen => false,
+            VoiceAction::Gather | VoiceAction::Rewrite | VoiceAction::MoveDown | VoiceAction::Reopen => false,
         },
     }
 }
