@@ -12,7 +12,7 @@ Options: --part open|held|all  --binary PATH  --model NAME  --notes LABEL (whose
 notes to dream)  --minutes N (stop after N minutes; run again to go on).
 Every step writes a line per item under ~/.cache/linggen-daynotes/runs/LABEL and
 skips what is there, so it can be stopped at any time."""
-import argparse, collections, copy, datetime, json, random, re, string, sys, time
+import argparse, collections, copy, datetime, json, random, re, shutil, string, subprocess, sys, time
 
 from world import HERE, OLLAMA, Recorder, W, World, http_json, lines
 
@@ -35,6 +35,7 @@ def questions(part):
 
 
 def says(text, wanted):
+    text = re.sub(r"(?<=\d) +(?=[年月日号点])|(?<=[年月]) +(?=\d)", "", text.replace("*", ""))
     return all(re.search(w, text, re.I) for w in wanted)
 
 
@@ -76,7 +77,7 @@ def composed(o, message):
     for m in body["messages"]:
         m["content"] = m["content"].replace(MARK, message["say"])
     body["model"], body["stream"] = o.model, False
-    # A local model now and then never stops thinking: end that step, count the turn as it is.
+    # A local model now and then never stops thinking: that step is asked again.
     body["options"] = body.get("options", {}) | {"num_predict": 3000}
     return body
 
@@ -109,7 +110,11 @@ def told(o, message, steps=10):
     """One message in a talk of its own: the calls she makes, to the turn's end."""
     body, calls, start, reply = composed(o, message), [], time.time(), ""
     for step in range(steps):
-        got = http_json("POST", OLLAMA + "/api/chat", body, timeout=1800)["message"]
+        for _ in range(3):
+            said = http_json("POST", OLLAMA + "/api/chat", body, timeout=1800)
+            if said.get("done_reason") != "length":
+                break
+        got = said["message"]
         reply = got.get("content", "")
         asked = got.get("tool_calls") or []
         body["messages"].append(got)
@@ -241,7 +246,12 @@ def ask(o):
     her searches brought, and what she answered."""
     out = o.dir / "ask.jsonl"
     done = {r["ask"] for r in lines(out)}
-    with World(o.label, o.binary, o.model) as w:
+    # She may write while she answers: the questions get a copy of the store.
+    w = World(o.label + "-asked", o.binary, o.model)
+    if not done:
+        shutil.rmtree(w.home, ignore_errors=True)
+        subprocess.run(["cp", "-c", "-R", str(World(o.label, o.binary, o.model).home), str(w.home)], check=True)
+    with w:
         for q in questions(o.part):
             if q["ask"] in done:
                 continue

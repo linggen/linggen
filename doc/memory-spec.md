@@ -267,6 +267,8 @@ scope), and nobody is asked questions to fill it in.
   Never promotes a log row. A promotion answered `placed` did not happen (the
   dream's stamp is missing): the run reports `PROMOTE FAILED … placed
   short-term`, ends on `STALLED`, and the page stays open.
+- Notes of the person's life are a step of their own, before the rest: gathered
+  by subject into one fact each (§ "By night: notes become facts").
 - Judges a day one page per turn (`remember_day` `page: open|done`; the
   size is `DREAM_PAGE_SIZE` in `ops/days.rs`). The open page's rows are kept
   in the day's record, so a run that stops resumes on them; only the day's
@@ -802,7 +804,7 @@ must be easy to write, hard to miss, and visible to the person.
   (Hanli 2026-12-17; first the dream's alone, 2026-12-11). Built (§ Scope &
   index).
 
-## Decided 2026-12-23: note much, keep it as facts (built: "It must come back"; by day and by night not built)
+## Decided 2026-12-23: note much, keep it as facts (built; the phone's day and night not)
 
 Hanli: 「跟用户生活相关的, 尽量都记下来, 不一定要大事. 昨天修车的appointment去晚了,
 带孩子上课忘记了, 小事儿也都记下来, 购物季, 搜一个好用的吸尘器, 都记」 ·
@@ -839,10 +841,11 @@ The words are one constant, `NOTE_RULE` (`crates/linggen-memory/src/ops/reminder
 > ones too: what they did, missed, plan, buy, like or not, the people around
 > them, what was agreed with a client or pupil; a thing or trip they have you
 > look up is one they want: note it too. With day, names, amounts (type=fact,
-> from=user, global:true). In code, git, a document or an app → no note. Why
-> it was decided, what failed and how they like to work stand in no code: note
-> them. A life event (a move, job, birth, marriage, illness) lasts too: its
-> own row, with date, places and reason.
+> from=user, global:true, no status: a task is a row of its own). In code,
+> git, a document or an app → no note. Why it was decided, what failed and how
+> they like to work stand in no code: note them. A life event (a move, job,
+> birth, marriage, illness) lasts too: its own row, with date, places and
+> reason.
 
 Every turn's reminder says it (`CAPTURE_REMINDER`), and `memory_add`'s
 description for a host without one. `agents/ling.md`, the scan in
@@ -867,6 +870,31 @@ characters) and say only the tier rule.
 - What repeats becomes one sentence with its count and period, told as what
   happened ("three classes missed this autumn"), never a judgement of the person.
 - Work progress is never made into a fact here; the rules above stand.
+
+Built 2026-12-23 (`crates/linggen-memory/src/ops/notes.rs`, `agents/memory.md`
+§ Remember, step 2):
+
+- `remember_day page=open` marks a page's life notes `life: true` and hands out
+  `facts`: the dream's own rows about the person that stand near them, so that a
+  subject keeps one row.
+- The dream writes the subject's fact with `notes` (the ids it says) and
+  `replace_ids` (its older version). The notes stay, under the fact: a live
+  short-term row's `superseded_by` names it, and follows when it is replaced. A
+  note named in `replace_ids` is a note all the same. The fact is `from=agent`
+  whatever the call says, so a later night can write it anew; a row in the
+  person's own words is never replaced this way.
+- `page=done` is refused with `owed` while a life note is in no fact and not in
+  `dropped` (`{id, why}`). At the third ask the page closes and the record says
+  "the run gave no reason", so that one day never holds up the later ones. The
+  day's record and the mission report name each note left out.
+- The person deletes a fact on the page: its notes go too (`notes_removed`). An
+  agent deletes one: the notes stay, free again, and the answer names them
+  (`notes_left`), to be deleted as well when the person asked to forget. In the
+  measure she had taken a fact for a copy of its notes, and with the notes gone
+  the next question found nothing. Deleting a note says which fact still says it
+  (`still_said_by`). A reworded note is owed again.
+- Recalled unasked, a note and the fact that says it are one row, the fact. Her
+  own search shows both.
 
 ### It must come back
 

@@ -640,10 +640,10 @@ mod tests {
             .collect();
         let expected: &[(&str, &str)] = &[
             ("memory_search", "35ab37bbce64ac47"),
-            ("memory_add", "21f9ab638782e991"),
+            ("memory_add", "9e9fa57cfbfc3cb8"),
             ("memory_update", "ae152ab57eba9ad1"),
             ("memory_delete", "1237fd6a0622faa7"),
-            ("memory_upkeep", "7e4727bb2a9989fb"),
+            ("memory_upkeep", "92efa39fb334f3a7"),
             ("task_get", "f00f4eb810a55212"),
         ];
         let shown: Vec<String> = actual

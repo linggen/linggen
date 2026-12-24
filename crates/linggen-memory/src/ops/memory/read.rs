@@ -117,7 +117,15 @@ pub(in crate::ops) async fn search(state: &Memory, req: SearchRequest) -> Result
 pub(in crate::ops) async fn recalled_hits(state: &Memory, req: SearchRequest) -> Result<Vec<Hit>, MemError> {
     let setting = crate::ops::config::load(&state.data_dir).await.recall_min_score;
     let bar = Bar::unasked(req.min_score, setting);
-    hits(state, req, bar).await
+    // Room for the notes that fold into their facts.
+    let shown = req.limit;
+    let (wide, uncounted) = (shown.saturating_mul(4), req.uncounted);
+    let found = hits(state, SearchRequest { limit: wide, uncounted: true, ..req }, bar).await?;
+    let found = crate::ops::notes::folded(found, shown);
+    if !uncounted {
+        crate::ops::recalls::note(state, &found, bar);
+    }
+    Ok(found)
 }
 
 /// The rows nearest the query that `bar` admits. Counted as handed to a

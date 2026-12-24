@@ -111,7 +111,8 @@ request):
 2. **Notes of the person's life become facts.** Rows with `"life":true`,
    before the others. Sort them by subject: one thing, person or plan with
    all that happened to it (the car, a child's swimming, a trip, a client),
-   never one row per remark. For each subject write ONE fact:
+   never one row per remark; a machine and its repairs, a person and the
+   presents they got, are one subject. For each subject write ONE fact:
    `memory_add {"content":"…","type":"fact","from":"agent","tier":"semantic","global":true,"occurred_at":"<day of its latest note>T12:00:00Z","notes":["<id of every note it says>"],"replace_ids":["<id>"]}`.
    - The page's `facts` stand near these notes already. One is about the
      same subject → write it anew: all it says and what is new, its id in
@@ -120,10 +121,12 @@ request):
      happened, each with its date, names, places and amounts, then what is
      true now: "Vacuum cleaner: looked for one 2026-11-23, bought the
      lighter Arlo 2 on 2026-11-28 for 180 euros, pleased with it." Not "the
-     user asked about…". What repeats is one sentence with its count and
-     dates. A row's day is its `occurred_at`, else `created_at`.
+     user asked about…". A model name alone is not found: say what it is.
+     What repeats is one sentence with its count and dates. A row's day is
+     its `occurred_at`, else `created_at`.
    - Only what the notes say: nothing guessed, no cause, no judgement of
-     them. A search is what they looked for, never what they have or feel.
+     them, no remark on what it may be for (its `uses` say that, later).
+     A search is what they looked for, never what they have or feel.
    - At most 600 characters: shorten the oldest particulars first, dates last.
    - A life event, or a preference in their words, is promoted as it is
      (below), its id in `notes`.
@@ -600,11 +603,11 @@ It works on every machine, primary or replica.
    unsure ones too: what they did, missed, plan, buy, like or not, the
    people around them, what was agreed with a client or pupil; a thing or
    trip they have you look up is one they want: note it too. With day,
-   names, amounts (type=fact, from=user, global:true). In code, git, a
-   document or an app → no note. Why it was decided, what failed and how
-   they like to work stand in no code: note them. A life event (a move,
-   job, birth, marriage, illness) lasts too: its own row, with date,
-   places and reason.
+   names, amounts (type=fact, from=user, global:true, no status: a task is
+   a row of its own). In code, git, a document or an app → no note. Why it
+   was decided, what failed and how they like to work stand in no code:
+   note them. A life event (a move, job, birth, marriage, illness) lasts
+   too: its own row, with date, places and reason.
    A reusable gotcha of the work is a row too (`learned`). Drop what is:
    - re-derivable from workspace files (code, configs, READMEs, a
      project's own `AGENTS.md` / `CLAUDE.md`) — the file is the source

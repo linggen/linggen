@@ -162,11 +162,11 @@ const SCOPES: &[(&str, &str)] = &[
         "ops/tasks.rs",
         "let filters = settle::active_rows(AccountScope::Any);",
     ),
-    // The notes under one fact: `gather` puts there only notes the fact's own
+    // The notes under one fact: `taken` lets in only notes the fact's own
     // writer is admitted to.
     (
         "ops/notes.rs",
-        "let filters = Filters { superseded_by: Some(fact.to_string()), ..Filters::of(AccountScope::Any) };",
+        "..Filters::of(AccountScope::Any)",
     ),
     // A device's rows, to move them (`restamp`).
     (
@@ -251,10 +251,10 @@ const UNFILTERED: &[(&str, &str)] = &[
         "ops/tasks.rs",
         "let Some(row) = state.episodic.get(id).await?.filter(|r| whose.admits(r)) else {",
     ),
-    // A note the dream says a fact was written from: `admits` on the same line.
+    // A note the dream says a fact was written from: `admits` on the next line.
     (
         "ops/notes.rs",
-        "if state.episodic.get(id).await?.is_some_and(|n| whose.admits(&n) && is_life_note(&n)) {",
+        "let note = state.episodic.get(&id).await?;",
     ),
     // The user-voice guard reads only rows the write already admitted.
     (

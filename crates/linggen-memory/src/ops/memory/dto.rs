@@ -210,7 +210,7 @@ pub struct AddRequest {
     pub replace_ids: Vec<String>,
     /// The dream's: the short-term notes this long-term fact was written
     /// from. They stay, under it (`ops::notes`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::ops::notes::list_or_text")]
     pub notes: Vec<String>,
     /// Assert that the user directed this change — their current message
     /// states it as settled (a command, declaration, or commitment), or

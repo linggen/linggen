@@ -28,12 +28,12 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     // writer may name only their own account's rows; that is settled
     // before the user-voice guard reads any row, and before anything is
     // written.
-    let losers = locate_rows(state, &req.replace_ids, &whose).await?;
+    let mut losers = locate_rows(state, &req.replace_ids, &whose).await?;
+    let notes = crate::ops::notes::taken(state, &mut req, &mut losers, &whose).await?;
     let warrant = Warrant::of(req.user_directed, req.dream);
     let writer = claim::Writer::of(&req.by, req.dream);
-    let action = if req.notes.is_empty() { VoiceAction::Replace } else { VoiceAction::Gather };
+    let action = if notes.is_empty() { VoiceAction::Replace } else { VoiceAction::Gather };
     guard_user_voice(state, &req.replace_ids, action, warrant).await?;
-    let notes = if req.dream { std::mem::take(&mut req.notes) } else { Vec::new() };
     // Another session's active task is not this one's to retire.
     claim::check_now(&losers, &writer)?;
 
@@ -101,7 +101,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     }
     if fact_tier != Tier::Episodic && !notes.is_empty() {
         let fact = data["fact"]["id"].as_str().unwrap_or_default().to_string();
-        data["notes"] = json!(crate::ops::notes::gather(state, &notes, &fact, &whose).await?);
+        data["notes"] = json!(state.episodic.put_in_fact(&notes, Some(&fact)).await?);
     }
     if let Some(line) = placed {
         data["placed"] = json!(line);

@@ -398,6 +398,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "root":     {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root that `scope` resolves against."},
                     "global":   {"type": "boolean", "description": "true = the row is about the person, not a directory: stored with no scope, recalled everywhere."},
                     "replace_ids": {"type": "array", "items": {"type": "string"}, "description": "Row ids this row replaces — inserted and deleted atomically. For merges and resolved conflicts; never separate add + delete calls."},
+                    "notes": {"type": "array", "items": {"type": "string"}, "description": "The dream's: ids of the short-term notes this long-term fact says. They stay, under it."},
                     "user_directed": {"type": "boolean", "description": "Assert the user directed this change (a settled command/declaration, or they just answered your ask): their \"remember this\", the only way a row goes straight to semantic or core; and required when replace_ids targets from=user rows — memory BLOCKS such writes otherwise. Hedged reflections don't qualify; see the server instructions."}
                 },
                 "required": ["content"]
@@ -407,8 +408,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
         // `dream` is the engine's stamp for its `memory` agent — accepted,
         // never shown to a model (`place::Warrant`). The dream's `summary`
         // only fills a missing one (`memory::index`).
-        // `notes`: the notes the dream wrote a fact from (`agents/memory.md`).
-        hidden: &["skip_dedup", "force", "dream", "notes"],
+        hidden: &["skip_dedup", "force", "dream"],
         stamps: &[
             Stamp::always("host"),
             Stamp::always("source_session"),
@@ -532,16 +532,16 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "date":     {"type": "string", "description": "Local calendar day, YYYY-MM-DD."},
                     "page":     {"type": "string", "enum": ["open", "done"], "description": "Dream one bounded page: open hands out the open (or next) page and its page_no; done marks that page judged. The day is stamped when its last page is done."},
                     "page_no":  {"type": "integer", "description": "With page done: the page_no open returned. A page already closed is left as it is."},
-                    "judged":   {"type": "integer", "description": "Rows judged, for a whole-day stamp without pages."}
+                    "judged":   {"type": "integer", "description": "Rows judged, for a whole-day stamp without pages."},
+                    "dropped":  {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "why": {"type": "string"}}}, "description": "With page done: the life notes that are in no fact, each with why."}
                 },
                 "required": ["date"]
             })
         },
         extra: None,
-        // `dropped`: the dream's, named in its runbook. The other two are sent
-        // by older runbooks and read by no one (the promoted count is the
+        // Both are sent by older runbooks and read by no one (the promoted count is the
         // store's, and there is no lease).
-        hidden: &["dropped", "holder", "promoted"],
+        hidden: &["holder", "promoted"],
         stamps: &[],
         fixed: &[],
         check: Some(counts_rule),

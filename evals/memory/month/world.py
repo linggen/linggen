@@ -10,7 +10,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 W = pathlib.Path(os.environ.get("MONTH_DIR", pathlib.Path.home() / ".cache/linggen-daynotes"))
 PORT = int(os.environ.get("MONTH_PORT", "19741"))
 RECORDER = PORT + 1
-OLLAMA = "http://127.0.0.1:11434"
+OLLAMA = os.environ.get("MONTH_OLLAMA", "http://127.0.0.1:11434")
 CONFIG = """language = "en"
 [server]
 port = {port}

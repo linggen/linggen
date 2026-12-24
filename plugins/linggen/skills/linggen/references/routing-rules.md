@@ -17,11 +17,11 @@ One rule for every host (`NOTE_RULE` in the engine):
 > unsure ones too: what they did, missed, plan, buy, like or not, the
 > people around them, what was agreed with a client or pupil; a thing or
 > trip they have you look up is one they want: note it too. With day,
-> names, amounts (type=fact, from=user, global:true). In code, git, a
-> document or an app → no note. Why it was decided, what failed and how
-> they like to work stand in no code: note them. A life event (a move,
-> job, birth, marriage, illness) lasts too: its own row, with date, places
-> and reason.
+> names, amounts (type=fact, from=user, global:true, no status: a task is
+> a row of its own). In code, git, a document or an app → no note. Why it
+> was decided, what failed and how they like to work stand in no code:
+> note them. A life event (a move, job, birth, marriage, illness) lasts
+> too: its own row, with date, places and reason.
 
 Such a note has no tier. At night Linggen's dream gathers the notes of a life
 by subject into facts; the note stays a year, any other note 30 days.

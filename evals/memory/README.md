@@ -13,6 +13,9 @@ mission — against a **throwaway store** (own `LINGGEN_DATA_DIR` +
 ling-mem port, deleted afterward). The user's real store is never
 touched.
 
+`month/` measures another thing: a made-up month of life, code and other work,
+and whether questions ten months later find it (`month/README.md`).
+
 ## Scenario format (`scenarios/*.yaml`, one list per axis)
 
 ```yaml

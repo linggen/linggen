@@ -22,16 +22,13 @@ pub(in crate::ops) async fn delete(state: &Memory, req: DeleteRequest) -> Result
             break;
         }
         // Another session's active task is not this one's to remove.
-        claim::check_now(std::slice::from_ref(&fact), &claim::Writer::of(&req.by, false))?;
+        let writer = claim::Writer::of(&req.by, false);
+        claim::check_now(std::slice::from_ref(&fact), &writer)?;
         if store.delete(&req.id).await? {
             let mut done = json!({"id": req.id, "removed": true});
-            // Forgotten at once, note and fact: a fact takes its notes along,
-            // and a note names the fact that still says it.
             if fact.tier != Tier::Episodic {
-                let notes = crate::ops::notes::forget(state, &req.id).await?;
-                if notes > 0 {
-                    done["notes_removed"] = json!(notes);
-                }
+                let by_the_person = writer.last_writer().is_none();
+                crate::ops::notes::deleted(state, &req.id, by_the_person, &mut done).await?;
             } else if let Some(said_by) = fact.superseded_by {
                 done["still_said_by"] = json!(said_by);
             }

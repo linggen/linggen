@@ -252,9 +252,32 @@ async fn the_dream_cannot_replace_a_standing_rule_of_his() {
 async fn the_dream_cannot_replace_a_staged_row_of_his() {
     let m = Mem::start().await;
     let staged = m
-        .add(json!({"content": "Maybe ship Friday", "from": "user", "tier": "episodic"}))
+        .add(json!({"content": "Maybe ship Friday", "type": "decision", "from": "user", "tier": "episodic"}))
         .await;
     the_dream_cannot_replace(&m, &staged, "episodic", "Maybe ship Friday").await;
+}
+
+/// A note of his life named as replaced stays, word for word: the fact is
+/// written beside it (`ops::notes`).
+#[tokio::test]
+async fn a_life_note_the_dream_would_replace_stays_under_the_fact() {
+    let m = Mem::start().await;
+    let note = m
+        .add(json!({"content": "Ran 5 km", "from": "user", "tier": "episodic"}))
+        .await;
+    let fact = m
+        .ok(
+            "add",
+            json!({"content": "Running: 5 km", "from": "agent", "tier": "semantic",
+                "dream": true, "replace_ids": [id(&note)]}),
+        )
+        .await;
+    assert!(fact.get("replaced").is_none(), "{fact}");
+    let kept = m.ok("get", json!({"id": id(&note)})).await;
+    assert_eq!(kept["content"], "Ran 5 km");
+    assert_eq!(kept["from"], "user");
+    assert!(kept.get("expired_at").is_none(), "{kept}");
+    assert_eq!(kept["superseded_by"], fact["fact"]["id"]);
 }
 
 #[tokio::test]

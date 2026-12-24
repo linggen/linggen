@@ -475,7 +475,7 @@ pub struct RememberDayRequest {
     #[serde(default)]
     pub page_no: Option<u32>,
     /// With `page: done`: the life notes left out of every fact, and why.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "notes::list_or_text")]
     pub dropped: Vec<notes::Dropped>,
     // `promoted` and `holder` from older callers are read by no one: the
     // promoted count is the store's (`promoted_for`), and there is no lease.
