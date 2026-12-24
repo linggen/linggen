@@ -23,16 +23,16 @@ core at all. Both are what this spec replaced.
 1. **Only Yinyue writes.** She is the app. DJ, CFO, Health and Shifu are her
    senses and hands; they expose facts through tools and the activity log, and
    she decides what is worth keeping. One writer, one voice in the file.
-2. **Facts, not events.** Every note is born long-term and tagged with the app
-   it serves. Events live in the activity log (three days) and are never
-   written to memory. The phone holds no short-term tier. An event of the
-   person's own life is not one of those: a move, a new job, a birth lasts, and
-   is kept with its date, places and reason (the engine's `LIFE_EVENT_RULE`,
-   one sentence in both repos; `memory-spec.md` § Tiers).
-3. **Few notes.** She writes what will still be true next month: who they are,
-   the music they reach for, the budgets they watch, the conditions and goals
-   they are working on, the devices they own. The dream throws away; she only
-   appends.
+2. **Two kinds of note.** A lasting fact an app acts on is tagged with that
+   app and stays. A note of the person's own life, small things too, has no app
+   and is kept a year; after two weeks it leaves the prompt and is found when a
+   question calls for it. What the apps do lives in the activity log (three
+   days) and is never written to memory.
+3. **Note much, silently.** What to note is the engine's `NOTE_RULE`
+   (`memory-spec.md` § "By day: what is noted"), said beside each typed turn.
+   The nightly pass leaves notes of their life as they were told. A note its
+   Mac has made a fact of is said once, by the fact. Making facts on a phone
+   with no Mac is not built.
 4. **The Mac's memory is read-only on the phone.** The phone maintains its own
    rows and hands them up. It never edits, promotes or deletes a Mac row by
    itself; the user may, from the phone (§ Settings → Memory, § The task wall),

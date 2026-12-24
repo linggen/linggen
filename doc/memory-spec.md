@@ -805,7 +805,7 @@ must be easy to write, hard to miss, and visible to the person.
   (Hanli 2026-12-17; first the dream's alone, 2026-12-11). Built (§ Scope &
   index).
 
-## Decided 2026-12-23: note much, keep it as facts (built; the phone's day and night not)
+## Decided 2026-12-23: note much, keep it as facts (built; the phone's night not)
 
 Hanli: 「跟用户生活相关的, 尽量都记下来, 不一定要大事. 昨天修车的appointment去晚了,
 带孩子上课忘记了, 小事儿也都记下来, 购物季, 搜一个好用的吸尘器, 都记」 ·
