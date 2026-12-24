@@ -96,6 +96,7 @@ fn page_update_tool_def() -> SkillToolDef {
         page_only: false,
         others_read: Vec::new(),
         sound: None,
+        card: None,
         pet: false,
         remote: false,
         reach: Default::default(),

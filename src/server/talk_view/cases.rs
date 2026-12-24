@@ -46,6 +46,7 @@ fn row(from: &str, to: &str, content: &str, line: &Value) -> ChatMsg {
         heard: false,
         side: side.on_row(),
         offers: Vec::new(),
+        card: None,
     }
 }
 

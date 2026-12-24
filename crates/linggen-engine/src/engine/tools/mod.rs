@@ -520,6 +520,12 @@ impl Tools {
         self.max_delegation_depth = max_depth;
     }
 
+    /// Whether this turn answers a person's own words here: not a delegate's
+    /// run, nor a turn the engine or an agent started.
+    pub(crate) fn answers_a_person(&self) -> bool {
+        self.person_spoke && !self.delegated_session && self.delegation_depth == 0
+    }
+
     pub fn delegation_depth(&self) -> usize {
         self.delegation_depth
     }
@@ -998,6 +1004,7 @@ mod tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         };
         let mut history = vec![
             msg("user", "[HIDDEN] [scene] opened", false),
@@ -1054,6 +1061,7 @@ mod tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         };
         for msg in [
             row("user", "hello", false),

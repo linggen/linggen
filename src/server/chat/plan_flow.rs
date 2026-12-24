@@ -259,6 +259,7 @@ async fn say_of_plan(
         heard: false,
         side: None,
         offers: Vec::new(),
+        card: None,
     };
     let event = ServerEvent::Message {
         from: from.to_string(),
@@ -589,6 +590,7 @@ async fn persist_plan_message(
         heard: false,
         side: None,
         offers: Vec::new(),
+        card: None,
     };
     manager.add_chat_message(root, session_id, &msg).await;
 }

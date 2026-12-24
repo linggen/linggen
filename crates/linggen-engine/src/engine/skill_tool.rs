@@ -122,6 +122,10 @@ pub struct SkillToolDef {
     /// ([`Self::started_sound`]): a page that listens is told, and waits.
     #[serde(default)]
     pub sound: Option<String>,
+    /// `card: figures` — its JSON answer holds a `card` object the chat draws
+    /// beside her words, and no model is sent (`engine::tool_card`).
+    #[serde(default)]
+    pub card: Option<super::tool_card::CardKind>,
     /// `pet: true` — the companion may call it through `AppTool` to read the
     /// skill's state. Only a read-tier shell tool qualifies; the engine
     /// refuses anything else whatever the flag says.
@@ -735,6 +739,7 @@ mod tests {
             page_only: false,
             others_read: Vec::new(),
             sound: None,
+            card: None,
             pet: false,
             remote: false,
             reach: Default::default(),
@@ -1143,6 +1148,7 @@ mod tests {
             page_only: false,
             others_read: Vec::new(),
             sound: None,
+            card: None,
             pet: false,
             remote: false,
             reach: Default::default(),

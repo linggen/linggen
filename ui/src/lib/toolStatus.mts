@@ -22,6 +22,7 @@ export interface SavedTool {
   tool: string;
   args?: string;
   status?: string;
+  card?: ContentBlock['card'];
 }
 
 /** The engine's word for a call's status, or undefined for any other. */
@@ -55,6 +56,7 @@ export function savedToolBlocks(
     tool: t.tool,
     args: t.args || '',
     status: savedStatus(t, live),
+    ...(t.card ? { card: t.card } : {}),
   }));
 }
 
@@ -69,7 +71,7 @@ export function endedCalls(blocks: ContentBlock[] | undefined): ContentBlock[] |
 const callsOf = (blocks: readonly ContentBlock[]) => blocks.filter((b) => b.type === 'tool_use');
 
 /** A finished bubble's calls, each with the status the run's saved rows
- *  give it when the rows hold the same calls in the same order (an update
+ *  give it (and its card) when the rows hold the same calls in the same order (an update
  *  the page missed cost it nothing); otherwise as `endedCalls` leaves them.
  *  Only a saved end (done / failed) counts: rows read mid-run (a switch back
  *  to the session) still say `running` for a call that ended since, and
@@ -85,8 +87,9 @@ export function callsFromRows(
   let i = 0;
   const out = (blocks || []).map((b) => {
     if (b.type !== 'tool_use') return b;
-    const status = saved[i++].status;
-    return status && status !== 'running' && status !== b.status ? { ...b, status } : b;
+    const { status, card } = saved[i++];
+    const own = card && !b.card ? { ...b, card } : b;
+    return status && status !== 'running' && status !== b.status ? { ...own, status } : own;
   });
   return endedCalls(out);
 }

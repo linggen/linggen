@@ -43,6 +43,8 @@ pub(crate) struct RunCall {
     pub tool: String,
     pub args: Value,
     pub result: Option<bool>,
+    /// The card its result put beside the words (`ChatMsg::card`).
+    pub card: Option<crate::engine::tool_card::ToolCard>,
 }
 
 impl RunCall {
@@ -58,11 +60,15 @@ impl RunCall {
             (None, true) => "running",
             _ => tool_call_status(self.failed()),
         };
-        json!({
+        let mut call = json!({
             "tool": self.tool,
             "args": serde_json::to_string(&self.args).unwrap_or_default(),
             "status": status,
-        })
+        });
+        if let Some(card) = &self.card {
+            call["card"] = json!(card);
+        }
+        call
     }
 }
 
@@ -304,6 +310,7 @@ impl Open {
             .find(|c| c.result.is_none() && c.tool == name);
         if let Some(c) = waiting {
             c.result = Some(result_failed(m, &text));
+            c.card = m.card.clone();
         }
         self.reach(i, m);
     }
@@ -373,6 +380,7 @@ pub(crate) fn run_calls(history: &[ChatMsg], running: bool) -> RunCalls {
                         tool: name,
                         args: cut_args(args),
                         result: None,
+                        card: None,
                     });
                     o.reach(i, m);
                 }
@@ -483,6 +491,7 @@ mod tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         }
     }
     fn user(text: &str, ts: u64) -> ChatMsg {
@@ -528,6 +537,23 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    /// A card kept on the result's row rides the call it stood under.
+    #[test]
+    fn a_calls_card_comes_back_with_it() {
+        let card: crate::engine::tool_card::ToolCard = serde_json::from_value(json!({
+            "app": "ledger", "view": null, "title": "Dec",
+            "body": { "kind": "figures", "groups": [{ "figures": [{ "label": "Spent", "amount": "$1" }] }] },
+        }))
+        .unwrap();
+        let with_card = ChatMsg { card: Some(card.clone()), ..result("Month", 3) };
+        let line = serde_json::to_string(&with_card).unwrap();
+        let read: ChatMsg = serde_json::from_str(&line).unwrap();
+        let h = vec![user("how much?", 1), call("Look", 2), call("Month", 2), result("Look", 3), read, reply("A dollar.", 4)];
+        let meta = with_tools(json!({}), None, &run_calls(&h, false).answered[&5]);
+        assert_eq!(meta["tools"][0].get("card"), None);
+        assert_eq!(meta["tools"][1]["card"], json!(card));
     }
 
     #[test]

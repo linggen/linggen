@@ -13,6 +13,7 @@ use crate::engine::skill::tools::{
 };
 use crate::engine::skill::Skill;
 use crate::engine::skill_tool::SkillToolDef;
+use crate::engine::tool_card::ToolCard;
 use anyhow::Result;
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -151,6 +152,14 @@ impl Tools {
             return false;
         };
         self.app_action(app, tool).await.is_ok_and(|(_, def, _)| def.started_sound(result))
+    }
+
+    /// The card the AppTool call `args` brought in `result`, taken out of it
+    /// (`SkillToolDef::take_card`).
+    pub(crate) async fn app_card(&self, args: &Value, result: &mut ToolResult) -> Option<ToolCard> {
+        let part = |key: &str| named(args.get(key).and_then(Value::as_str));
+        let (skill, def, _) = self.app_action(part("app")?, part("tool")?).await.ok()?;
+        def.take_card(&skill.name, result)
     }
 
     /// `app`'s action `tool` as this session's model is offered it, or why

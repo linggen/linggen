@@ -51,6 +51,11 @@ To move forward, try a different approach:
 
 Continue with a different tool call or approach now.'''
 
+[card_beside]
+description = "Told in a tool's answer when its card stands beside her words"
+vars = ["title"]
+text = "A card beside your words already shows them these figures ({title}). Do not repeat it: no list, no table. One or two plain sentences: first what they asked, then the one thing most worth knowing, each figure as it stands above."
+
 [nudge_empty_search]
 description = "Nudge after 4+ consecutive empty search results"
 text = "Search/glob returned no results repeatedly. Change strategy: try different patterns, broader terms, or Read files at likely paths."

@@ -105,7 +105,7 @@ interface ChatState {
   /** Yinyue told of run `runId`'s reply aloud while the person was away. */
   markToldAloud: (runId: string, told: ToldAloud) => void;
   contentBlockStart: (agentId: string, block: ContentBlock, runId?: string) => void;
-  contentBlockUpdate: (agentId: string, blockId: string, status?: ContentBlock['status'], summary?: string, isError?: boolean, diffData?: ContentBlock['diffData'], bashOutput?: string[], runId?: string) => void;
+  contentBlockUpdate: (agentId: string, blockId: string, status?: ContentBlock['status'], summary?: string, isError?: boolean, diffData?: ContentBlock['diffData'], bashOutput?: string[], runId?: string, card?: ContentBlock['card']) => void;
   toolProgress: (agentId: string, line: string, runId?: string) => void;
   turnComplete: (agentId: string, durationMs?: number, contextTokens?: number, runId?: string) => void;
   finalizeAllGenerating: (olderThanMs?: number) => void;
@@ -568,7 +568,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     return [...state, newMsg];
   })),
 
-  contentBlockUpdate: (agentId, blockId, status, summary, isError, diffData, bashOutput, runId) => set(mutate((state) => {
+  contentBlockUpdate: (agentId, blockId, status, summary, isError, diffData, bashOutput, runId, card) => set(mutate((state) => {
     // The bubble that holds the block — a sealed segment or one already
     // ended, too: an update that missed its block left it running for good.
     const holder = blockId ? state.findLastIndex((m) => (m.content || []).some((b) => b.id === blockId)) : -1;
@@ -588,6 +588,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         isError: isError ?? blocks[blockIdx].isError,
         diffData: diffData || blocks[blockIdx].diffData,
         output: mergedOutput,
+        card: card || blocks[blockIdx].card,
       };
       msg.content = blocks;
     }

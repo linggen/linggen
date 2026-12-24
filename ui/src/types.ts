@@ -75,6 +75,8 @@ export interface ContentBlock {
     start_line?: number;
     lines_written?: number;
   };
+  /** What the call's answer shows beside her words (ToolCardView draws it). */
+  card?: import('./types/generated/ToolCard').ToolCard;
 }
 
 export interface ChatMessage {

@@ -244,7 +244,7 @@ export function handleContentBlock(item: UiEventOf<'content_block'>): void {
 }
 
 /** The extra fields a tool's update carries flat beside the fixed ones
- *  (Edit/Write diffs, Bash output). */
+ *  (Edit/Write diffs, Bash output, a tool's card). */
 interface ToolExtras {
   diff_type?: 'edit' | 'write';
   path?: string;
@@ -254,6 +254,7 @@ interface ToolExtras {
   start_line?: number;
   lines_written?: number;
   bash_output?: string[];
+  card?: ContentBlock['card'];
 }
 
 function applySubagentContentBlock(
@@ -357,6 +358,7 @@ function applyContentBlockUpdate(agentId: string, update: ContentBlockUpdateData
     diffData,
     Array.isArray(data.bash_output) ? data.bash_output as string[] : undefined,
     runId,
+    data.card,
   );
 
   if (data.summary) {

@@ -874,6 +874,7 @@ async fn keep_row(
         heard: false,
         side: None,
         offers: shown.to_vec(),
+        card: None,
     };
     if let Err(e) = state.manager.global_sessions.add_chat_message(session, &msg) {
         tracing::warn!("[yinyue] her line was not kept as a row: {e}");

@@ -362,6 +362,7 @@ pub async fn run(
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         },
     );
 
@@ -1584,6 +1585,7 @@ mod wait_ready_tests {
             heard: false,
             side: None,
             offers: Vec::new(),
+            card: None,
         }
     }
 

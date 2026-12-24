@@ -37,6 +37,7 @@ const TURN_FIELDS: &[&str] = &[
     "run_usage",
     "run_faults",
     "made_sound",
+    "cards_shown",
 ];
 
 /// The turn's fields only the engine may touch: the binary cannot write
@@ -68,6 +69,7 @@ const PRIVATE: &[&str] = &[
     "run_usage",
     "run_faults",
     "made_sound",
+    "cards_shown",
 ];
 
 /// Calls that change a field in place.
@@ -124,6 +126,11 @@ const LISTED: &[(&str, usize, &str)] = &[
         1,
         "a delegated child's task (its own fresh engine)",
     ),
+    (
+        "crates/linggen-engine/src/engine/tool_card.rs",
+        1,
+        "the card a call brought, so the same one stands once",
+    ),
     // Bypasses: a turn's settings written by its caller.
     // Not the engine's: another struct's field of the same name.
     (
@@ -142,6 +149,11 @@ const LISTED: &[(&str, usize, &str)] = &[
         "SessionMeta::withheld_tools",
     ),
     // Tests.
+    (
+        "crates/linggen-engine/src/engine/tool_card_tests.rs",
+        3,
+        "tests",
+    ),
     (
         "crates/linggen-engine/src/engine/suggestion/mod.rs",
         4,

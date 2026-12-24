@@ -581,6 +581,8 @@ pub struct AgentEngine {
     /// A call has made this Mac play sound since a live voice last asked
     /// (`live_loop`): it must not hear it.
     pub(crate) made_sound: bool,
+    /// The cards this turn has put beside her words (`tool_card`).
+    pub(crate) cards_shown: Vec<super::tool_card::ToolCard>,
     /// This turn's surface shows the next-prompt hint: once the turn ends, its
     /// last call is forked to predict what the person types next
     /// (`suggestion.rs`). Set for one turn by the web chat handler, which
@@ -886,6 +888,7 @@ impl AgentEngine {
             run_faults: Default::default(),
             refills: Default::default(),
             made_sound: false,
+            cards_shown: Vec::new(),
             suggest_followups: false,
             last_call: None,
             suggestion_fork: None,

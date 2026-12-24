@@ -1411,6 +1411,7 @@ impl AgentEngine {
                     heard: false,
                     side: None,
                     offers: Vec::new(),
+                    card: None,
                 },
             )
             .await;
@@ -1497,6 +1498,7 @@ impl AgentEngine {
                 self.note_closing_ask(&canonical_tool, &result);
                 self.number_answer_refs(&mut result, session_id);
                 self.settle_pictures(&mut result).await;
+                let card = self.card_beside(&canonical_tool, &original_args, &mut result).await;
                 let rendered_model = render_tool_result(&result);
                 let rendered_public = render_tool_result_public(&result);
 
@@ -1517,7 +1519,7 @@ impl AgentEngine {
                 self.upsert_observation("tool", &canonical_tool, rendered_model.clone());
 
                 let _ = self
-                    .persist_observation(&canonical_tool, &rendered_public, failed, session_id)
+                    .persist_result(&canonical_tool, &rendered_public, failed, card.clone(), session_id)
                     .await;
                 if self.tools.get_manager().is_some() {
                     let agent_id = self
@@ -1528,8 +1530,10 @@ impl AgentEngine {
                     // For Edit/Write, include diff data so the frontend can render inline diffs.
                     // For Bash, include output lines so the widget has them even if
                     // progress events arrived after the block was marked done.
-                    let extra = self
-                        .build_tool_extra(&canonical_tool, &original_args)
+                    // A tool's card rides the same way.
+                    let extra = card
+                        .map(|card| serde_json::json!({ "card": card }))
+                        .or_else(|| self.build_tool_extra(&canonical_tool, &original_args))
                         .or_else(|| {
                             if canonical_tool == "Bash" {
                                 if let tools::ToolResult::CommandOutput {
