@@ -455,7 +455,7 @@ async fn another_account_is_offered_what_it_may_use_and_told_whose_mac_it_is() {
         if level == "chat" {
             if names
                 .iter()
-                .any(|t| !matches!(t.as_str(), "AskUser" | "Skill"))
+                .any(|t| !matches!(t.as_str(), "AskUser" | "Skill" | "hang_up"))
             {
                 wrong.push(format!("at chat: offered {names:?}"));
             }

@@ -166,7 +166,7 @@ async fn a_moments_line_carries_her_label_on_its_own_apps_place() {
 }
 
 #[tokio::test]
-async fn a_line_she_labels_nothing_on_is_said_bare_and_silence_leaves_nothing() {
+async fn a_line_she_labels_nothing_on_still_opens_its_app_and_silence_leaves_nothing() {
     let w = World::start(setup(say(LINE))).await;
     install_gardens(&w).await;
     ripe_moment(&w).await;
@@ -181,9 +181,12 @@ async fn a_line_she_labels_nothing_on_is_said_bare_and_silence_leaves_nothing() 
         .iter()
         .find(|(_, r)| r["content"] == LINE)
         .expect("her bare row");
-    assert!(
-        row.get("offers").is_none(),
-        "a row with no label carries no button: {row}"
+    // An app's news always carries the button that opens it; the page words
+    // one she gave no label.
+    assert_eq!(
+        row["offers"],
+        json!([{ "label": "", "offer": { "kind": "open", "skill": "garden", "view": "field" } }]),
+        "{row}"
     );
 
     // No envelope: nothing said (the event contract's silence).

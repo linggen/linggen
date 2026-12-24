@@ -11,15 +11,16 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 /// The two, as a voice calls them.
-const CARDS: [&str; 2] = ["memory_search", "text_side"];
+const CARDS: [&str; 3] = ["hang_up", "memory_search", "text_side"];
 
 /// The most the engine's part may come to (instruction and cards, at a place
 /// with no long text), in tokens as [`tokens`] counts them. A voice was
 /// measured right at about five thousand in all; the rest is the app's text.
 /// Raised from 3300 on 2026-12-22: each line added that day was measured to
 /// change what she does (she knows Linggen, one of her, a yes is the card's);
-/// and to 4000 for `agents/shared/care.md`, which every road carries whole.
-const MOST_TOKENS: usize = 4000;
+/// and to 4000 for `agents/shared/care.md`, which every road carries whole;
+/// and to 4200 on 2026-12-24 for `hang_up` and "opened only after a tool said so".
+const MOST_TOKENS: usize = 4200;
 
 /// Tokens by kind of character, never by one average: Chinese and other full
 /// width characters, and everything else. The two ratios are Qwen's own
@@ -64,7 +65,7 @@ fn within_the_size(what: &str, export: &Value) -> usize {
     instruction + card_tokens
 }
 
-/// At home: the two cards and nothing else, all in one instruction, and the
+/// At home: the three cards and nothing else, all in one instruction, and the
 /// typed turn's export of the same session as it was.
 #[tokio::test]
 async fn a_voice_is_given_the_cards_and_one_instruction() {
