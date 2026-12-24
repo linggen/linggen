@@ -28,11 +28,9 @@ pub(crate) fn audience(event: &ServerEvent) -> Audience<'_> {
         PetSpeak { session_id, .. } | PetExpress { session_id, .. } => {
             Audience::HerHolder(session_id.as_deref())
         }
-        // Quests, a list left alone: the mapping makes them for the account whose they are, and
+        // Quests: the mapping makes them for the account whose they are, and
         // for no other (`ui_events::global`).
-        PetVoice { .. } | RoomChat { .. } | DeviceTopic { .. } | QuestsChanged { .. } | LeaveAloneChanged { .. } => {
-            Audience::Everyone
-        }
+        PetVoice { .. } | RoomChat { .. } | DeviceTopic { .. } | QuestsChanged { .. } => Audience::Everyone,
         Notification(_) | SkillSaveChanged { .. } => Audience::Owner,
         SessionCreated { session_id, .. }
         | QueueUpdated { session_id, .. }
@@ -113,9 +111,5 @@ mod tests {
             place: "/kept".into(),
         };
         assert_eq!(audience(&quests), Audience::Everyone);
-        let left = ServerEvent::LeaveAloneChanged {
-            account: crate::account::data::DataAccount::Local,
-        };
-        assert_eq!(audience(&left), Audience::Everyone);
     }
 }

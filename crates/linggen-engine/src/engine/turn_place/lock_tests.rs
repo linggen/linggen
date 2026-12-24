@@ -199,11 +199,6 @@ const LISTED: &[(&str, usize, &str)] = &[
         1,
         "a test",
     ),
-    (
-        "crates/linggen-engine/src/engine/prompt/left_alone_tests.rs",
-        1,
-        "tests",
-    ),
 ];
 
 /// Callers of the agent loop (`run_agent_loop`, and the chat's wrapper of

@@ -141,30 +141,6 @@ fn count_sent(phone: &mut Phone, told: &str, tier: NoticeTier, now: u64) {
     }
 }
 
-/// The account a waiting line is for.
-fn account_of(p: &Pending) -> Option<DataAccount> {
-    let home = crate::account::data::home();
-    crate::account::data::named_or_home(p.account.as_ref(), home.as_ref())
-}
-
-/// Whether a line of `text` is about what its person left alone: it stays,
-/// unsent, until its time is over or they lift it. A warning always goes.
-fn left_alone(p: &Pending, text: &str) -> bool {
-    p.tier != NoticeTier::Warning && !crate::leave_alone::may_raise(account_of(p).as_ref(), text)
-}
-
-/// The words in `facts`, keys and values, one to a line.
-fn words_in(facts: &serde_json::Value) -> String {
-    use serde_json::Value;
-    let lines: Vec<String> = match facts {
-        Value::String(s) => vec![s.clone()],
-        Value::Array(all) => all.iter().map(words_in).collect(),
-        Value::Object(all) => all.iter().map(|(k, v)| format!("{k}\n{}", words_in(v))).collect(),
-        Value::Null | Value::Bool(_) | Value::Number(_) => Vec::new(),
-    };
-    lines.join("\n")
-}
-
 /// Whether the line was delivered.
 async fn ring(
     state: &Arc<ServerState>,
@@ -174,9 +150,6 @@ async fn ring(
     now: u64,
 ) -> bool {
     let told = p.told_key();
-    if left_alone(p, &words_in(&p.facts)) {
-        return false;
-    }
     let (title, text) = match her_words(state, p, &phone.language).await {
         Ok(w) => w,
         Err(e) => {
@@ -188,10 +161,6 @@ async fn ring(
             return false;
         }
     };
-    // Judged as she wrote them, and again when they wait from before a no.
-    if left_alone(p, &format!("{title}\n{text}")) {
-        return false;
-    }
     let Some(key) = seal::key_of(&phone.key) else {
         wait(&told, device, now, "bad_key");
         return false;
@@ -245,13 +214,9 @@ async fn her_words(
         .ok_or("line no longer declared")?;
     // Her model takes one stream at a time; a hung one must not hold every
     // push behind it. Out of time is no words yet — the next try asks again.
-    let left_alone = match p.tier {
-        NoticeTier::Warning => None,
-        _ => crate::leave_alone::told(account_of(p).as_ref()),
-    };
     let words = tokio::time::timeout(
         Duration::from_secs(COMPOSE_CEILING_SECS),
-        compose::write(state, &skill, decl, (language, left_alone.as_deref()), &p.facts),
+        compose::write(state, &skill, decl, language, &p.facts),
     )
     .await
     .map_err(|_| "her model took too long".to_string())??;
@@ -376,26 +341,6 @@ mod tests {
             step(&pending(NoticeTier::Record, RAISED), &ph, "d", LATER),
             Step::Skip
         );
-    }
-
-    /// Judged by its facts before a word is written, and by her words, those
-    /// kept from before the no too; a warning goes whatever they left alone,
-    /// and another account's no holds nothing here.
-    #[test]
-    fn a_line_about_what_they_left_alone_stays_and_a_warning_goes() {
-        let who = crate::leave_alone::left_for_test("u-left-push", &["exam", "苹果"]);
-        let mut p = pending(NoticeTier::Record, RAISED);
-        p.account = Some(who);
-        p.facts = serde_json::json!([{ "title": "one\nexam", "n": 3 }]);
-        assert!(left_alone(&p, &words_in(&p.facts)));
-        assert!(left_alone(&p, "早\n苹果涨了"));
-        assert!(!left_alone(&p, "早\n今天有雨"));
-        assert_eq!(words_in(&serde_json::json!({ "exam": [1, null, "a"] })), "exam\n\n\na");
-        let warning = Pending { tier: NoticeTier::Warning, ..p.clone() };
-        assert!(!left_alone(&warning, &words_in(&p.facts)));
-        let theirs = crate::leave_alone::left_for_test("u-left-push-other", &[]);
-        let other = Pending { account: Some(theirs), ..p.clone() };
-        assert!(!left_alone(&other, &words_in(&p.facts)));
     }
 
     #[test]

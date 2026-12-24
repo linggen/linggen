@@ -41,9 +41,8 @@ pub(super) fn handle_event(state: &Arc<ServerState>, event: ServerEvent) {
             to,
             message,
             app,
-            asked,
             session_id,
-        } => on_agent_chat(state, (from, to), (message, asked), (app, session_id)),
+        } => on_agent_chat(state, from, to, message, (app, session_id)),
         _ => {} // firehose + everything else dropped here, near-free
     }
 }
@@ -61,12 +60,12 @@ fn on_ask(
 }
 
 /// A peer agent's message: to her, she answers it; to a chat agent, it
-/// lands in that agent's chat. `asked`: a person's turn sent it. One about
-/// what they left alone was not sent (the `agent_chat` tool).
+/// lands in that agent's chat.
 fn on_agent_chat(
     state: &Arc<ServerState>,
-    (from, to): (String, String),
-    (message, asked): (String, bool),
+    from: String,
+    to: String,
+    message: String,
     (app, sent_in): (Option<String>, Option<String>),
 ) {
     if from == to {
@@ -89,8 +88,7 @@ fn on_agent_chat(
                  You're reached via agent_chat, so you can't pass it to a third agent."
             );
             if let Some(reply) = run_yinyue_turn(&state, kickoff, Origin::AgentChat).await {
-                let owed = if asked { Owed::Yes } else { Owed::ByOrigin };
-                if let Some(said) = reply.finalize(owed) {
+                if let Some(said) = reply.finalize() {
                     tracing::info!(
                         "[yinyue-watch] relays agent_chat ({} chars)",
                         said.line.text().len()
@@ -310,16 +308,10 @@ pub(super) fn table_page(state: &ServerState, table: &Table) -> Option<String> {
 
 /// Wake her to tell a mission run's fault (`mission_fact`). Unprompted: quiet hours make it
 /// wait, and the hourly ceiling neither counts nor holds it ([`Source::Fault`]).
-/// `about` is what went wrong, without what the engine asks of her: one about
-/// what they left alone stays in its run's record.
-pub(super) async fn wake_fault(state: Arc<ServerState>, (about, kickoff): (String, String)) -> Option<Line> {
-    if !crate::leave_alone::may_raise(Some(&crate::account::data::this_mac()), &about) {
-        tracing::info!("[yinyue] a fault is about what they left alone");
-        return None;
-    }
+pub(super) async fn wake_fault(state: Arc<ServerState>, fact: String) -> Option<Line> {
     wake_and_speak(
         state,
-        (kickoff, None),
+        (fact, None),
         "neutral",
         Origin::Fault,
         TurnBounds::Open,
@@ -432,9 +424,7 @@ async fn deliver(
     (emotion, origin, reach): (&str, Origin, TurnBounds),
     offered: Offered<'_>,
 ) -> Option<(Line, Vec<crate::perception::offer::Shown>)> {
-    // A crossed condition is a warning.
-    let owed = if offered.condition.is_some() { Owed::Yes } else { Owed::ByOrigin };
-    let said = reply.and_then(|r| r.finalize(owed));
+    let said = reply.and_then(Turned::finalize);
     let (shown, unlabelled) = super::offer_labels::shown(
         Some(offered.offers),
         said.as_ref().map(|e| e.labels.as_slice()),

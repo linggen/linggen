@@ -308,9 +308,6 @@ async fn thank(state: &Arc<ServerState>, session: &str, offer: Offer) {
     }
     let name = crate::account::preferred::known(offer.who());
     let kickoff = words::thanks(&offer.facts, name.as_deref());
-    if left_alone(&LingEvent::Subscribed, offer.who(), &kickoff) {
-        return;
-    }
     speak(
         state,
         LingEvent::Subscribed,
@@ -329,10 +326,6 @@ async fn say(state: &Arc<ServerState>, session: &str, who: &DataAccount, waiting
     let Some(kickoff) = words::kickoff(&event, &world) else {
         return;
     };
-    // Neither her line nor the status row in its place.
-    if left_alone(&event, who, &kickoff) {
-        return;
-    }
     let said = match can_answer(state).await {
         true => speak(state, event.clone(), Some(session.to_string()), kickoff).await,
         false => false,
@@ -347,31 +340,6 @@ async fn say(state: &Arc<ServerState>, session: &str, who: &DataAccount, waiting
     if let Some(row) = words::floor(&event, &crate::language::effective()) {
         chat::keep_status_row(state, session, LEAD, &row).await;
     }
-}
-
-/// Whether `event` is about what `who` left alone. The greeting has no
-/// matter; the tip is chosen among those that may be told (`server::welcome`).
-fn left_alone(event: &LingEvent, who: &DataAccount, kickoff: &str) -> bool {
-    let held = match event {
-        LingEvent::Installed | LingEvent::StarterTip => false,
-        LingEvent::Updated { .. }
-        | LingEvent::SignedIn
-        | LingEvent::SignedOut
-        | LingEvent::PhoneJoined { .. }
-        | LingEvent::TrialLow { .. }
-        | LingEvent::AllowanceSpent { .. }
-        | LingEvent::Subscribed
-        | LingEvent::SubscriptionEnded { .. } => {
-            !crate::leave_alone::may_raise(Some(who), words::happening(kickoff))
-        }
-    };
-    if held {
-        tracing::info!(
-            "[ling-events] {} is about what they left alone",
-            event.name()
-        );
-    }
-    held
 }
 
 /// A phone just paired whose account claim nobody has vouched for yet.

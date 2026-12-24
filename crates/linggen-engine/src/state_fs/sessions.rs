@@ -940,20 +940,6 @@ impl SessionStore {
         all.get(session_id).copied().unwrap_or(0)
     }
 
-    /// The newest `count` rows that `wanted` takes, oldest first: read from
-    /// the end, so a long day costs no more than its last lines.
-    pub fn newest_rows(&self, session_id: &str, count: usize, wanted: impl Fn(&ChatMsg) -> bool) -> Result<Vec<ChatMsg>> {
-        Self::validate_id(session_id)?;
-        let kept = match fs::read_to_string(self.session_dir(session_id).join("messages.jsonl")) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            kept => kept?,
-        };
-        let rows = kept.lines().rev().filter_map(|line| serde_json::from_str::<ChatMsg>(line).ok());
-        let mut rows: Vec<ChatMsg> = rows.filter(wanted).take(count).collect();
-        rows.reverse();
-        Ok(rows)
-    }
-
     /// The number of rows the session holds, and the rows from index `skip`
     /// on — the earlier ones are counted, not parsed.
     pub fn rows_since(&self, session_id: &str, skip: usize) -> Result<(usize, Vec<ChatMsg>)> {

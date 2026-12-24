@@ -109,14 +109,6 @@ async fn wake(state: &Arc<ServerState>, note: Note, at: u64, now: u64) -> Option
     if fired.is_err() {
         return None;
     }
-    // The note stays hers; its time is spent like any other.
-    if !crate::leave_alone::may_raise(Some(&crate::account::data::this_mac()), &note.text) {
-        tracing::info!(
-            "[yinyue-look-again] {} is about what they left alone",
-            note.id
-        );
-        return None;
-    }
     tracing::info!("[yinyue-look-again] waking her for {}", note.id);
     wake_and_speak(
         state.clone(),

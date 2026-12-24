@@ -284,15 +284,6 @@ fn a_quests_change_and_a_topic_reach_their_own_account_alone() {
     assert!(!told(changed(quests_of(&owner)), &friend));
     assert!(told(changed(quests_of(&friend)), &friend));
     assert!(!told(changed(quests_of(&friend)), &owner));
-    let left = |account: DataAccount| ServerEvent::LeaveAloneChanged { account };
-    let friend_account = DataAccount::Account("u-friend".into());
-    assert!(told(left(DataAccount::Local), &owner));
-    assert!(!told(left(DataAccount::Local), &friend));
-    assert!(told(left(friend_account.clone()), &friend));
-    assert!(!told(left(friend_account), &owner));
-    assert!(!told(left(DataAccount::Local), crate::server::person::unnamed(false).person()), "no account");
-    let event = super::map_event(left(DataAccount::Local), 1, false, &owner).unwrap();
-    assert!(event.data.is_none() && event.text.is_none(), "it says only that it changed");
     let topic = |about: Option<DataAccount>| ServerEvent::DeviceTopic {
         topic: "probe".into(),
         op: "reading".into(),

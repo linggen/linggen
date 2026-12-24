@@ -88,15 +88,6 @@ pub fn account_under(policy: Option<&SessionPolicy>) -> Option<DataAccount> {
     }
 }
 
-/// The person a run under `policy` speaks with, by their account; `None` for a
-/// run no person claimed (a mission, a delegate), a room's guest, whose policy
-/// stands on the owner's things, and a person who named no account. Whose
-/// list of what to leave alone its prompt is told (`leave_alone`).
-pub fn person_under(policy: Option<&SessionPolicy>) -> Option<DataAccount> {
-    policy.filter(|p| !p.locked)?;
-    account_under(policy)
-}
-
 /// Whether a run under `policy` may reach this Mac's host: its files, shell,
 /// processes and network, its own readings (disk, connected devices, the page
 /// in front) and the owner's memory. These are the account this Mac is signed

@@ -391,7 +391,7 @@ async fn the_published_surface_is_locked() {
     let local = shown(View::Local);
     let expected_local: &[(&str, &str)] = &[
         ("memory_search", "35ab37bbce64ac47"),
-        ("memory_add", "0a8597c47c89c23d"),
+        ("memory_add", "f0d213dd4e9fd5ee"),
         ("memory_update", "ae152ab57eba9ad1"),
         ("memory_delete", "1237fd6a0622faa7"),
         ("memory_upkeep", "527bdfe01325c283"),
@@ -409,7 +409,7 @@ async fn the_published_surface_is_locked() {
     let remote = shown(View::Remote);
     let expected_remote: &[(&str, &str)] = &[
         ("memory_search", "35ab37bbce64ac47"),
-        ("memory_add", "0a8597c47c89c23d"),
+        ("memory_add", "f0d213dd4e9fd5ee"),
         ("memory_update", "ae152ab57eba9ad1"),
         ("memory_delete", "1237fd6a0622faa7"),
         ("memory_upkeep", "7cf14f6e5bd5bc56"),

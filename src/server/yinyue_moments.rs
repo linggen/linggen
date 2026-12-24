@@ -33,7 +33,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::state::ServerState;
-use crate::account::data::{this_mac, DataAccount};
 
 mod kept;
 mod said;
@@ -499,21 +498,6 @@ fn pass_guards(
     }
 }
 
-/// `moments` without the unasked ones about what the person left alone: those
-/// are dropped, not kept for later.
-fn not_left_alone(moments: Vec<Moment>, who: &DataAccount) -> Vec<Moment> {
-    let all = moments.len();
-    let told = |m: &Moment| m.asked || crate::leave_alone::may_raise(Some(who), &m.text);
-    let kept: Vec<Moment> = moments.into_iter().filter(told).collect();
-    if kept.len() < all {
-        tracing::info!(
-            "[yinyue-moments] {} about what they left alone, dropped",
-            all - kept.len()
-        );
-    }
-    kept
-}
-
 /// Moments a guardrail held: dropped (they would be stale by the time it
 /// passes), and written to the activity log at most once an hour for each
 /// reason — moments keep coming while it holds, and every record would ring
@@ -686,14 +670,6 @@ pub(crate) fn converse_kickoff() -> String {
         .to_string()
 }
 
-/// Whether the chat's agent may answer her line back: nobody asked for that
-/// one, even where they asked for hers.
-fn may_answer_back(moments: &[Moment], line: &str, who: &DataAccount) -> bool {
-    let facts = moments.iter().map(|m| m.text.as_str());
-    let all: Vec<&str> = facts.chain([line]).collect();
-    crate::leave_alone::may_raise(Some(who), &all.join("\n"))
-}
-
 /// Her spoken line in each app chat the moments named: a row there already
 /// where her turn ran (`table`); a message from her in any other. Then — for
 /// a `converse` moment, when the session is due — one light turn for its lead.
@@ -721,10 +697,7 @@ async fn land_in_chats(
         if Some(sid) != table {
             crate::server::resident::land_row(state, line, shown, sid).await;
         }
-        if !wants_reply || !may_answer_back(moments, line.text(), &this_mac()) {
-            continue;
-        }
-        if !claim_converse(sid, crate::util::now_ts_secs()) {
+        if !wants_reply || !claim_converse(sid, crate::util::now_ts_secs()) {
             continue;
         }
         let Some(agent) = answering_agent(state, sid).await else {
@@ -773,7 +746,6 @@ pub async fn yinyue_moment_loop(state: Arc<ServerState>) {
             tell_unanswered(&state, &taken, "pet-off");
             continue; // pet off, or not met: the moments are dropped, nobody to say them
         }
-        let taken = not_left_alone(taken, &this_mac());
         let front = state.manager.presence_front(now);
         let (using, others) = split_by_use(taken, front.as_ref(), now);
         let using = pass_guards(using, super::resident::moment_source(true), &pet, now);
@@ -863,34 +835,6 @@ mod tests {
             about: Vec::new(),
         }
     }
-
-    /// An unasked moment about what they left alone is dropped, the others go
-    /// on; one they asked for is always told, and the agent's line back to it
-    /// is not one they asked for.
-    #[test]
-    fn an_unasked_moment_about_what_they_left_alone_is_dropped() {
-        let who = crate::leave_alone::left_for_test("u-left-moments", &["雷霆"]);
-        let open = Moment {
-            text: "The dice came up six.".into(),
-            ..m(1001, true)
-        };
-        let asked = Moment {
-            asked: true,
-            ..m(1002, false)
-        };
-        let all = vec![m(1000, true), open.clone(), asked.clone()];
-        let kept: Vec<u64> = not_left_alone(all.clone(), &who)
-            .iter()
-            .map(|m| m.at)
-            .collect();
-        assert_eq!(kept, [1001, 1002]);
-        let nobody = crate::leave_alone::left_for_test("u-left-moments-none", &[]);
-        assert_eq!(not_left_alone(all, &nobody).len(), 3);
-        assert!(!may_answer_back(&[asked], "It was loud.", &who));
-        assert!(!may_answer_back(&[open.clone()], "像雷霆一样。", &who));
-        assert!(may_answer_back(&[open], "Six again!", &who));
-    }
-
     const HERE: Room = Room {
         at_screen: true,
         typing: false,

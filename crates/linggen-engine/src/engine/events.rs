@@ -272,9 +272,6 @@ pub enum ServerEvent {
         message: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         app: Option<String>,
-        /// Sent on a turn a person spoke: what it tells, they asked for.
-        #[serde(default)]
-        asked: bool,
         /// The session of the turn that sent it: a message from a day is
         /// delivered in that day.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -570,14 +567,6 @@ pub enum ServerEvent {
         #[serde(skip)]
         place: std::path::PathBuf,
     },
-    /// What `account`'s person wants left alone changed here. Told to that
-    /// account's surfaces and to no other, without what is on the list: a
-    /// phone sends its own and is answered with both joined
-    /// (`doc/webrtc-spec.md` § What is left alone).
-    LeaveAloneChanged {
-        #[serde(skip)]
-        account: crate::account::data::DataAccount,
-    },
     /// A turn was refused because the account's Linggen Cloud allowance is
     /// spent (`reason`: `"trial"` or `"monthly"`). Session-scoped, so a page
     /// whose turns run unseen (hidden kickoffs, light turns) learns it as a
@@ -706,13 +695,11 @@ impl ServerEvent {
                 to,
                 message,
                 app,
-                asked,
             } => Some(Self::AgentChat {
                 from,
                 to,
                 message,
                 app,
-                asked,
                 session_id,
             }),
             AgentEvent::PetExpress { emotion, action } => Some(Self::PetExpress {

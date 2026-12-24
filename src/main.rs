@@ -9,7 +9,7 @@ mod structure_lock_tests;
 // (`crate::engine::…`, `crate::config::…`).
 use linggen_engine::{
     account, assets, cannot_run, config, credentials, crisis_numbers, days, engine, extensions, hf_fetch,
-    hf_mirror, host_plugins, js_runtime, language, leave_alone, live, logging, mcp_client, mcp_revision, memory_host, message,
+    hf_mirror, host_plugins, js_runtime, language, live, logging, mcp_client, mcp_revision, memory_host, message,
     mirror, notes, paths, perception, provider, reach, runtime, senses, state_fs, telemetry, util,
 };
 

@@ -10,7 +10,6 @@
 
 mod app_index;
 pub mod core_block;
-mod left_alone;
 mod notes;
 pub mod place;
 pub mod profile;
@@ -21,8 +20,6 @@ pub mod world;
 
 #[cfg(test)]
 mod care_tests;
-#[cfg(test)]
-mod left_alone_tests;
 #[cfg(test)]
 mod persona_language_tests;
 #[cfg(test)]
@@ -420,7 +417,8 @@ impl AgentEngine {
             // A light turn answers a hidden ask, never the person's typing.
             self.unprompted_language_line(),
             self.whose_mac_note().unwrap_or_default(),
-            self.left_alone_note().unwrap_or_default(),
+            // She speaks unasked here too: who they are, and what they asked not to have brought up.
+            core_block::load_app_start(None, self.prompt_profile.include_core).unwrap_or_default(),
         ]))
     }
 
@@ -1316,13 +1314,6 @@ impl AgentEngine {
         if let Some(notes) = self.notes_block(offered.as_ref()).filter(|_| beside) {
             insert_before_turn(&mut messages, ChatMessage::new("system", notes));
         }
-        // What the person asked to have left alone, as it is now.
-        if let Some(note) = self.left_alone_note().filter(|_| beside) {
-            insert_before_turn(&mut messages, ChatMessage::new("system", note));
-        }
-        if let Some(note) = self.asked_to_leave_note().filter(|_| beside) {
-            insert_before_turn(&mut messages, ChatMessage::new("system", note));
-        }
         // A turn the person listens to says so beside it, never in the
         // system prompt: a switch of the talk's mode keeps the cache.
         if let Some(aloud) = self.aloud_note() {
@@ -1458,8 +1449,8 @@ impl AgentEngine {
     }
 
     /// The listed-only tools (`tools::is_listed_only`) this agent's own spec
-    /// names beside a wildcard: its notes, `leave_it`, and the companion's
-    /// body and relay (`Express`, `answer_prompt`). An unrestricted set holds these
+    /// names beside a wildcard: its notes, and the companion's body and
+    /// relay (`Express`, `answer_prompt`). An unrestricted set holds these
     /// and no other listed-only tool.
     pub(crate) fn own_listed_tools(&self) -> impl Iterator<Item = &'static str> + '_ {
         let listed = self
@@ -1468,7 +1459,7 @@ impl AgentEngine {
             .map(|s| s.tools.as_slice())
             .unwrap_or_default();
         self.own_note_tools()
-            .chain(["Express", "answer_prompt", crate::leave_alone::TOOL].into_iter().filter(move |t| listed.iter().any(|l| l == t)))
+            .chain(["Express", "answer_prompt"].into_iter().filter(move |t| listed.iter().any(|l| l == t)))
     }
 
     /// Whether the agent's own spec lists the listed-only tool `name`, and
@@ -1606,7 +1597,6 @@ impl AgentEngine {
         (name == "AppTool" && (self.active_mission.is_some() || held_to_app))
             || self.off_host(name)
             || (name == crate::engine::tools::TELL_VOICE && !self.tells_a_voice())
-            || (name == crate::leave_alone::TOOL && !self.keeps_a_no())
             || self.kept_from_her(name)
             || self.session_spec.driver.withholds(name)
             || self

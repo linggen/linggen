@@ -37,7 +37,6 @@ pub(crate) const UI_KIND_TURN_COMPLETE: &str = "turn_complete";
 pub(crate) const UI_KIND_DEVICE_TOPIC: &str = "device_topic";
 pub(crate) const UI_KIND_SKILL_SAVE_CHANGED: &str = "skill_save_changed";
 pub(crate) const UI_KIND_QUESTS_CHANGED: &str = "quests_changed";
-pub(crate) const UI_KIND_LEAVE_ALONE_CHANGED: &str = "leave_alone_changed";
 pub(crate) const UI_KIND_ALLOWANCE_SPENT: &str = "allowance_spent";
 
 pub(crate) const UI_PHASE_SYNC: &str = "sync";
@@ -139,7 +138,6 @@ fn map_event(
         | RoomChat { .. }
         | SkillSaveChanged { .. }
         | QuestsChanged { .. }
-        | LeaveAloneChanged { .. }
         | AllowanceSpent { .. }
         | DeviceTopic { .. } => global::map(event, ui, receiver),
         // Internal: consumed by Yinyue's watch loop, never a UI banner.

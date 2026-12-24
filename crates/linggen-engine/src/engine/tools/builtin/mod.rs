@@ -20,7 +20,6 @@ mod exec;
 mod fs;
 mod image;
 mod media;
-mod leave_it;
 mod notes;
 mod past_talk;
 mod pet;
@@ -42,7 +41,6 @@ pub use exec::*;
 pub use fs::*;
 pub use image::*;
 pub use media::*;
-pub use leave_it::*;
 pub use notes::*;
 pub use past_talk::*;
 pub use pet::*;
@@ -165,7 +163,6 @@ pub(super) fn registry() -> &'static [Arc<dyn Tool>] {
             Arc::new(PastTalkTool),
             Arc::new(NoteWriteTool),
             Arc::new(NoteDoneTool),
-            Arc::new(LeaveItTool),
             Arc::new(AnswerPromptTool),
             Arc::new(AgentChatTool),
             Arc::new(AppTool),

@@ -138,9 +138,6 @@ impl Talk {
             Who::Person => {
                 person_is_here(state);
                 self.asked_anew();
-                let place = store.running_places.of(&self.session, crate::engine::side::Side::Voice);
-                let skill = place.as_ref().and_then(|place| place.skill.as_deref());
-                crate::server::left_alone::heard(state, self.account.clone(), skill, text).await;
                 "user"
             }
         };

@@ -844,9 +844,15 @@ The words are one constant, `NOTE_RULE` (`crates/linggen-memory/src/ops/reminder
 > look up is one they want: note it too. With day, names, amounts (type=fact,
 > from=user, global:true, no status: a task is a row of its own). In code,
 > git, a document or an app → no note. Why it was decided, what failed and how
-> they like to work stand in no code: note them. A life event (a move, job,
-> birth, marriage, illness) lasts too: its own row, with date, places and
-> reason.
+> they like to work stand in no code: note them. Asked not to bring a thing up
+> → note it with tier=core: "Do not bring up X unless they do". A life event
+> (a move, job, birth, marriage, illness) lasts too: its own row, with date,
+> places and reason.
+
+What a person asks not to have brought up is a core row and nothing else: no
+list, no gate, no sentence patterns (decided 2026-12-24). The model understands
+the asking; core stands in every prompt of a turn, light ones too, and goes
+with the account like any row. Undo is deleting or changing it.
 
 Every turn's reminder says it (`CAPTURE_REMINDER`), and `memory_add`'s
 description for a host without one. `agents/ling.md`, the scan in

@@ -4,7 +4,7 @@
 //! - **Synchronous replies** (`heartbeat`, `set_view_context`, `room_chat`,
 //!   `fact`) — handled inline inside the str0m event loop.
 //! - **RPC requests** (`http_request`, `chat`, `plan_*`, `ask_user_response`,
-//!   `inference`, `list_models`, `leave_alone`) — returned as a pending `ControlRequest` so
+//!   `inference`, `list_models`) — returned as a pending `ControlRequest` so
 //!   the main loop can run them off-loop and deliver the response via the
 //!   `ctrl_resp` mpsc channel.
 
@@ -163,20 +163,6 @@ pub(super) fn handle_control_message(
             let device = actor.lock_ok().as_ref().map(|a| a.device.clone());
             crate::server::facts::heard(state, device, &msg);
             None
-        }
-
-        // A phone's list of what its person wants left alone, joined to the
-        // one here (`left_alone::met`). Answered now, while the person is the
-        // one the frame was judged as; sent as any other answer is.
-        "leave_alone" => {
-            let device = actor.lock_ok().as_ref().map(|a| a.device.clone());
-            let standing = standing_for(user_ctx, device.as_deref());
-            Some(ControlRequest {
-                request_id,
-                channel_id,
-                msg_type,
-                body: crate::server::left_alone::met(state, &standing, &msg),
-            })
         }
 
         "set_view_context" => {
@@ -658,9 +644,6 @@ pub(super) async fn process_control_request_async(
                 Err(e) => serde_json::json!({ "error": format!("{e}") }),
             }
         }
-
-        // Its answer, made when it came in.
-        "leave_alone" => req.body.clone(),
 
         "chat" | "clear" | "compact" | "plan_approve" | "plan_reject" | "plan_edit"
         | "ask_user_response" => {

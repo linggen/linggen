@@ -203,13 +203,7 @@ fn flush(run: &mut Vec<char>, kind: Option<Script>, out: &mut Vec<String>) {
 /// CJK bigrams are two characters but not ASCII, so they count. Nor when it
 /// says nothing by itself ([`EMPTY_WORDS`]).
 pub(super) fn boostable(term: &str) -> bool {
-    !(term.is_ascii() && term.len() <= 2) && !is_empty_word(term)
-}
-
-/// Whether `term` (lowercase) is a word of grammar, in any sentence, which
-/// names nothing ([`EMPTY_WORDS`]).
-pub fn is_empty_word(term: &str) -> bool {
-    EMPTY_WORDS.contains(term)
+    !(term.is_ascii() && term.len() <= 2) && !EMPTY_WORDS.contains(term)
 }
 
 /// Words of grammar (`empty_words.json`, which the phone's search reads too).
