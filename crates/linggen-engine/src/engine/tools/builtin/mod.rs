@@ -26,6 +26,7 @@ mod pet;
 mod sense;
 mod tasks;
 mod send_message;
+mod hang_up;
 mod tell_voice;
 mod text_side;
 mod web;
@@ -47,6 +48,7 @@ pub use pet::*;
 pub use sense::*;
 pub use tasks::*;
 pub use send_message::*;
+pub use hang_up::*;
 pub use tell_voice::*;
 pub use text_side::*;
 pub use web::*;
@@ -173,6 +175,7 @@ pub(super) fn registry() -> &'static [Arc<dyn Tool>] {
             Arc::new(SendMessageTool),
             Arc::new(TaskOutputTool),
             Arc::new(TaskStopTool),
+            Arc::new(HangUpTool),
             Arc::new(TellVoiceTool),
             Arc::new(TextSideTool),
             // Memory is NOT here. ling-mem is an MCP server and the model

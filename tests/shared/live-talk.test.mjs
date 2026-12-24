@@ -22,7 +22,8 @@ function room({ mode = 'cascade', door = () => undefined, page = {}, actualChann
   const player = {
     prime() {}, playing: () => player.leftMs() > 0, leftMs: () => realTime ? Math.max(0, left - (elapsed - from)) : left,
     duck(on = true) { ducked = on; },
-    playPcm(pcm) { if (realTime) { const ms = pcm.byteLength / 48; left = player.leftMs() + ms; from = elapsed; return ms; } left += 3000; return 3000; },
+    playPcm(pcm) { if (realTime) { const ms = pcm.byteLength / 48; left = player.leftMs() + ms; from = elapsed;
+      timers.set(++seq, { at: elapsed + left, fn: () => { if (!player.playing()) quiet(); } }); return ms; } left += 3000; return 3000; },
     dropQueue() { player.cut(); },
     cut() { if (left) { left = 0; quiet(); } },
     close() { player.cut(); },
@@ -713,6 +714,117 @@ for (const mode of offer.allowed) {
     await t.r.controller.end();
   });
 }
+// SHE HANGS UP: the model calls `hang_up`; the page ends the talk after her goodbye, as the button does.
+const hangsUp = body => body.name === 'hang_up' ? ok({ state: 'done', result: 'say goodbye' }) : undefined;
+async function herGoodbye({ callFirst = true, answer = hangsUp } = {}) {
+  const r = room({ mode: 'realtime', realTime: true, door: (name, body) => name === 'call' ? answer(body) : undefined });
+  await r.controller.start();
+  const s = r.latest();
+  const call = () => s.ws.receive({ type: 'response.function_call_arguments.done', call_id: 'h', name: 'hang_up', arguments: '{}' });
+  const line = () => {
+    s.ws.receive({ type: 'response.audio_transcript.delta', delta: 'Good night.' });
+    s.ws.receive({ type: 'response.audio.delta', delta: Buffer.alloc(48 * 2000).toString('base64') }); // two seconds
+  };
+  theySay(s, 'Good night, Ling.');
+  begins(s);
+  if (!callFirst) line();
+  call(); finishes(s); await settle();
+  if (callFirst) { begins(s); line(); finishes(s); await settle(); }
+  return { r, s };
+}
+const theySay = (s, transcript) => {
+  s.ws.receive({ type: 'input_audio_buffer.speech_started' });
+  s.ws.receive({ type: 'input_audio_buffer.speech_stopped' });
+  s.ws.receive({ type: 'input_audio_buffer.committed' });
+  s.ws.receive({ type: 'conversation.item.input_audio_transcription.completed', transcript, usage: { duration: 1 } });
+};
+const over = r => r.controller.view().state === 'ended';
+
+for (const callFirst of [true, false]) test(`realtime: she hangs up once her goodbye was heard (${callFirst ? 'called before' : 'said with'} it)`, async () => {
+  const { r, s } = await herGoodbye({ callFirst });
+  assert.equal(r.calls.find(c => c.name === 'open').body.hangs_up, true);
+  assert.equal(s.sent.filter(f => f.type === 'response.create').length, callFirst ? 1 : 0, 'one goodbye');
+  await r.time(1900);
+  assert.equal(r.controller.view().state, 'live', 'her goodbye is not cut');
+  assert.deepEqual(r.micCounts().slice(0, 2), [1, 0]);
+  await r.time(3000);
+  assert.ok(over(r));
+  assert.equal(r.controller.view().code, 'ended', 'as the button ends it');
+  assert.deepEqual(r.micCounts().slice(0, 2), [1, 1], 'the microphone is off');
+  assert.equal(r.calls.filter(c => c.name === 'end').length, 1);
+  assert.ok(r.calls.some(c => c.name === 'rows' && c.body.rows.some(row => row.who === 'ling' && row.text === 'Good night.')));
+});
+
+test('realtime: they speak on over her goodbye, and the talk goes on', async () => {
+  const { r, s } = await herGoodbye();
+  await r.time(500);
+  theySay(s, 'Wait, one more thing.');
+  begins(s); finishes(s); await settle();
+  await r.time(6000);
+  assert.equal(r.controller.view().state, 'live');
+  await r.controller.end();
+});
+
+test('realtime: while they are speaking she does not hang up', async () => {
+  const { r, s } = await herGoodbye();
+  await r.time(2100);
+  s.ws.receive({ type: 'input_audio_buffer.speech_started' });
+  await r.time(6000);
+  assert.equal(r.controller.view().state, 'live');
+  await r.controller.end();
+});
+
+test('realtime: a refused hang_up ends nothing', async () => {
+  const { r } = await herGoodbye({ answer: () => ok({ state: 'refused', result: 'no' }) });
+  await r.time(8000);
+  assert.equal(r.controller.view().state, 'live');
+  await r.controller.end();
+});
+
+async function goodbyeAtWork() {
+  const r = room({ realTime: true });
+  await r.controller.start();
+  r.said('Good night, Ling.');
+  await settle();
+  r.aloud();
+  r.ui('content_block', { phase: 'start', data: { block_type: 'tool_use', tool: 'hang_up' } });
+  r.ui('token', { text: 'Good night. ' });
+  await r.time(3000);
+  assert.equal(r.controller.view().state, 'live', 'her turn is not over');
+  r.ui('turn_complete');
+  r.task('task-started');
+  r.speak().ws.receive(new Uint8Array(48 * 2000).buffer);
+  r.task('task-finished', { characters: 11 });
+  return r;
+}
+test('cascade: she hangs up once her goodbye was heard', async () => {
+  const r = await goodbyeAtWork();
+  await r.time(1500);
+  assert.equal(r.controller.view().state, 'live', 'her goodbye is not cut');
+  await r.time(3000);
+  assert.ok(over(r));
+  assert.deepEqual(r.micCounts().slice(0, 2), [1, 1]);
+});
+test('cascade: they speak on over her goodbye, and the talk goes on', async () => {
+  const r = await goodbyeAtWork();
+  await r.time(500);
+  r.hear().ws.receive({ type: 'input_audio_buffer.speech_started' });
+  await r.time(3000);
+  r.said('Wait, one more thing.');
+  await settle();
+  await r.time(6000);
+  assert.equal(r.controller.view().state, 'live');
+  await r.controller.end();
+});
+test('cascade: a helper of hers cannot hang up', async () => {
+  const r = room();
+  await r.controller.start();
+  r.ui('content_block', { phase: 'start', data: { block_type: 'tool_use', tool: 'hang_up', parent_run_id: 'run-0' } });
+  await r.time(6000);
+  assert.equal(r.controller.view().state, 'live');
+  await r.controller.end();
+});
+
 test('LOCK: every microphone piece and all of her sound go past the echo gate', () => {
   const source = readFileSync(new URL('../../shared/live-talk.js', import.meta.url), 'utf8');
   assert.equal(source.match(/talk\.mic\(/g).length, 1);

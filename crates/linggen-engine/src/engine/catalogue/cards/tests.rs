@@ -109,7 +109,7 @@ async fn a_voice_is_sent_the_cards_and_nothing_else() {
     let sent = e.offered_tool_definitions(None);
     let mut names: Vec<&str> = sent.iter().map(|d| d["function"]["name"].as_str().unwrap()).collect();
     names.sort_unstable();
-    assert_eq!(names, ["memory_search", "text_side"]);
+    assert_eq!(names, ["hang_up", "memory_search", "text_side"]);
     let search = sent.iter().find(|d| d["function"]["name"] == "memory_search").unwrap();
     assert_eq!(search["function"]["parameters"]["required"], json!(["query"]));
     let side = sent.iter().find(|d| d["function"]["name"] == "text_side").unwrap();

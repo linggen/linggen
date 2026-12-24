@@ -220,6 +220,8 @@ index and the skills listing; it is not a fifth way beside them.
     text side works only on what she hands it (2026-12-21): nothing she hears
     starts it, and it tells her back only the result she asked for, a card,
     and, quietly, what it kept.
+  - `hang_up`: ends the talk ([session](session.md#a-talks-two-modes)). In Work mode, where
+    the text model is who talks, it is that one's.
   - `memory_search` (`mcp__memory__memory_search`): local, read-only, under a
     second, so a thing the person mentions is recognised inside her reply. It
     is the one name in her hand that is not instant, and it never needs a yes.

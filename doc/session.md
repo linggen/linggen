@@ -164,7 +164,7 @@ loop: the voice service asks for a call, the engine runs it.
   `find_tools` she needs none. Dropped: the manuals, the environment, project
   files, the coding section. All of it is one instruction; nothing rides beside
   it.
-- **Her hand** is `VOICE_HAND` (`turn_place/toolset.rs`): `text_side`, one
+- **Her hand** is `VOICE_HAND` (`turn_place/toolset.rs`): `text_side`, `hang_up`, one
   `memory_search`, the tools the place declares `live.instant`, and those of
   the other apps she may reach
   ([skill-spec](skill-spec.md#a-live-talk-liveinstant)). Everything else of
@@ -335,6 +335,15 @@ to the service: hers goes as silence, theirs as it was, in both modes
 `tests/shared/her_echo_cases.json`). A caption nearly her own words, when no
 other voice was heard, is nobody's line.
 
+**She hangs up.** Asked to hang up, or at a clear goodbye to her, Ling calls
+`hang_up` (`tools/builtin/hang_up.rs`), in both modes; whether it is one is
+hers to judge, by the tool's words, and no code reads the person's. She says one
+short goodbye. The page sees the call, waits until she was heard to the end and
+it is quiet, then ends the talk as its own button does (`shared/live-talk.js`
+`hangUpSoon`). If they go on talking, the talk goes on. A page says at `open`
+that it does this (`hangs_up`); at one that does not, the voice is not given
+the tool, and a call is refused. The companion never holds it.
+
 In a coding session the realtime voice is told the project her text side
 works in (`voice.toml` `[project]`).
 
@@ -358,7 +367,7 @@ says who runs one turn's loop, `Side` says which part of Ling this is. Both
 sides are Ling: the same soul, memory, place, gate and thread.
 
 - **The voice answers by herself**: small talk, questions, comfort, stories.
-  Nothing she hears starts the text side. Her hand is `text_side`, one
+  Nothing she hears starts the text side. Her hand is `text_side`, `hang_up`, one
   `memory_search`, the place's `live.instant` tools and the other apps' she may
   reach.
 - **Instant tools** are the app's, declared `live.instant`

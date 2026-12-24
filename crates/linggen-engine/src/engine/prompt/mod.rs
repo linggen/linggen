@@ -1598,6 +1598,7 @@ impl AgentEngine {
         (name == "AppTool" && (self.active_mission.is_some() || held_to_app))
             || self.off_host(name)
             || (name == crate::engine::tools::TELL_VOICE && !self.tells_a_voice())
+            || (name == crate::engine::tools::HANG_UP && !self.may_hang_up())
             || self.kept_from_her(name)
             || self.session_spec.driver.withholds(name)
             || self
@@ -1688,9 +1689,10 @@ impl AgentEngine {
     fn add_owner_extras(&self, allowed: &mut HashSet<String>) {
         // A person can ask anyone to mute Yinyue.
         allowed.insert("Voice".to_string());
-        // Where a talk may open, her text side tells her voice
-        // (`is_withheld` keeps it from every other turn).
+        // Where a talk may open, her text side tells her voice and may end the
+        // talk (`is_withheld` keeps both from every other turn).
         allowed.insert(crate::engine::tools::TELL_VOICE.to_string());
+        allowed.insert(crate::engine::tools::HANG_UP.to_string());
         self.inject_memory_tools(allowed);
     }
 

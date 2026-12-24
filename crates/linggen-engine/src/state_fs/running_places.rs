@@ -14,6 +14,26 @@ use std::sync::{Arc, Mutex};
 #[derive(Debug, Default, Clone)]
 pub struct RunningPlaces {
     by_session: Arc<Mutex<HashMap<(String, Side), (TurnPlace, u64)>>>,
+    /// The sessions with an open talk, in either mode, whose page ends it when
+    /// Ling hangs up; one entry each, since a switch opens one before the last
+    /// is gone.
+    hang_up: Arc<Mutex<Vec<String>>>,
+}
+
+/// A talk Ling can hang up is open, until this is dropped.
+#[derive(Debug)]
+pub struct HangUpMark {
+    open: Arc<Mutex<Vec<String>>>,
+    session: String,
+}
+
+impl Drop for HangUpMark {
+    fn drop(&mut self) {
+        let mut open = self.open.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(at) = open.iter().position(|s| *s == self.session) {
+            open.remove(at);
+        }
+    }
 }
 
 /// The next mark's number: one engine never gives two marks one number.
@@ -37,6 +57,23 @@ impl RunningPlaces {
         self.by_session
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// A talk Ling can hang up opened in `session`, until the mark is dropped.
+    pub fn takes_hang_up(&self, session: &str) -> HangUpMark {
+        self.hang_up
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(session.to_string());
+        HangUpMark { open: self.hang_up.clone(), session: session.to_string() }
+    }
+
+    pub fn can_hang_up(&self, session: &str) -> bool {
+        self.hang_up
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .any(|s| s == session)
     }
 
     /// Keep `place` as the place of `side`'s running turn in `session`,
@@ -111,6 +148,19 @@ mod tests {
         assert_eq!(places.shown("s"), Some(app("lingyu")));
         drop(talk);
         assert_eq!(places.shown("s"), None);
+    }
+
+    /// A switch opens the next talk before the last is let go: one is open
+    /// until both are gone.
+    #[test]
+    fn a_talk_can_be_hung_up_while_one_is_open() {
+        let places = RunningPlaces::default();
+        let first = places.takes_hang_up("s");
+        let second = places.takes_hang_up("s");
+        drop(first);
+        assert!(places.can_hang_up("s") && !places.can_hang_up("other"));
+        drop(second);
+        assert!(!places.can_hang_up("s"));
     }
 
     /// Every mark has a number of its own: a talk is told from the next.

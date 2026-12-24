@@ -50,6 +50,10 @@ struct OpenRequest {
     /// `realtime` or `cascade` (`mode`); none is realtime.
     #[serde(default)]
     mode: Option<String>,
+    /// The page ends the talk when Ling calls `hang_up`; without it she is
+    /// not given the tool.
+    #[serde(default)]
+    hangs_up: bool,
 }
 
 #[derive(Deserialize)]
@@ -112,6 +116,7 @@ pub(crate) async fn open_handler(
             place_text: req.place_text,
             lines: req.rows,
             mode: req.mode,
+            hangs_up: req.hangs_up,
         };
         open(&state, asked).await
     };

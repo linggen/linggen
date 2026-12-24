@@ -27,6 +27,7 @@ use crate::server::person::Person;
 use crate::server::resident::{is_engine_prompt, running_talk, running_talks, RunningOrigin};
 use crate::server::talk_view::{open_cards, talk_view, touches_the_view};
 use crate::server::ServerState;
+use crate::state_fs::running_places::HangUpMark;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
@@ -69,6 +70,8 @@ pub(super) struct Asked {
     pub(super) lines: Vec<Line>,
     /// The mode asked for (`realtime`, `cascade`); none is realtime.
     pub(super) mode: Option<String>,
+    /// Its page ends the talk when Ling calls `hang_up`.
+    pub(super) hangs_up: bool,
 }
 
 /// Open a talk in its session, in the mode asked: for a realtime one, what
@@ -125,6 +128,7 @@ async fn open_without_a_voice(
     }
     let floor = take_the_floor(state, &stood.sid, &opened).await?;
     let (talk, _opening, running) = record(state, &stood, asked.level, opened).await?;
+    let hang_up = takes_hang_up(state, &stood.sid, asked.hangs_up);
     chat::person_is_here(state);
     tracing::info!(
         "[live] {} opened in {} ({})",
@@ -136,6 +140,7 @@ async fn open_without_a_voice(
     tokio::spawn(async move {
         let _floor = floor;
         let _running = running;
+        let _hang_up = hang_up;
         held.until_it_ends().await;
         held.keep_ended();
     });
@@ -157,6 +162,8 @@ async fn open_with_a_voice(
         .map_err(|_| Refusal::NotHere)?;
     let floor = take_the_floor(state, &stood.sid, &opened).await?;
     let (talk, opening, running) = record(state, &stood, asked.level, opened).await?;
+    let hangs_up = asked.hangs_up;
+    let hang_up = takes_hang_up(state, &stood.sid, hangs_up);
     // Before its loop pushes anything: what is under way is told once, here.
     let under_way = talk.told_at_open(&talk_view(state, &stood.sid, talk.from_row).await);
     talk.asked_in_the_talk_before();
@@ -174,6 +181,7 @@ async fn open_with_a_voice(
         let _floor = floor;
         let _running = running;
         let _mark = mark;
+        let _hang_up = hang_up;
         let mut engine = agent.lock().await;
         hold(&task_state, &mut engine, stood, (asked.level, place_text)).await;
         // However the turn ended, the talk is over and can be asked about.
@@ -190,10 +198,19 @@ async fn open_with_a_voice(
     };
     let instruction = format!("{}{under_way}", told.instruction);
     let mode = talk.mode.word();
+    let mut tools = told.tools;
+    if !hangs_up {
+        tools.retain(|tool| tool["name"] != crate::engine::tools::HANG_UP);
+    }
     Ok(
-        json!({"talk": talk.id, "mode": mode, "instruction": instruction, "tools": told.tools,
+        json!({"talk": talk.id, "mode": mode, "instruction": instruction, "tools": tools,
             "promise_check": told.promise_check, "rows": rows}),
     )
+}
+
+/// The talk on record as one Ling can end (`hang_up`), when its page does it.
+fn takes_hang_up(state: &ServerState, session: &str, page_does: bool) -> Option<HangUpMark> {
+    page_does.then(|| state.manager.global_sessions.running_places.takes_hang_up(session))
 }
 
 /// Where the talk stands, by the door of a person's typed turn, and the
