@@ -101,7 +101,7 @@ function said(path: string): string[] {
 }
 
 /** Said the same in both languages: a key to press, a form to fill. */
-const SAME = new Set(['7   ⇥ Tab / →', 'YYYY-MM-DD', 'CC', 'Linggen']);
+const SAME = new Set(['7   ⇥ Tab / →', 'YYYY-MM-DD', 'CC', 'Linggen', 'VS Code']);
 const isWords = (text: string) => /[A-Za-z]{2}/.test(text) && !SAME.has(text.trim());
 /** In Chinese on the page; a hole that chose "1 row" over "7 rows" counts. */
 const isSaid = (text: string) => [text, text.replace('7', '1'), text.replace(/7$/, 'Today')].some((t) => translateFrom(ZH, t) !== null);
@@ -111,6 +111,7 @@ test('the chat page and Settings → Memory are Chinese in Chinese', () => {
   const files = [
     ...DIRS.flatMap((dir) => readdirSync(at(dir)).filter((f) => f.endsWith('.tsx')).map((f) => `${dir}/${f}`)),
     ...AROUND.map((name) => `components/${name}.tsx`),
+    'apps/EmbedApp.tsx', // the chat inside an app
   ];
   for (const file of files) {
     for (const text of new Set(said(file))) {
@@ -127,7 +128,7 @@ test('the lines the chat builds in code have their Chinese', () => {
     // SessionList: relativeTime, sessionKind
     'now', 'agent', 'mission', 'skill',
     // sessionStatusText (lib/runStatus.mts)
-    'Thinking (local)', 'Model Loading', 'Working', 'Compacting conversation',
+    'Thinking (local)', 'Model Loading', 'Working', 'Idle', 'Compacting conversation',
     // TurnSummaryFooter
     '12 tools · 5.8k tokens · 11.5s', '1 tool · 812 tokens · 2.0s', '3 tools · 4.1s', '1 tool · 4.1s', '5.2k tokens · 8.7s',
   ];

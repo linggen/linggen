@@ -345,6 +345,7 @@ export const ZH: Record<string, string> = {
   'from': '来自',
   // Around the chat: the list of chats, the skills, the asks
   'Active': '进行中',
+  'Idle': '空闲',
   'History': '历史',
   'External': '外部',
   'now': '刚刚',
