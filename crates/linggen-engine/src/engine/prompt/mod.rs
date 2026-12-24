@@ -381,7 +381,8 @@ impl AgentEngine {
     /// The persona for a light turn (`engine::light_turn`): the soul, where
     /// the agent is in one short block — its place, else the active skill's
     /// one-paragraph description — and the language line. No skills
-    /// listing, no SKILL.md body, no environment, memory or tools.
+    /// listing, no SKILL.md body, no environment, memory or tools, and none
+    /// of the soul's manuals for them.
     pub(crate) fn light_system_prompt(&self) -> String {
         let personality = self
             .spec
@@ -395,6 +396,8 @@ impl AgentEngine {
             .unwrap_or("");
         let mut soul = Soul::of(personality, spec_body);
         soul.addition = self.soul_addition();
+        // No tool is offered: the manuals of the tools are left out, as for a voice.
+        soul.body = spoken::without_manuals(&soul.body);
         with_care(join_sections([
             soul.identity.clone(),
             self.soul_body(&soul),

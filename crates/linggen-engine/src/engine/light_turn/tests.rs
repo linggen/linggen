@@ -136,6 +136,7 @@ async fn a_light_turn_sends_soul_tail_and_ask_and_no_tools() {
     assert!(system.contains("## Identity") && system.contains("A test world told in chat."));
     assert!(!system.contains(RULES), "no SKILL.md body");
     assert!(!system.contains("AskUser"), "no tool talk");
+    assert!(system.contains("## Who you are") && !system.contains("### "), "who she is, no manual of a tool");
     assert_eq!(msgs.len(), 4, "persona, two tail lines, the ask");
     assert_eq!(msgs[2]["content"], "[Yinyue]: 本王赢了。");
     assert_eq!(msgs[3]["content"], "Answer her in ONE line, or SILENT.");

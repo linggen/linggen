@@ -121,7 +121,7 @@ impl AgentEngine {
 /// A soul's body without its `###` parts: how to hand work to a helper, to
 /// plan, to write memory. Those are manuals for tools her text side holds;
 /// every `##` part, who she is, stays word for word.
-fn without_manuals(body: &str) -> String {
+pub(super) fn without_manuals(body: &str) -> String {
     let mut manual = false;
     let kept = body.lines().filter(|line| {
         match line.split_once(' ').map(|(marks, _)| marks) {
