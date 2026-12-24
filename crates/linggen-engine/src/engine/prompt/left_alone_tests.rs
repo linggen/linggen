@@ -200,3 +200,62 @@ fn whose_list_a_run_is_told() {
         None
     );
 }
+
+/// Who may keep a no of the person's (`leave_it`): her and Ling, on the
+/// owner's own turn; nobody else, and nowhere else.
+#[test]
+fn only_the_owners_own_turn_holds_leave_it() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
+    let who = account("u-left-tool");
+    let owner = || Some(owners(&who));
+    let mission: Setup = |e| {
+        e.active_mission = Some(ActiveMission {
+            body: "Check the books.".into(),
+            mission_dir: None,
+        })
+    };
+    let guest = SessionPolicy {
+        whose: Whose::Account(who.clone()),
+        ..SessionPolicy::consumer(ConsumerCeiling::default())
+    };
+    let theirs = SessionPolicy::person(vec![], vec![], Some(account("u-left-tool-other")));
+    let mac = || Some(SessionPolicy::owner());
+    let roads: [(&str, Setup, Option<SessionPolicy>, bool); 9] = [
+        ("home", |_| {}, mac(), true),
+        ("an account not this Mac's", |_| {}, owner(), false),
+        (
+            "an app that keeps its talk",
+            |e| e.active_skill.set_for_test(Some(skill(""))),
+            mac(),
+            false,
+        ),
+        ("a mission", mission, mac(), false),
+        (
+            "a subagent",
+            |e| e.tools.builtins.set_delegation_depth(1),
+            mac(),
+            false,
+        ),
+        (
+            "a delegate",
+            |e| e.tools.builtins.delegated_session = true,
+            mac(),
+            false,
+        ),
+        ("a guest", |_| {}, Some(guest), false),
+        ("another person", |_| {}, Some(theirs), false),
+        ("a run nobody claimed", |_| {}, None, false),
+    ];
+    for spec in [("ling", LING), ("yinyue", YINYUE)] {
+        for (road, setup, policy, holds) in &roads {
+            let engine = on(*setup, spec, policy.clone());
+            assert_eq!(engine.keeps_a_no(), *holds, "{}, {road}", spec.0);
+            if !holds {
+                assert!(engine.is_withheld(leave_alone::TOOL), "{}, {road}", spec.0);
+            }
+        }
+    }
+    let another = on(|_| {}, ("coder", LING), mac());
+    assert!(!another.keeps_a_no() && another.is_withheld(leave_alone::TOOL));
+    assert!(!on(|_| {}, ("ling", LING), mac()).is_withheld(leave_alone::TOOL));
+}

@@ -1,10 +1,6 @@
-//! Whether a text goes by a name, and whether a line asks to leave a thing
-//! alone. The phone has the same rules in its own code
+//! Whether a text goes by a name. The phone has the same rules in its own code
 //! (`linggen-mobile` `lib/services/yinyue/bring_up.dart`); both are held to
 //! `leave_alone_cases.json`.
-
-use regex::Regex;
-use std::sync::LazyLock;
 
 /// Beside the words of grammar (`empty_words.json`), words that are in any
 /// talk and so name no matter.
@@ -24,19 +20,19 @@ fn is_han(text: &str) -> bool {
 }
 
 /// Characters as the phone counts them (UTF-16).
-fn length(text: &str) -> usize {
+pub(super) fn length(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
 /// The names in `words` that can be looked for: lowercase, without the ones
 /// too short or in any sentence.
-fn usable<'a>(words: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+pub(super) fn usable<'a>(words: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut kept: Vec<String> = Vec::new();
     for word in words {
         let word = word.trim().to_lowercase();
         let least = if is_han(&word) { 2 } else { 3 };
-        let empty = ling_mem::memory::hybrid::is_empty_word(&word)
-            || IN_ANY_TALK.contains(&word.as_str());
+        let empty =
+            ling_mem::memory::hybrid::is_empty_word(&word) || IN_ANY_TALK.contains(&word.as_str());
         if length(&word) >= least && !empty && !kept.contains(&word) {
             kept.push(word);
         }
@@ -73,27 +69,13 @@ fn has_whole_word(text: &str, word: &str) -> bool {
     })
 }
 
-static SIGH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?is)^(?:[唉哎嗨啊]+[，,\s]*)?(?:别提了|don't even ask)[，,。.！!\s]+(.+)$")
-        .unwrap()
-});
-
-static REFUSES: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)别(再)?(提|问|说|聊)|不(想|要|用|愿意?)(再)?(提|问|说|聊|谈)|(don't|do not|dont|stop|not|never) ([A-Za-z0-9_]+ ){0,3}(mention|bring|ask|talk|discuss|remind)",
-    )
-    .unwrap()
-});
-
-/// Whether a line of theirs says not to talk of a thing: it names the thing
-/// and does not raise it.
-pub(super) fn refuses(text: &str) -> bool {
-    REFUSES.is_match(text) && !is_sigh(text)
-}
-
-/// 「别提了，今天堵了两个小时」: a sigh that goes on to tell, not a wish to be
-/// left alone.
-fn is_sigh(text: &str) -> bool {
-    SIGH.captures(text.trim())
-        .is_some_and(|c| length(&c[1]) >= 4 && !REFUSES.is_match(&c[1]))
+/// The names in a topic given with none: the whole of it, and each word of
+/// one in letters.
+pub(super) fn names_in(topic: &str) -> Vec<String> {
+    let whole = std::iter::once(topic);
+    if is_han(topic) {
+        return usable(whole);
+    }
+    let part_of_a_word = |c: char| c.is_ascii_alphanumeric() || c == '\'';
+    usable(whole.chain(topic.split(|c| !part_of_a_word(c))))
 }

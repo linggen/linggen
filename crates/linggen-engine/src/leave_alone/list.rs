@@ -1,10 +1,12 @@
 //! One account's list, and how two copies of it become one.
 
-use super::names::{named, refuses};
-use chrono::{DateTime, Days, FixedOffset, NaiveDate};
+use super::names::{named, names_in, usable};
+use super::said::{openings, refuses, Opening};
+use chrono::{DateTime, Days, FixedOffset, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How many of the matters asked about once are kept, the newest; what the
 /// person asked not to have raised is all kept.
@@ -19,7 +21,7 @@ const PROMISE_KEPT_DAYS: u64 = 2;
 /// How a matter came to be left alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum No {
+pub enum No {
     /// It was asked about once. Raising it is no wrong; asking again is.
     Asked,
     /// Not until they speak of it themselves.
@@ -109,6 +111,10 @@ impl Topic {
         named(self.names(), text)
     }
 
+    fn is_same_matter(&self, other: &Self) -> bool {
+        same_matter((&self.topic, &self.words), (&other.topic, &other.words))
+    }
+
     fn covers(&self, promise: &Promise) -> bool {
         self.is_in(&promise.names().collect::<Vec<_>>().join("\n"))
             || named(promise.names(), &self.topic)
@@ -152,6 +158,20 @@ fn names<'a>(first: &'a str, words: &'a [String]) -> impl Iterator<Item = &'a st
 fn same_matter(a: (&str, &[String]), b: (&str, &[String])) -> bool {
     let low = str::to_lowercase;
     low(a.0) == low(b.0) || a.1.iter().any(|w| b.1.iter().any(|v| low(w) == low(v)))
+}
+
+/// An id never used before, as the phone makes one (`LeftAlone.newId`): when
+/// it was made tells which of two is older.
+fn new_id() -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let mut at = Utc::now().timestamp_micros().max(0) as u64;
+    let mut digits = Vec::new();
+    while at > 0 {
+        digits.push(char::from_digit((at % 36) as u32, 36).unwrap_or('0'));
+        at /= 36;
+    }
+    let at: String = digits.iter().rev().collect();
+    format!("q{at}{}", COUNT.fetch_add(1, Ordering::Relaxed))
 }
 
 /// An id by when it was made: a letter for its kind, then the time.
@@ -246,16 +266,86 @@ impl List {
     }
 
     /// The list after they said `line`: what they raise themselves is open
-    /// again, but for a "never".
+    /// again, but for a "never", which only their own plain words open.
     pub(super) fn heard(&self, line: &str) -> Self {
         let mut list = self.clone();
-        if refuses(line) {
-            return list;
+        list.gone
+            .extend(self.opened_by(line).iter().map(|t| t.id.clone()));
+        if !refuses(line) {
+            let raised = |t: &&Topic| t.no != No::Never && t.is_in(line);
+            let raised = self.topics.iter().filter(raised);
+            list.gone.extend(raised.map(|t| t.id.clone()));
         }
-        let raised = |t: &&Topic| t.no != No::Never && t.is_in(line);
-        let raised = self.topics.iter().filter(raised).map(|t| t.id.clone());
-        list.gone.extend(raised);
         list.settled()
+    }
+
+    /// What `line` says may be talked about again: what the saying names;
+    /// where it names nothing itself, the one matter its sentence names, else
+    /// the line. Two are no plain word for either.
+    fn opened_by(&self, line: &str) -> Vec<&Topic> {
+        let quiet = |text: &str| -> Vec<&Topic> {
+            let topics = self.topics.iter();
+            topics.filter(|t| t.quiets() && t.is_in(text)).collect()
+        };
+        let one_matter = |text: &str| -> Option<Vec<&Topic>> {
+            let named = quiet(text);
+            let one = named.windows(2).all(|m| m[0].is_same_matter(m[1]));
+            (!named.is_empty()).then(|| if one { named } else { Vec::new() })
+        };
+        let meant = |o: Opening| match quiet(&o.clause) {
+            named if !named.is_empty() || !o.bare => named,
+            _ => one_matter(&o.sentence)
+                .or_else(|| one_matter(&o.line))
+                .unwrap_or_default(),
+        };
+        openings(line).into_iter().flat_map(meant).collect()
+    }
+
+    /// What `line` opens, as a prompt names it: each once.
+    pub(super) fn topics_opened_by(&self, line: &str) -> BTreeSet<String> {
+        let opened = self.opened_by(line).into_iter();
+        opened.map(|t| t.topic.clone()).collect()
+    }
+
+    /// Whether `topic`, by its `names`, is left alone already.
+    pub(super) fn leaves(&self, topic: &str, names: &[String]) -> bool {
+        let mut quiet = self.topics.iter().filter(|t| t.quiets());
+        quiet.any(|t| same_matter((&t.topic, &t.words), (topic, names)))
+    }
+
+    /// The list with `topic` left alone, by its `names` in either language;
+    /// every promise about it goes, and what was kept of it before. "Never"
+    /// stands. `None` when nothing it is called can be looked for.
+    pub(super) fn leave(&self, topic: &str, names: &[String], no: No) -> Option<Self> {
+        let words = match names.is_empty() {
+            true => names_in(topic),
+            false => usable(std::iter::once(topic).chain(names.iter().map(String::as_str))),
+        };
+        if words.is_empty() {
+            return None;
+        }
+        let new = Topic {
+            at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            id: new_id(),
+            topic: topic.to_string(),
+            words,
+            no,
+        };
+        let mut list = self.clone();
+        let over = self.promises.iter().filter(|p| new.covers(p));
+        list.gone.extend(over.map(|p| p.id.clone()));
+        let mut same = self.topics.iter().filter(|t| t.is_same_matter(&new));
+        let stands = no != No::Never && same.clone().any(|t| t.no == No::Never);
+        if !stands {
+            list.gone.extend(same.by_ref().map(|t| t.id.clone()));
+            list.topics.push(new);
+        }
+        Some(list.settled())
+    }
+
+    /// Whether anything is left alone at their asking.
+    pub(super) fn leaves_any(&self) -> bool {
+        self.topics.iter().any(Topic::quiets)
     }
 
     /// What a prompt says of it; `None` when nothing is left alone and
@@ -315,12 +405,9 @@ fn never_stands(topics: Vec<Topic>, gone: &mut BTreeSet<String>) -> Vec<Topic> {
         .filter(|t| t.no == No::Never)
         .cloned()
         .collect();
-    let (over, kept): (Vec<_>, Vec<_>) = topics.into_iter().partition(|t| {
-        t.no == No::NotNow
-            && nevers
-                .iter()
-                .any(|n| same_matter((&n.topic, &n.words), (&t.topic, &t.words)))
-    });
+    let (over, kept): (Vec<_>, Vec<_>) = topics
+        .into_iter()
+        .partition(|t| t.no == No::NotNow && nevers.iter().any(|n| n.is_same_matter(t)));
     gone.extend(over.into_iter().map(|t| t.id));
     kept
 }

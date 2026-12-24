@@ -164,3 +164,110 @@ fn a_document_that_is_none_is_refused() {
         assert!(join(&who, &none).is_err());
     }
 }
+
+fn said(lines: &[&str]) -> TheirLines {
+    TheirLines {
+        lines: lines.iter().map(|l| l.to_string()).collect(),
+        aloud: false,
+    }
+}
+
+#[test]
+fn a_no_is_kept_by_their_own_words_alone_and_a_never_stands() {
+    let who = account("u-leave-said");
+    anew(&who);
+    let names = ["dentist".to_string(), "看牙".to_string()];
+    let ask = said(&["别再提看牙了"]);
+    for not_asked in [
+        said(&["看牙好贵啊，烦死了"]),
+        said(&[]),
+        said(&["别再提看牙了", "吃饭了吗"]),
+    ] {
+        let kept = leave(&who, &not_asked, ("the dentist", &names, No::Never));
+        assert_eq!(kept, Err(NotKept::NotAsked), "{not_asked:?}");
+    }
+    assert!(!file(&who).exists(), "nothing kept");
+    assert_eq!(
+        leave(&who, &ask, ("it", &[], No::Never)),
+        Err(NotKept::NoName)
+    );
+
+    join(&who, &one_of_each("k")).unwrap();
+    assert_eq!(
+        leave(&who, &ask, ("the dentist", &names, No::Never)),
+        Ok(true)
+    );
+    let kept = record::read(&who).document();
+    assert_eq!(kept["promises"], json!([]), "the promise about it goes");
+    assert!(!may_raise(Some(&who), "看牙顺利吗"));
+    // A no for now does not weaken it; their plain word lifts it whole.
+    assert_eq!(
+        leave(&who, &ask, ("the dentist", &names, No::NotNow)),
+        Ok(false)
+    );
+    assert!(!heard(&who, "the dentist was fine").unwrap());
+    assert!(heard(&who, "You can talk about the dentist again").unwrap());
+    assert!(may_raise(Some(&who), "看牙顺利吗") && !may_raise(Some(&who), "the exam"));
+    // Asked again, it stands again, under an id of its own.
+    assert_eq!(
+        leave(&who, &ask, ("the dentist", &names, No::Never)),
+        Ok(true)
+    );
+    assert!(!may_raise(Some(&who), "看牙顺利吗"));
+}
+
+#[test]
+fn a_bare_word_lifts_only_what_is_plainly_meant() {
+    let both = json!({ "topics": [
+        { "id": "q1", "topic": "the exam", "words": ["exam"], "no": "never", "at": "2026-12-20T10:00:00Z" },
+        { "id": "q2", "topic": "Alex", "words": ["alex"], "no": "never", "at": "2026-12-20T10:00:00Z" },
+    ] });
+    let gone = |line: &str| List::read(&both).unwrap().heard(line).document()["gone"].clone();
+    assert_eq!(
+        gone("The exam went fine. You can bring it up again."),
+        json!(["q1"])
+    );
+    assert_eq!(
+        gone("Alex passed the exam. You can bring it up again."),
+        json!([])
+    );
+    assert_eq!(gone("You can bring it up again."), json!([]));
+    assert_eq!(
+        gone("You can mention the exam again, but not Alex"),
+        json!(["q1"])
+    );
+}
+
+#[test]
+fn a_turn_is_told_to_keep_it_and_told_when_nothing_was_opened() {
+    let (who, empty) = (account("u-leave-note"), account("u-leave-note-empty"));
+    anew(&who);
+    anew(&empty);
+    join(&who, &one_of_each("n")).unwrap();
+    let told = |who: &DataAccount, line: &str| told_of(who, &said(&[line]));
+    assert!(told(&empty, "别再提看牙了")
+        .unwrap()
+        .contains("call leave_it"));
+    assert!(told(&who, "可以提工作了")
+        .unwrap()
+        .contains("still left alone"));
+    assert_eq!(told(&empty, "可以提工作了"), None);
+    let kept = leave(&who, &said(&["考试能提吗"]), ("the exam", &[], No::Never));
+    assert_eq!(kept, Err(NotKept::Already));
+    // What a line opened is told to the turn that answers it, and to no other.
+    let line = "You can talk about the exam again";
+    assert!(heard(&who, line).unwrap());
+    let kept = leave(&who, &said(&[line]), ("the exam", &[], No::Never));
+    assert_eq!(kept, Err(NotKept::Opened));
+    let opened = told(&who, line).unwrap();
+    assert!(
+        opened.contains("\"the exam\"") && opened.contains("open now"),
+        "{opened}"
+    );
+    assert!(
+        told(&empty, line).is_none() && !told(&who, "可以提工作了").unwrap().contains("the exam")
+    );
+    for plain in ["今天烦死了", "What is the weather?", "hi"] {
+        assert_eq!(told(&who, plain), None, "{plain}");
+    }
+}

@@ -162,6 +162,7 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 | `AskUser`, `EnterPlanMode`, `ExitPlanMode`, `UpdatePlan` | Ask a structured question and manage plan or progress state |
 | `past_talk` | Read back what was said on an earlier day of the daily chat: a day by date, or the nearest lines to some words |
 | `sense`, `recent_activity`, `note_write`, `note_done` | Read the room and activity log; keep agent-owned notes |
+| `leave_it` | Keep that the person asked not to have a thing brought up ([what is left alone](#what-is-left-alone)) |
 | `agent_chat`, `Express`, `Voice`, `answer_prompt` | Forward once, move the avatar, set mute, relay a person's answer |
 
 ### The tool catalogue
@@ -496,8 +497,22 @@ is matched by are the phone's rules, held together by one case file
 - A new way to speak unasked fails `src/server/leave_alone_lock_tests.rs`
   until it asks, or is listed with why it passes; a prompt road is walked in
   `engine/prompt/left_alone_tests.rs`.
-- **Decided 2026-12-24, not built:** plain words to her on the Mac adding to
-  the list or lifting a `never`.
+- **Kept here too** (2026-12-24): asked, Ling or Yinyue calls `leave_it`, the
+  phone's tool of the same name. It is held on the owner's own turn alone
+  (`AgentEngine::keeps_a_no`): never by a mission, a delegate, an app's own
+  run, a guest or another person. It keeps nothing unless the person's own last
+  line asks for it (`leave_alone::leave`): a sigh, a complaint, or what a page
+  told the model does not.
+- **Lifted by their own words:** each line of the owner's, typed, spoken or
+  said to the avatar, is read as it comes in (`left_alone::heard`), before the
+  turn that answers it. A line that plainly says a matter may be talked about
+  again (「面试可以提了」, "you can talk about the interview again") opens it, a
+  `never` too. No model decides it and no tool lifts. A question, a condition,
+  a quote, someone else's word for it, or a line said at a practice place opens
+  nothing; the turn is told so and she asks.
+- What a line says is told by patterns both devices read
+  (`leave_alone_words.json`), in one place on each: `leave_alone/said.rs` here,
+  `leave_words.dart` on the phone.
 
 ## Speaking first
 

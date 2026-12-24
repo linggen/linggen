@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 /// A page holding a talk in `sid`, at `app` or at home.
-struct Page<'w> {
+pub(crate) struct Page<'w> {
     w: &'w World,
     sid: String,
     app: Option<&'static str>,
@@ -24,7 +24,7 @@ struct Page<'w> {
 }
 
 impl<'w> Page<'w> {
-    async fn open(w: &'w World, sid: &str, app: Option<&'static str>, more: Value) -> Page<'w> {
+    pub(crate) async fn open(w: &'w World, sid: &str, app: Option<&'static str>, more: Value) -> Page<'w> {
         let (status, opened) = try_open(w, sid, app, more).await;
         assert_eq!(status, 200, "{opened}");
         Page {
@@ -51,12 +51,12 @@ impl<'w> Page<'w> {
         got
     }
 
-    async fn call(&self, id: &str, name: &str, args: Value) -> Value {
+    pub(crate) async fn call(&self, id: &str, name: &str, args: Value) -> Value {
         self.post("call", json!({"id": id, "name": name, "args": args}))
             .await
     }
 
-    async fn say(&self, lines: &[(&str, &str, &str)]) -> Value {
+    pub(crate) async fn say(&self, lines: &[(&str, &str, &str)]) -> Value {
         let rows: Vec<Value> = lines
             .iter()
             .map(|(id, who, text)| json!({"id": id, "who": who, "text": text}))
@@ -115,7 +115,7 @@ impl<'w> Page<'w> {
     }
 
     /// Ended, and its session let go.
-    async fn end(&self) {
+    pub(crate) async fn end(&self) {
         let mark = self.w.mark();
         assert_eq!(self.post("end", json!({})).await["state"], "ended");
         self.w.finish_run(&self.sid, Agent::Ling, mark).await;

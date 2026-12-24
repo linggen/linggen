@@ -10,7 +10,7 @@
 //! then give the phone its copy (`tool/sync_copies.sh` there).
 
 use super::list::List;
-use super::names;
+use super::{names, said};
 use serde_json::{json, Value};
 
 const FILE: &str = "src/leave_alone/leave_alone_cases.json";
@@ -66,6 +66,18 @@ fn refusals() -> Vec<(&'static str, bool)> {
         ("Never ever mention him", true),
         ("do not talk to me about work", true),
         ("not one more time do I want to talk", false),
+        ("考试的事今天不聊了好吗", true),
+        ("考试的事先别问我了", true),
+        ("以后不要再跟我说减肥了", true),
+        ("以后别老在我面前提相亲", true),
+        ("我不想再听房子的事", true),
+        ("Not the marathon now, please.", true),
+        ("Leave the exam thing alone, ok?", true),
+        ("Can we drop the subject?", true),
+        ("I’d rather not talk about it", true),
+        ("I don’t want to talk about the job", true),
+        ("No more questions about the wedding", true),
+        ("I don't want to hear about the wedding again", true),
         ("别提了", true),
         ("don't even ask", true),
         // A sigh that goes on to tell.
@@ -79,6 +91,38 @@ fn refusals() -> Vec<(&'static str, bool)> {
         ("今天面试很顺利", false),
         ("The interview went well", false),
         ("别的都好", false),
+        ("相亲这个话题以后就免了吧", true),
+        ("这事翻篇了，以后不聊", true),
+        ("Let's leave the job hunt out of our chats", true),
+        ("I'd prefer you didn't mention it", true),
+        ("My mum never asks me anything", false),
+        // A complaint.
+        ("今天开会烦死了", false),
+        ("我妈又催我结婚了，真烦", false),
+        ("面试又挂了，好难过", false),
+        ("I'm so tired of this exam", false),
+        ("Ugh, my landlord raised the rent again", false),
+        ("I did not get a raise", false),
+    ]
+}
+
+/// (their own lines, oldest first; said aloud; whether they ask just now)
+fn asked() -> Vec<(Vec<&'static str>, bool, bool)> {
+    let no = "别再提面试了";
+    vec![
+        (vec![no], false, true),
+        (vec!["你好", no], false, true),
+        (vec![no, "吃饭了吗"], false, false),
+        (vec![no, "嗯", "对"], true, true),
+        (vec![no, "嗯", "对", "好"], true, false),
+        (vec![no, "面试可以提了", "嗯"], true, false),
+        (
+            vec!["You don't have to avoid the exam any more"],
+            false,
+            false,
+        ),
+        (vec!["我妈又催我结婚了，真烦"], true, false),
+        (vec![], true, false),
     ]
 }
 
@@ -220,6 +264,61 @@ fn heard() -> Vec<(&'static str, Vec<&'static str>)> {
         ("I moved, the move is done", vec!["qa5"]),
         ("the exam was fine", vec![]),
         ("别再提妈妈", vec![]),
+        // A never, in plain words.
+        ("可以提考试了", vec!["qa1"]),
+        ("考试的事可以说了", vec!["qa1"]),
+        ("现在可以聊考试了", vec!["qa1"]),
+        ("没事了，考试你随便提吧", vec!["qa1"]),
+        ("考试过了！可以提了", vec!["qa1"]),
+        ("不用再避开考试了", vec!["qa1"]),
+        ("妈妈的事别再问，考试可以提了", vec!["qa1"]),
+        ("You can talk about the exam again", vec!["qa1"]),
+        (
+            "The exam went fine. You can bring it up again.",
+            vec!["qa1"],
+        ),
+        (
+            "I know I said never, but you can mention the exam again.",
+            vec!["qa1"],
+        ),
+        ("You don’t have to avoid the exam any more", vec!["qa1"]),
+        ("It's okay to ask me about the exam again", vec!["qa1"]),
+        ("现在说考试没关系了", vec!["qa1"]),
+        ("考试的事，想问就问吧", vec!["qa1"]),
+        ("考试的话题解禁啦", vec!["qa1"]),
+        ("I'm ready to talk about the exam again", vec!["qa1"]),
+        ("You're allowed to mention the exam again", vec!["qa1"]),
+        ("The exam is back on the table", vec!["qa1"]),
+        // Not plain, or not theirs to say so.
+        ("他终于可以提考试要求了", vec![]),
+        ("I'm not ready to talk about the exam now", vec![]),
+        ("可以提考试了吗", vec![]),
+        ("可以提考试了吗？", vec![]),
+        ("还不可以提考试", vec![]),
+        ("等考完了可以提考试", vec![]),
+        ("谁说可以提考试了", vec![]),
+        ("老师说可以提考试了", vec![]),
+        ("翻译一下：可以提考试了", vec![]),
+        ("可以提前考试了", vec![]),
+        ("可以提醒我考试了", vec![]),
+        ("我可以聊考试了", vec![]),
+        ("可以提工作了", vec![]),
+        ("可以提了", vec![]),
+        ("考试以后再聊", vec![]),
+        ("You can talk about the exam again once it is over", vec![]),
+        ("Can you talk about the exam again?", vec![]),
+        ("You still can't mention the exam", vec![]),
+        ("My boss said you can bring up the exam again", vec![]),
+        (
+            "I'll tell you when you can talk about the exam again",
+            vec![],
+        ),
+        ("Maybe you can ask about the exam again", vec![]),
+        (
+            "You can talk about the weather again. The exam is near.",
+            vec![],
+        ),
+        ("The email says\nyou can talk about the exam again", vec![]),
         ("别提了，妈妈又催了一下午", vec!["qa2"]),
         ("吃饭了吗", vec![]),
     ]
@@ -228,7 +327,7 @@ fn heard() -> Vec<(&'static str, Vec<&'static str>)> {
 fn heard_from() -> Value {
     list(
         &[
-            topic("qa1", "the exam", &["exam"], "never", 1),
+            topic("qa1", "the exam", &["exam", "考试"], "never", 1),
             topic("qa2", "妈妈", &["妈妈"], "notNow", 2),
             topic("qa5", "the move", &["move"], "asked", 5),
         ],
@@ -242,6 +341,9 @@ fn file() -> Value {
     let named = named.map(|(words, text, is)| json!({ "words": words, "text": text, "named": is }));
     let refusals = refusals().into_iter();
     let refusals = refusals.map(|(text, is)| json!({ "text": text, "refuses": is }));
+    let asked = asked().into_iter();
+    let asked =
+        asked.map(|(lines, aloud, is)| json!({ "lines": lines, "aloud": aloud, "asked": is }));
     let joins = joins().into_iter();
     let joins = joins
         .map(|(shows, a, b, joined)| json!({ "shows": shows, "a": a, "b": b, "joined": joined }));
@@ -251,6 +353,7 @@ fn file() -> Value {
         "in_any_talk": names::IN_ANY_TALK,
         "named": named.collect::<Vec<_>>(),
         "refusals": refusals.collect::<Vec<_>>(),
+        "asked": asked.collect::<Vec<_>>(),
         "heard": { "list": heard_from(), "lines": heard.collect::<Vec<_>>() },
         "joins": joins.collect::<Vec<_>>(),
     })
@@ -270,7 +373,11 @@ fn the_engine_answers_each_case_as_written() {
         );
     }
     for (text, is) in refusals() {
-        assert_eq!(names::refuses(text), is, "{text}");
+        assert_eq!(said::refuses(text), is, "{text}");
+    }
+    for (lines, aloud, is) in asked() {
+        let lines: Vec<String> = lines.into_iter().map(String::from).collect();
+        assert_eq!(said::asked(&lines, aloud), is, "{lines:?}, aloud: {aloud}");
     }
     for (line, lifted) in heard() {
         let after = read(&heard_from()).heard(line).document();

@@ -17,4 +17,15 @@ impl AgentEngine {
         let who = person_under(self.session_spec().policy.as_ref())?;
         crate::leave_alone::told(Some(&who))
     }
+
+    /// What the turn that answers a line of theirs about leaving a thing
+    /// alone, or no longer, is told of it (`leave_alone::told_of`); `None`
+    /// where it could keep nothing.
+    pub(super) fn asked_to_leave_note(&self) -> Option<String> {
+        if !self.keeps_a_no() {
+            return None;
+        }
+        let who = person_under(self.session_spec().policy.as_ref())?;
+        crate::leave_alone::told_of(&who, &self.tools.builtins.their_lines()?)
+    }
 }

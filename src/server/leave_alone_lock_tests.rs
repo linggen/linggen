@@ -156,6 +156,37 @@ mod doors {
         ),
     ];
 
+    /// What reads the person's own words: each door they come through opens
+    /// what they raise, and one tool keeps what they ask to have left alone.
+    const HEARD: &[(&str, Callers)] = &[
+        (
+            "left_alone::heard(",
+            &[
+                ("src/server/api/yinyue.rs", 1),     // typed or spoken to her avatar
+                ("src/server/chat/handler.rs", 1),   // typed in a chat
+                ("src/server/live_talk/rows.rs", 1), // spoken in a live talk
+            ],
+        ),
+        ("leave_alone::heard(", &[("src/server/left_alone.rs", 1)]),
+        (
+            "leave_alone::leave(",
+            &[(
+                "crates/linggen-engine/src/engine/tools/builtin/leave_it.rs",
+                1,
+            )],
+        ),
+        (
+            "their_lines()",
+            &[
+                ("crates/linggen-engine/src/engine/prompt/left_alone.rs", 1),
+                (
+                    "crates/linggen-engine/src/engine/tools/builtin/leave_it.rs",
+                    1,
+                ),
+            ],
+        ),
+    ];
+
     fn check(needle: &str, listed: Callers) {
         let mut wrong = Vec::new();
         let all = production_code(&["src", "crates/linggen-engine/src"]);
@@ -181,6 +212,13 @@ mod doors {
     #[test]
     fn every_way_to_speak_unasked_is_counted() {
         for (needle, listed) in DOORS {
+            check(needle, listed);
+        }
+    }
+
+    #[test]
+    fn what_reads_their_own_words_is_counted() {
+        for (needle, listed) in HEARD {
             check(needle, listed);
         }
     }
