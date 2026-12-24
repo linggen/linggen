@@ -17,7 +17,8 @@ export interface FestivalMeta {
   artDays?: number;
 }
 
-/** Every festival the calendar names. Declarative: a new one is a row here. */
+/** Every festival the calendar names. Declarative: a new one is a row here. Its particles are never a
+ *  weather's: only the weather read outside makes it snow (Hanli, 2026-12-24). */
 export const FESTIVALS: Record<string, FestivalMeta> = {
   chuxi: { zh: '除夕', name: "New Year's Eve", particles: 'sparks' },
   chunjie: { zh: '春节', name: 'Spring Festival', particles: 'sparks', artDays: 7 },
@@ -32,7 +33,7 @@ export const FESTIVALS: Record<string, FestivalMeta> = {
   ganenjie: { zh: '感恩节', name: 'Thanksgiving', particles: 'leaves' },
   laba: { zh: '腊八节', name: 'Laba', particles: null },
   yuandan: { zh: '元旦', name: "New Year's Day", particles: 'sparks' },
-  shengdan: { zh: '圣诞节', name: 'Christmas', particles: 'snow' },
+  shengdan: { zh: '圣诞节', name: 'Christmas', particles: 'stars' },
 };
 
 /** The pictures this build ships (ui/public/festivals/<id>.webp, ui/public/jieqi/<id>.webp). */

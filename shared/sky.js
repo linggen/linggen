@@ -19,7 +19,7 @@
 //     season's things across, speeds clouds and mist, and a strong one draws
 //     a few gust strokes. `season` adds its things (petals, fireflies at
 //     night, leaves, and frost) and `festival` its particle kind
-//     (sparks, glow, stars, leaves, petals, snow) — few and faint.
+//     (sparks, glow, stars, leaves, petals) — few and faint.
 //
 //   import { mountSky } from '/shared/sky.js';
 //   const sky = mountSky(el, { auto: true });   // follows /api/senses/weather
@@ -128,8 +128,8 @@ const SEASON_THINGS = {
   autumn: { day: ['leaf'], night: ['leaf'] },
   winter: { day: ['frost'], night: ['frost'] },
 };
-const FESTIVAL_THINGS = { sparks: 'spark', glow: 'lantern', stars: 'star', leaves: 'leaf', petals: 'petal', snow: 'flake' };
-const THING_COUNT = { petal: 16, leaf: 16, firefly: 14, spark: 22, lantern: 12, star: 14, flake: 30 };
+const FESTIVAL_THINGS = { sparks: 'spark', glow: 'lantern', stars: 'star', leaves: 'leaf', petals: 'petal' };
+const THING_COUNT = { petal: 16, leaf: 16, firefly: 14, spark: 22, lantern: 12, star: 14 };
 const STILL_THINGS = new Set(['frost']);
 /* The wind reads in what it carries (Hanli, 2026-10-15: 「落叶的走向可以代表风」):
    leaves, petals, snow and rain drift with its direction, lean and tumble
@@ -143,8 +143,8 @@ const BURST_MS = 1800;
    on their own canvas, multiplied into a light page and screened onto a dark
    one, so they show on white without a light haze over the text. */
 const THING_INK = {
-  light: { petal: 'rgba(196,112,132,', leaf: 'rgba(160,92,40,', firefly: 'rgba(140,160,40,', spark: 'rgba(200,84,36,', lantern: 'rgba(210,128,52,', star: 'rgba(176,136,60,', flake: 'rgba(100,122,156,', gust: 'rgba(84,98,118,', frost: 'rgba(150,175,200,', a: 0.62, blend: 'multiply' },
-  dark: { petal: 'rgba(240,186,198,', leaf: 'rgba(226,158,92,', firefly: 'rgba(220,240,120,', spark: 'rgba(255,170,90,', lantern: 'rgba(255,190,110,', star: 'rgba(250,236,190,', flake: 'rgba(230,236,245,', gust: 'rgba(196,208,224,', frost: 'rgba(220,232,245,', a: 0.5, blend: 'screen' },
+  light: { petal: 'rgba(196,112,132,', leaf: 'rgba(160,92,40,', firefly: 'rgba(140,160,40,', spark: 'rgba(200,84,36,', lantern: 'rgba(210,128,52,', star: 'rgba(176,136,60,', gust: 'rgba(84,98,118,', frost: 'rgba(150,175,200,', a: 0.62, blend: 'multiply' },
+  dark: { petal: 'rgba(240,186,198,', leaf: 'rgba(226,158,92,', firefly: 'rgba(220,240,120,', spark: 'rgba(255,170,90,', lantern: 'rgba(255,190,110,', star: 'rgba(250,236,190,', gust: 'rgba(196,208,224,', frost: 'rgba(220,232,245,', a: 0.5, blend: 'screen' },
 };
 
 /* Inks by look and page theme. Background: the front reads at a glance in
@@ -554,7 +554,6 @@ export function mountSky(host, opts = {}) {
     if (t === 'firefly') return { ...base, y: rnd(H * 0.35, H), v: rnd(6, 14) };
     if (t === 'star') return { ...base, y: rnd(0, H * 0.35), v: 0 };
     if (t === 'spark' || t === 'lantern') return { ...base, y: rnd(0, H * 1.2), v: -rnd(t === 'spark' ? 40 : 14, t === 'spark' ? 90 : 30) };
-    if (t === 'flake') return { ...base, v: rnd(26, 52) };
     return { ...base, v: rnd(30, 60), spin: rnd(-2, 2) }; // petal, leaf
   }
 
@@ -613,11 +612,10 @@ export function mountSky(host, opts = {}) {
     // A leaf or petal tumbles: it turns, and its face narrows as it flips.
     const turn = p.ph + (p.tumble ?? 0);
     g.save(); g.translate(p.x, p.y); g.rotate(turn);
-    if (p.t !== 'flake') g.scale(1, 0.35 + 0.65 * Math.abs(Math.cos(turn * 1.7)));
-    g.fillStyle = `${k[p.t]}${k.a * (p.t === 'flake' ? 0.8 : 1)})`;
+    g.scale(1, 0.35 + 0.65 * Math.abs(Math.cos(turn * 1.7)));
+    g.fillStyle = `${k[p.t]}${k.a})`;
     g.beginPath();
-    if (p.t === 'flake') g.arc(0, 0, 2.2 * p.r, 0, 6.2832);
-    else g.ellipse(0, 0, (p.t === 'leaf' ? 7.5 : 5) * p.r, (p.t === 'leaf' ? 3.2 : 3.4) * p.r, 0, 0, 6.2832);
+    g.ellipse(0, 0, (p.t === 'leaf' ? 7.5 : 5) * p.r, (p.t === 'leaf' ? 3.2 : 3.4) * p.r, 0, 0, 6.2832);
     g.fill(); g.restore();
   }
 

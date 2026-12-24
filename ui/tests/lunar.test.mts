@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { festivalOn, LUNAR, lunarOf, nthWeekday, seasonOf, termOf, termSpan } from '../src/lib/lunar.mts';
 import { backdropLabel, backdropOf, BACKDROP_TIERS, FESTIVAL_ART, FESTIVALS, TERM_ART, todayOf, windOf, windWords } from '../src/lib/skyArt.mts';
+import { SKY_KINDS } from '../src/lib/skyChoice.mts';
 
 const ymd = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return { y, m, d }; };
 const fest = (iso: string, country: string | null = null) => { const { y, m, d } = ymd(iso); return festivalOn(y, m, d, LUNAR, { country })?.id ?? null; };
@@ -91,4 +92,8 @@ test('backdrop label follows festival artwork, otherwise the current term', () =
   assert.equal(backdropLabel(todayOf(ymd('2027-02-13')), 'zh-Hans')?.name, '立春');
   assert.equal(backdropLabel({ ...winter, festival: null, term: null }, 'en'), null);
   assert.equal(backdropLabel(null, 'en'), null);
+});
+
+test('no festival draws a weather: it snows only when the weather says so', () => {
+  for (const [id, f] of Object.entries(FESTIVALS)) assert.ok(!SKY_KINDS.includes(f.particles ?? ''), `${id} draws ${f.particles}`);
 });
