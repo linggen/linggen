@@ -151,8 +151,33 @@ body {
 
 .markdown-body ul,
 .markdown-body ol {
-  margin: 0.3rem 0 0.3rem 1.15rem;
-  padding: 0;
+  margin: 0.3rem 0;
+  padding: 0 0 0 1.35rem;
+}
+
+/* The preflight takes every list's marker away; an answer's lists have them,
+   each depth its own bullet. The marker is the text's colour, so it follows
+   both themes. */
+.markdown-body ul {
+  list-style: disc;
+}
+
+.markdown-body ul ul {
+  list-style: circle;
+}
+
+.markdown-body ul ul ul {
+  list-style: square;
+}
+
+.markdown-body ol {
+  list-style: decimal;
+  padding-left: 1.75rem; /* room for a number of two digits */
+}
+
+/* A task list's box is its marker. */
+.markdown-body li.task-list-item {
+  list-style: none;
 }
 
 .markdown-body code {
