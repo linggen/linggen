@@ -484,6 +484,7 @@ const STORE_ASKERS: &[(&str, usize, &str)] = &[
     ("src/server/welcome.rs", 1, "the welcome's record, of the account this Mac stands as (or its home account at start)"),
     ("src/server/ling_events/record.rs", 1, "what Ling is to say, and has said, of the account it is about"),
     ("crates/linggen-engine/src/leave_alone/record.rs", 1, "what the account it is asked for wants left alone"),
+    ("crates/linggen-engine/src/leave_alone/mod.rs", 1, "a test's list, made anew"),
     ("src/server/yinyue_moments/kept.rs", 1, "the app moments waiting for her, of the account this Mac stands as"),
 ];
 

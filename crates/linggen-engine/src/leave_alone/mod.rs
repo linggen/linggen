@@ -60,3 +60,16 @@ pub fn join(who: &DataAccount, theirs: &Value) -> Result<Joined, String> {
         changed,
     })
 }
+
+/// The account `id`, its list made anew: `never` and nothing else on it, for a
+/// test. Each test takes an `id` of its own.
+#[cfg(any(test, feature = "test-support"))]
+pub fn left_for_test(id: &str, never: &[&str]) -> DataAccount {
+    let who = DataAccount::Account(id.to_string());
+    let place = crate::account::data::store(crate::account::data::Store::LeaveAlone, &who);
+    let _ = std::fs::remove_dir_all(place.expect("a home account").dir());
+    let topic = |(i, topic): (usize, &&str)| serde_json::json!({ "id": format!("q{i}"), "topic": topic, "no": "never", "at": "2026-12-20T10:00:00Z" });
+    let topics: Vec<Value> = never.iter().enumerate().map(topic).collect();
+    join(&who, &serde_json::json!({ "v": 1, "topics": topics })).expect("a list");
+    who
+}

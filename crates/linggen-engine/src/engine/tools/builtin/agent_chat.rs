@@ -93,6 +93,15 @@ impl Tool for AgentChatTool {
                 ));
             }
         }
+        // What the person left alone reaches nobody unasked. Answered as not
+        // sent, so the sender never says it was.
+        let who = tools.data_account();
+        let asked = tools.person_spoke;
+        if !asked && !crate::leave_alone::may_raise(who.as_ref(), &args.message) {
+            return Ok(ToolResult::Success(
+                "not sent: it is about something they asked to have left alone.".to_string(),
+            ));
+        }
         if let Some(manager) = tools.get_manager() {
             // An agent that appears only once met is not there to message.
             if !manager.agent_present_now(&to.to_lowercase()).await {
@@ -107,11 +116,57 @@ impl Tool for AgentChatTool {
                         to: to.clone(),
                         message: args.message,
                         app: args.app.filter(|s| !s.trim().is_empty()),
+                        asked,
                     },
                     tools.session_id.clone(),
                 )
                 .await;
         }
         Ok(ToolResult::Success(format!("sent to {to}.")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::{ToolCall, ToolResult, Tools};
+    use crate::account::data::DataAccount;
+    use crate::engine::session_policy::{SessionPolicy, Whose};
+    use serde_json::json;
+
+    async fn told(who: DataAccount, asked: bool, message: &str) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tools = Tools::new(dir.path().to_path_buf()).unwrap();
+        tools.session_policy = Some(SessionPolicy {
+            whose: Whose::Account(who),
+            ..SessionPolicy::owner()
+        });
+        tools.person_spoke = asked;
+        let args = json!({ "to": "yinyue", "message": message });
+        let call = ToolCall {
+            tool: "agent_chat".into(),
+            args,
+            block_id: None,
+        };
+        match tools.execute(call).await.unwrap() {
+            ToolResult::Success(said) => said,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// An agent's own message about what they left alone is not sent, and it
+    /// is told so; one a person's turn sent is, and any other matter.
+    #[tokio::test]
+    async fn an_unasked_message_about_what_they_left_alone_is_not_sent() {
+        let who = crate::leave_alone::left_for_test("u-left-agent-chat", &["exam"]);
+        let held = told(who.clone(), false, "The exam results are out.").await;
+        assert!(held.starts_with("not sent"), "{held}");
+        assert_eq!(
+            told(who.clone(), true, "The exam results are out.").await,
+            "sent to yinyue."
+        );
+        assert_eq!(
+            told(who, false, "The dice are back.").await,
+            "sent to yinyue."
+        );
     }
 }

@@ -272,6 +272,9 @@ pub enum ServerEvent {
         message: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         app: Option<String>,
+        /// Sent on a turn a person spoke: what it tells, they asked for.
+        #[serde(default)]
+        asked: bool,
         /// The session of the turn that sent it: a message from a day is
         /// delivered in that day.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -695,11 +698,13 @@ impl ServerEvent {
                 to,
                 message,
                 app,
+                asked,
             } => Some(Self::AgentChat {
                 from,
                 to,
                 message,
                 app,
+                asked,
                 session_id,
             }),
             AgentEvent::PetExpress { emotion, action } => Some(Self::PetExpress {
