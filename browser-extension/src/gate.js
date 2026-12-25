@@ -5,36 +5,14 @@
 // - Trust is per-origin. "Always allow" persists in chrome.storage.local
 //   until revoked from the popup; "Allow once" grants the origin for this
 //   browsing session (chrome.storage.session).
-// - A hard floor (payment / credentials / destructive / posting as the user)
-//   always prompts, even on a trusted origin, and never offers "Always".
+// - A hard floor (payment / credentials / destructive / posting as the user,
+//   decided in floor.js) always prompts, even on a trusted origin, and never offers "Always".
 // - The prompt is a small extension window — page JS can't render or click
 //   it, and a closed window counts as Deny.
 
 import { progress } from "./progress.js";
 
 const PROMPT_TIMEOUT_MS = 120000;
-
-const FLOOR = [
-  ["payment", ["pay", "buy", "purchase", "checkout", "place order", "order now", "subscribe", "add card", "billing"]],
-  ["security", ["password", "passkey", "two-factor", "2fa", "security key"]],
-  ["destructive", ["delete", "remove", "deactivate", "erase", "uninstall"]],
-  ["posting", ["post", "tweet", "send", "reply", "publish", "share"]],
-];
-
-/// Whole-word / whole-phrase match on the target's accessible name:
-/// "Post" trips the floor, "Postpone" doesn't.
-export function hardFloorCategory(name) {
-  const words = String(name || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  for (const [category, needles] of FLOOR) {
-    for (const needle of needles) {
-      const nw = needle.split(" ");
-      for (let i = 0; i + nw.length <= words.length; i++) {
-        if (nw.every((w, j) => words[i + j] === w)) return category;
-      }
-    }
-  }
-  return null;
-}
 
 async function isTrusted(origin) {
   if (!origin) return false;
@@ -95,9 +73,9 @@ async function prompt(origin, summary, floor) {
 }
 
 /// Gate one mutating action. Resolves silently when allowed; throws
-/// `not_permitted` when the user declines (or the prompt times out).
-export async function gateAction({ origin, summary, targetName }) {
-  const floor = hardFloorCategory(targetName || "");
+/// `not_permitted` when the user declines (or the prompt times out). `floor`:
+/// why this one always asks (floor.js), or null.
+export async function gateAction({ origin, summary, floor = null }) {
   if (!floor && (await isTrusted(origin))) return;
   progress("approval", floor
     ? `Waiting for your OK in the browser: ${summary}`

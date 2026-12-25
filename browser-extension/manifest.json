@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Linggen Browser Bridge",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "description": "Let a local Linggen agent read your logged-in sessions and control one visible tab. You approve each site; sensitive ones confirm.",
   "icons": {
     "16": "icons/icon-16.png",

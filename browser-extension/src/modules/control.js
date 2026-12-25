@@ -14,6 +14,7 @@
 // is a separate, visible surface.
 
 import { gateAction } from "../gate.js";
+import { floorFor, probeTarget } from "../floor.js";
 
 const CDP_VERSION = "1.3";
 const NAVIGATE_TIMEOUT_MS = 30000;
@@ -405,6 +406,24 @@ async function refToPoint(ref) {
   }
 }
 
+/// What stands at `point`, or has the focus when there is none, for the gate.
+/// Asked in a world of our own, where the page's scripts cannot change the
+/// answer. Null when it cannot be told; the gate then asks the person.
+async function lookAt(point = null) {
+  try {
+    const { frameTree } = await cdp("Page.getFrameTree");
+    const { executionContextId } = await cdp("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: "linggen" });
+    const { result, exceptionDetails } = await cdp("Runtime.evaluate", {
+      expression: `(${probeTarget})(${JSON.stringify(point && { x: point.x, y: point.y })})`,
+      contextId: executionContextId,
+      returnByValue: true,
+    });
+    return exceptionDetails ? null : result.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
 const MOUSE_BUTTONS = { left: 1, middle: 4, right: 2 };
 
 async function mouseClick(x, y, button = "left", clickCount = 1) {
@@ -426,10 +445,11 @@ async function opClick(params) {
   } else {
     throw err("bad_request", "click requires ref or coordinate [x,y]");
   }
+  const found = await lookAt({ x, y });
   await gateAction({
     origin: await currentOrigin(),
-    targetName: target ? target.name : "",
-    summary: `Click ${target ? `${target.role} "${target.name}"` : `coordinate (${Math.round(x)},${Math.round(y)})`}`,
+    floor: floorFor({ op: "click", ref: target?.name, found }),
+    summary: `Click ${target ? `${target.role} "${target.name}"` : `${found?.name ? `"${found.name.slice(0, 60)}" at ` : "coordinate "}(${Math.round(x)},${Math.round(y)})`}`,
   });
   await mouseClick(x, y, params.button || "left", params.double ? 2 : 1);
   await sleep(300); // let click handlers run before the next read
@@ -448,9 +468,10 @@ async function opType(params) {
   let point = null;
   if (params.ref) point = await refToPoint(params.ref);
   const preview = params.text.slice(0, 60);
+  const found = await lookAt(point);
   await gateAction({
     origin: await currentOrigin(),
-    targetName: point ? point.entry.name : "",
+    floor: floorFor({ op: "type", ref: point?.entry.name, found }),
     summary: `Type "${preview}" into ${point ? `${point.entry.role} "${point.entry.name}"` : "the focused field"}`,
   });
   if (point) {
@@ -516,7 +537,8 @@ async function opKey(params) {
   requireTab();
   await ensureControlledTab();
   if (!params.keys) throw err("bad_request", "key requires keys (e.g. \"Enter\", \"Ctrl+a\")");
-  await gateAction({ origin: await currentOrigin(), summary: `Press ${params.keys}` });
+  const floor = floorFor({ op: "key", keys: String(params.keys), found: await lookAt() });
+  await gateAction({ origin: await currentOrigin(), floor, summary: `Press ${params.keys}` });
   const repeat = Math.min(params.repeat || 1, 20);
   for (let i = 0; i < repeat; i++) await keyChord(params.keys);
   return { pressed: params.keys, repeat };
@@ -612,7 +634,7 @@ async function opTabs(params) {
 }
 
 export const controlModule = {
-  version: "5",
+  version: "6",
   // Control ops are user-visible interactions in a visible tab — they must
   // stay responsive, so the bridge core skips the anti-bot pacing queue.
   unpaced: true,
