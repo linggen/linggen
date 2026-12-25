@@ -1,5 +1,5 @@
 //! `agent_run`'s `grants`: the caller's preset of folders for a new
-//! delegated run (`doc/mcp-spec.md` § agent_* group). Each folder is kept
+//! delegated run (`doc/mcp-spec.md` § Agents). Each folder is kept
 //! only when the caller's own level allows it; the run starts with what
 //! survived, and the caller is told what was refused. Programs need no
 //! grant: a coding run runs them where it may edit.
