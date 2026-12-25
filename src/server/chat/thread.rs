@@ -552,7 +552,7 @@ impl OtherCall {
     fn line(&self) -> String {
         let args = match &self.args {
             Value::Object(m) if !m.is_empty() => {
-                format!(" {}", cut(&self.args.to_string(), OTHERS_ARG_CHARS))
+                format!(" {}", restored_tools::cut(&self.args.to_string(), OTHERS_ARG_CHARS))
             }
             _ => String::new(),
         };
@@ -572,8 +572,8 @@ impl OtherCall {
 fn for_others(text: &str, declared: Option<&Vec<String>>) -> String {
     let body = command_stdout(text).unwrap_or(text);
     match declared.and_then(|paths| declared_fields(body, paths)) {
-        Some(fields) => cut(&fields, OTHERS_DECLARED_CHARS),
-        None => cut(body, OTHERS_RESULT_CHARS),
+        Some(fields) => restored_tools::cut(&fields, OTHERS_DECLARED_CHARS),
+        None => restored_tools::cut(body, OTHERS_RESULT_CHARS),
     }
 }
 
@@ -625,15 +625,6 @@ fn is_present(v: &Value) -> bool {
         Value::Object(m) => !m.is_empty(),
         _ => true,
     }
-}
-
-fn cut(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    let mut s: String = text.chars().take(max).collect();
-    s.push('…');
-    s
 }
 
 /// Keep a capped session's live history near `cap` of the entries `counts`
