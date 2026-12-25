@@ -113,6 +113,24 @@ allows two macOS VMs per Mac, one fresh and one old-user. GitHub's macOS runners
 are not clean and cannot run Tart. How to run it, its flags and its one-time
 setup: `release-install.md` § Release gate.
 
+**What a play is asked** (2026-12-25: a player met in ten minutes what every test had passed). A check is asked of
+every screen and game the bot walks, never written for one old fault; what only eyes can tell is a line of
+`checklist.md`, never a green. In `skills/lingjing/tools/playbot`; the phone's half is `tool/regress` of the mobile repo.
+
+| Kind | Asked | Where |
+|---|---|---|
+| A. A press leaves a mark | after a press something is drawn, written or lit that was not there with nobody touching it; two moves are two pictures; a count goes down with each hit; a seal changes the beasts; a walk is not hidden behind an open panel | `arcade.mjs` (every game of the 游戏厅, another level at each size), `sense.mjs` `mark`, `trips.mjs` |
+| B. Words against the state | the bar against the last Look, what falls against the weather, a pay against what came, no Chinese on an English page | `watch.mjs` (every screenshot), `sense.mjs` `sky` `pays`, `trips.mjs` |
+| C. Nothing jumps | the table's ranks and his row stand where they stood at the opening, whatever lies on them; one rank, one card width; a table card in proportion to the hand; the play's box | `watch.mjs` (every move of every fight), `arcade.mjs` |
+| D. Round trips | a reload, a lock, no network, another account and back: his things are there, the other's nowhere | `trips.mjs`; the phone's explorer |
+| E. The senses | each seal is read from the hand model's own output with a tremble laid on (drawings, not filmed hands) | `sense.mjs` `hands` |
+| F. The numbers | a middling player's share of wins a night, no blow of half a life, no chain of holds, a rest below a sitting; a loss says why | `sense.mjs`, `arcade.mjs` |
+| G. Picture against name | one sheet a table, the name under the picture | `names.mjs`, read by eye |
+
+`sense.mjs` plays the rules in a process of its own and the arcade and the trips have pages of their own, beside the
+bot's plays, so they add little to its wall time. What is right to answer nothing is a row of `quiet.json` with its
+reason. Each kind has its seeded faults and a control in `seeded-bugs.json`: most are the commit before the fix.
+
 Rules for every lane:
 
 - PASS, FAIL, GAP (could not be shown here), or REVIEW (a person's or Claude's
