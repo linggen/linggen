@@ -2606,7 +2606,7 @@ async fn what_the_text_side_keeps_reaches_the_voice_once_as_it_happened() {
 /// taken under an id, open in her next read until she drops it; a call sent
 /// again is the same call; each is kept as her rows. Nothing is written for
 /// the view, and the next typed turn is sent each kept call with its result.
-/// The ask starts a look (doc/session.md § the text side looks); the drop,
+/// The ask starts a look (doc/session.md § Two sides); the drop,
 /// made while that look runs, reaches it at its next step (`watch::dropped`).
 #[tokio::test]
 async fn text_side_is_answered_at_the_door_and_kept_as_her_rows() {
