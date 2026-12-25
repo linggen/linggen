@@ -1,7 +1,7 @@
 //! What is true on this machine right now: its own readings, the other
 //! device's, and the doorbell — the lines [`super::world`] puts in the block.
 //!
-//! See `doc/perception-spec.md` §2 and §4. Two rules earn their keep:
+//! See `doc/perception-spec.md` §2, §4. Two rules earn their keep:
 //!
 //! Every line is a **reading**, taken now from the same source the screen
 //! shows — so what the agent says can never drift from what the user is looking
