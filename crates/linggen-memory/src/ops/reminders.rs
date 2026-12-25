@@ -330,8 +330,9 @@ fn yes() -> bool {
 /// (the rows' lines, the reconcile note, the next-todo line), empty when there is
 /// nothing to say; `capture` the nudge said every turn; `near` whether the
 /// block tells of a day near (the host then says `near_told` once answered). A prompt too short to
-/// search, or an embedder still warming (with `skip_if_warming`), recalls no
-/// rows and still says the next-todo line: it needs no embedding.
+/// search recalls no rows and still says the next-todo line, which needs no
+/// embedding; so does an embedder still warming (with `skip_if_warming`),
+/// whose block says memory is getting ready (`call::getting_ready`).
 pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result<Value, MemError> {
     let scope_root = req.search.filters.scope_root.clone();
     let fitted = &req.search.filters.scope;
@@ -340,12 +341,16 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
         crate::ops::tasks::near_told(state, &whose, day).await?;
         return Ok(json!({ "rows": [], "block": "" }));
     }
+    let mut getting_ready = false;
     let hits = if !says_enough(&req.search.query) {
         Vec::new()
     } else {
         match crate::ops::memory::read::recalled_hits(state, req.search).await {
             Ok(hits) => hits,
-            Err(e) if matches!(e.code, crate::ErrorCode::WarmingUp) => Vec::new(),
+            Err(e) if matches!(e.code, crate::ErrorCode::WarmingUp) => {
+                getting_ready = true;
+                Vec::new()
+            }
             Err(e) => return Err(e),
         }
     };
@@ -365,6 +370,9 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
     if !lines.is_empty() {
         lines.push(String::new());
         lines.push(RECONCILE_NOTE.to_string());
+    }
+    if getting_ready {
+        lines.push(crate::call::getting_ready::RECALL_LINE.to_string());
     }
     if req.tasks {
         let open = crate::ops::tasks::open_tasks(state, whose.clone(), scope_root.as_deref()).await?;

@@ -6,7 +6,8 @@
 use crate::support::model::Agent;
 use crate::ling_events::{trial, Site, LINE};
 use crate::support::peer::Peer;
-use crate::support::{text, Setup, World};
+use crate::support::memory::{embedder_available, hold_model, release_model};
+use crate::support::{text, tool, Setup, World};
 use serde_json::{json, Value};
 
 /// The welcome's record, in the home account's place.
@@ -272,4 +273,49 @@ async fn round_two_asks_a_signed_in_newcomers_name_on_a_later_day() {
     // The name follows the interface that reads it.
     let name = w.api.get("/api/user/name").await;
     assert_eq!(name["name"], "小林", "{name}");
+}
+
+/// A new Mac fetches memory's model for minutes. A line sent meanwhile is
+/// answered: her search says memory is getting ready — no failed row, and no
+/// "nothing found" — and a second one holds the turn no longer. What she
+/// saved meanwhile is found once the model is there.
+#[tokio::test]
+async fn a_first_line_while_memory_loads_is_answered_with_no_failed_row() {
+    let search = |q: &str| tool("mcp__memory__memory_search", json!({ "query": q }));
+    let script = vec![
+        search("sleep and exams"),
+        search("exam on Friday"),
+        tool("mcp__memory__memory_add", json!({ "content": "Alex has an exam on Friday", "type": "fact", "from": "user" })),
+        text("That is rough before an exam."),
+        search("exam on Friday"),
+        text("Friday, you said."),
+    ];
+    let setup = Setup { fixture: Some("fresh"), ..Setup::default() }.script(Agent::Ling, script);
+    let w = World::start_with_home(setup, hold_model).await;
+
+    let mark = w.engine.mark();
+    let sent = chat(&w, None, json!({ "message": "I slept badly, and I have an exam on Friday" })).await;
+    let sid = sent["session_id"].as_str().unwrap_or_else(|| panic!("no chat made: {sent}")).to_string();
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    let rows = w.rows(&sid);
+    assert!(rows.iter().any(|r| r.said_by("ling") == Some("That is rough before an exam.")), "no answer: {rows:#?}");
+    assert!(rows.iter().all(|r| !r.failed), "a failed row: {rows:#?}");
+    let calls = w.model.calls_of(Agent::Ling);
+    assert!(calls[0].text().contains(ling_mem::call::getting_ready::RECALL_LINE), "the turn's recall said nothing");
+    let read = calls[3].text();
+    assert_eq!(read.matches("getting_ready").count(), 2, "each search says it: {read}");
+    assert!(!read.contains("Memory is warming up"), "{read}");
+
+    if !embedder_available() {
+        return crate::support::skipped("a_first_line_while_memory_loads… (once loaded)", "no embedding model");
+    }
+    release_model(&w.home);
+    w.memory.until_loaded().await;
+    let mark = w.engine.mark();
+    chat(&w, Some(&sid), json!({ "message": "When is my exam again?" })).await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    let calls = w.model.calls_of(Agent::Ling);
+    let found = calls.last().expect("a call").thread();
+    let (_, answer) = found.last().expect("the search's answer");
+    assert!(answer.contains("Alex has an exam on Friday") && !answer.contains("getting_ready"), "{answer}");
 }

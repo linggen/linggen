@@ -1195,7 +1195,7 @@ export const ZH: Record<string, string> = {
   '{a} in · {b} out · {c} cached': '输入 {a} · 输出 {b} · 缓存命中 {c}',
   '{a} in · {b} out · cache unknown': '输入 {a} · 输出 {b} · 缓存未知',
   // Ling's welcome at the Mac's first open (components/chat/WelcomeCard.tsx, AuthRequiredBlock.tsx).
-  "Hello, I'm Ling.": '你好，我是灵。',
+  "Hello, I'm Ling.": '你好，我是 Ling。',
   'Welcome to Linggen': '欢迎来到 Linggen',
   'Linggen is your AI companion on this Mac. Books, music, languages, games — all in one app; just tell me.': 'Linggen 是你 Mac 上的 AI 伙伴。记账、听歌、学语言、玩游戏，都在这一个应用里，直接跟我说就行。',
   'Yinyue is in Lingjing, waiting for you to find her.': '银月在灵境里，等你去找她。',

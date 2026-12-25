@@ -327,6 +327,8 @@ export interface SkillAppConfig {
   settings?: string;
   /** The launcher's name for the app; absent → the skill's name. */
   title?: string;
+  /** `title` in other languages, by language tag (`zh-Hans`). */
+  titles?: Record<string, string>;
   /** `false` keeps an installed-but-unfinished app out of the tab bar. */
   list?: boolean;
   width?: number;

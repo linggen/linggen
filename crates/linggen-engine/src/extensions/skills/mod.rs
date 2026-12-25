@@ -1651,6 +1651,8 @@ description: Retro arcade games
 app:
   launcher: web
   entry: index.html
+  title: Arcade
+  titles: { zh-Hans: 街机 }
   width: 800
   height: 600
 ---
@@ -1660,6 +1662,7 @@ Play games."#;
         let app = skill.app.unwrap();
         assert_eq!(app.launcher, "web");
         assert_eq!(app.entry, "index.html");
+        assert_eq!(app.titles["zh-Hans"], "街机");
         assert_eq!(app.width, Some(800));
         assert_eq!(app.height, Some(600));
     }

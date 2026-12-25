@@ -9,7 +9,7 @@
 //!
 //! - Kept: `add`, `add_batch` and an `update` with new words that come after a warm-up was
 //!   started and before it succeeded and everything kept earlier was
-//!   applied (a failed warm-up keeps them for the next start). In the
+//!   applied (a load that failed is tried again; an engine stopped first keeps them for its next start). In the
 //!   warm-up's first `WARM_WAIT` a write waits for it first, so after an
 //!   ordinary restart it still lands with its id — but it is kept before its
 //!   caller stops waiting ([`ANSWER_MARGIN`]): a caller that hears nothing
@@ -46,6 +46,14 @@ const ANSWER_MARGIN: Duration = Duration::from_secs(1);
 /// The wait of a caller that sets no bound of its own: the whole warm-up
 /// bound.
 pub(crate) const FULL_WAIT: Duration = crate::embed::WARM_WAIT.saturating_add(ANSWER_MARGIN);
+
+/// How a call whose caller waits `wait` waits for the warm-up: to the bound
+/// counted from the warm-up's start, and answered before the caller stops
+/// waiting. A write past it is kept; a search is answered that memory is
+/// getting ready (`call::getting_ready`).
+pub(super) fn patience_within(wait: Duration) -> Patience {
+    Patience::WaitFromStart { at_most: wait.saturating_sub(ANSWER_MARGIN) }
+}
 
 /// Whether a write is kept while the model warms: one that brings words to
 /// embed. An update that changes no words (status, tier, summary, scope)
@@ -117,11 +125,7 @@ pub(crate) async fn keep_or_run(
     }
     // In the warm-up's first moments (an ordinary restart warms in about
     // 12 s) a write waits for it and lands with its id, as before.
-    let at_most = wait.saturating_sub(ANSWER_MARGIN);
-    let _ = state
-        .embedder
-        .warming(Patience::WaitFromStart { at_most })
-        .await;
+    let _ = state.embedder.warming(patience_within(wait)).await;
     let mut drained = state.kept.drained.lock().await;
     if *drained {
         return Ok(None);

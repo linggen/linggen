@@ -122,7 +122,7 @@ another way.
 - **Session start:** core rows, the index (§ Scope & index) and the open tasks.
 - **Per turn:** relevant rows are recalled into the turn, by the engine or the
   plugin's hook. Recall never holds a prompt long: 3 seconds at most in
-  Linggen, and none while the embedding model warms.
+  Linggen, and none while the embedding model warms, which it says.
 - **How near a row is** (`memory/hybrid.rs`): the nearest of its text, its
   keywords and its uses, each cosine plus a small boost for shared words. A row
   of work has only its text.
@@ -285,7 +285,15 @@ door, the `ling mem` CLI). There is no separate daemon.
   then it is kept on disk with its account and answered `action: "kept"`, and
   applied in order under every rule once the model is warm, across a restart
   too. One refused at that point is moved to `.kept-writes.refused.json` and
-  logged. A search waits up to 20 s, then is refused. Calls that embed nothing never wait.
+  logged. Calls that embed nothing never wait.
+- **A search before the model is ready is no failure, and never "nothing found".** It
+  waits as a write does, 20 s from the model's start, so several in a turn hold it
+  once; then a model is told memory is getting ready and to answer without it
+  (`call::getting_ready`), and a turn's recall says so in one line. A program
+  gets `WARMING_UP` (503), with why the last try failed. A load that failed is tried
+  again, after 15 s and then up to every 5 minutes, with no restart. Not searched by words alone
+  meanwhile: rows found so would be ranked by another rule, a miss would read as
+  "nothing known", and a new Mac has no rows yet.
 
 ## Across machines
 

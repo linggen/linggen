@@ -259,7 +259,7 @@ async fn a_failed_warmup_keeps_writes_for_the_next_start() {
     let state = open_quiet_fake(dir.path(), String::new()).await.unwrap();
     let warmup = state
         .embedder
-        .start_warmup(|_| anyhow::bail!("the model could not be fetched"))
+        .start_warmup_once(crate::embed::WARM_WAIT, |_| anyhow::bail!("the model could not be fetched"))
         .unwrap();
     warmup.await.unwrap();
     kept_answer(
@@ -361,7 +361,7 @@ async fn an_update_without_words_runs_at_once_while_warming() {
     state.store.insert(&[row.clone()]).await.unwrap();
     let warmup = state
         .embedder
-        .start_warmup(|_| anyhow::bail!("the model could not be fetched"))
+        .start_warmup_once(crate::embed::WARM_WAIT, |_| anyhow::bail!("the model could not be fetched"))
         .unwrap();
     warmup.await.unwrap();
     let args = json!({"id": row.id, "status": "close"});

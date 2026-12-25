@@ -6,6 +6,7 @@
 #[cfg(test)]
 #[path = "lock_tests.rs"]
 mod lock_tests;
+pub mod getting_ready;
 pub mod kept;
 mod reply;
 mod route;
@@ -83,14 +84,15 @@ impl Memory {
         }
         // Before forwarding or applying a write: one that comes before the
         // model is warm is kept and applied once it is (`kept`), whatever
-        // its route. A search waits for the warm-up up to its bound (the
-        // automatic recall, `skip_if_warming`, is answered at once); past
-        // it, refused. Neither loads a quiet CLI store.
+        // its route. A search waits for the warm-up as long as a write does
+        // (the automatic recall, `skip_if_warming`, is answered at once);
+        // past it, refused as WARMING_UP, which a model reads as
+        // `getting_ready`, no failure. Neither loads a quiet CLI store.
         if let Some(kept) = kept::keep_or_run(self, verb.name, &args, wait).await? {
             return Ok(Reply::Kept(kept));
         }
         if verb.name == "search" {
-            if let Some(error) = self.warming(patience_of(&args)).await {
+            if let Some(error) = self.warming(patience_of(&args, wait)).await {
                 return Err(error);
             }
         }
@@ -136,11 +138,13 @@ fn refuse_retired(args: &Value) -> Result<(), MemError> {
 }
 
 /// How a call waits for the warm-up: the automatic recall says
-/// `skip_if_warming` and is answered at once; every other call waits.
-fn patience_of(args: &Value) -> crate::embed::Patience {
+/// `skip_if_warming` and is answered at once; every other call waits as a
+/// write does. Counted from the warm-up's start, so on a new Mac, fetching
+/// the model for minutes, several searches do not each hold the turn.
+fn patience_of(args: &Value, wait: Duration) -> crate::embed::Patience {
     match args.get("skip_if_warming").and_then(Value::as_bool) {
         Some(true) => crate::embed::Patience::AnswerNow,
-        _ => crate::embed::Patience::WaitForWarmup,
+        _ => kept::patience_within(wait),
     }
 }
 

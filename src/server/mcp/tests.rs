@@ -33,7 +33,7 @@ async fn call(view: View, name: &str, args: Value) -> Value {
 }
 
 /// Past the warm-up's bound (a short one here) a search with a query is
-/// refused with the warming fact as a tool error; a write answers at once
+/// answered that memory is getting ready, no tool error; a write answers at once
 /// that it is kept, and lands once the model is warm (`ling_mem::call::kept`);
 /// a call that does not embed answers as usual.
 #[tokio::test]
@@ -57,10 +57,9 @@ async fn the_host_door_reports_warmup_and_keeps_writes() {
             ] {
                 let answer = tokio::time::timeout(Duration::from_secs(1), call(view, name, args))
                     .await.expect("the probe is still blocked");
-                assert_eq!(answer["result"]["isError"], true, "{answer}");
-                let message = text(&answer);
-                assert!(message.starts_with("Memory is warming up ("), "{message}");
-                assert!(message.ends_with("s elapsed)."), "{message}");
+                assert_eq!(answer["result"]["isError"], false, "{answer}");
+                let said: Value = serde_json::from_str(text(&answer)).unwrap();
+                assert_eq!(said, ling_mem::call::getting_ready::answer(), "{answer}");
             }
             for (name, args) in [
                 ("memory_add", json!({"content": "Alex was born in Chengdu"})),
@@ -113,8 +112,8 @@ async fn the_host_door_waits_for_the_warmup_then_runs() {
         let skipped = tokio::time::timeout(Duration::from_secs(1), call(View::Local, "memory_search", recall))
             .await
             .expect("a recall never waits for the warm-up");
-        assert_eq!(skipped["result"]["isError"], true, "{skipped}");
-        assert!(text(&skipped).starts_with("Memory is warming up ("), "{skipped}");
+        assert_eq!(skipped["result"]["isError"], false, "{skipped}");
+        assert!(text(&skipped).contains("getting_ready"), "{skipped}");
 
         let started = Instant::now();
         let held = Duration::from_millis(300);

@@ -503,6 +503,7 @@ app:
 | Field | Purpose |
 | :---- | :------ |
 | `title` | The name the launcher shows; else the skill's `name`. The engine keeps no table of app names. |
+| `titles` | `title` in other languages, by the page's language tag: `{ zh-Hans: 财务 }`. A language not named shows `title`. |
 | `width`, `height` | A suggested panel size in pixels |
 | `list` | `false` keeps an unfinished `web` app out of the tab bar; it still runs when the person opens it. Default true. |
 | `settings` | A `web` app's settings page inside the skill, shown under Settings → Apps, even with `list: false` |
