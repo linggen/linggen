@@ -1309,6 +1309,7 @@ async fn the_last_look_knows_the_day_and_keeps_no_number_nobody_said() {
     let note = first.thread().into_iter().map(|(_, text)| text).find(|t| t.contains("The live talk has just ended"));
     let note = note.expect("the last look's note");
     assert!(note.contains(&today) && note.contains("count every date you write from this"), "{note}");
+    assert!(note.contains("\n- My new phone is nine oh two, five five five, oh one three four.\n"), "their own lines: {note}");
     let writes = memory_writes(&w, &sid);
     assert!(writes[0].1 && writes[0].2.contains("nobody said in the talk"), "{writes:?}");
     assert!(!writes[1].2.contains("nobody said in the talk"), "{writes:?}");

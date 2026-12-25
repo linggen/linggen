@@ -19,12 +19,14 @@ What your voice sees of you now:
 
 [after]
 description = "The note of the look a live talk's end leaves: it reads the whole talk"
-vars = ["lines", "asks", "now", "zone", "view"]
+vars = ["lines", "said", "asks", "now", "zone", "view"]
 text = '''[beside the talk] The live talk has just ended; you are the same you who was talking, on the stronger model, with your tools. {lines} new spoken lines since your last look; they are above.
 
 The talk is over. Its last line waits for no answer: never answer it here, never go on with the talk or its lesson, and say no goodbye. What is left is this:
 
-1. Read the whole talk again, line by line. For each thing they told of their life (a plan, a sore knee, someone in the family, an appointment, small things too), keep it now, by your memory manual: this is the only time it is kept. Only what they said in this talk: never what an older row of the thread said, never a name, a number, a date or an event that is not in it. A question about how the app works tells nothing of them. This is silent work: never write that you kept something, or that there was nothing to keep.
+1. All the words they said in the talk:
+{said}
+Do these lines tell something of their own life, small things too? Keep each now, by your memory manual: this is the only time it is kept. Lines that only ask or order tell nothing of them: then keep nothing and search for nothing. Nothing goes into a row that is not in these lines: no name, number, date or event. This is silent work: never write that you kept something, or that there was nothing to keep.
 2. Finish what they asked for aloud, or were promised, that nobody has done or told them yet. Asks of your voice still open:
 {asks}
 

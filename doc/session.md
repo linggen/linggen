@@ -322,7 +322,9 @@ this is.
   - A look's note says the day and hour, so what it keeps is dated right. A new
     row holding a long number (a phone) nobody said in the talk is refused
     (`engine/look.rs` `unsaid_number`, kept by the phone too).
-  - The last look reads the whole talk, keeps what they told about themselves, and
+  - The last look is given the person's own lines of the talk, a line each, and keeps
+    its rows from those alone (an example in the note was once kept as theirs). It
+    reads the whole talk, keeps what they told about themselves, and
     finishes what was asked or promised aloud. Its reply is kept in the chat unless
     it is `SILENT`. At a place that declares `memory-scan: false` it too keeps only
     what a `remember` asked ([skill-spec](skill-spec.md#memory-scan)).

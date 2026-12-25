@@ -287,6 +287,28 @@ impl Talk {
             .join("\n")
     }
 
+    /// What the person said in the talk, and typed meanwhile, a line each: the
+    /// last look keeps its rows from these alone. Told to find them itself, a
+    /// small cloud model took the note's own example for theirs, and kept a
+    /// sore knee nobody had (2026-12-25).
+    fn theirs(&self, state: &ServerState) -> String {
+        let (_, rows) = state
+            .manager
+            .global_sessions
+            .rows_since(&self.session, self.from_row)
+            .unwrap_or_default();
+        let lines: Vec<String> = rows
+            .iter()
+            .filter(|row| !row.is_observation && row.author().is_person())
+            .map(|row| format!("- {}", row.content.trim()))
+            .collect();
+        if lines.is_empty() {
+            "- (nothing)".into()
+        } else {
+            lines.join("\n")
+        }
+    }
+
     /// Which run serves each ask, as the view reads it.
     pub(crate) fn served(&self, state: &ServerState) -> Served {
         let mut st = self.watch.0.lock_ok();
@@ -490,7 +512,14 @@ async fn look(
         None => (keys::TALK_LOOK, false),
         Some(_) => (keys::TALK_AFTER, true),
     };
-    let note = look_note(key, since, &asks, &view, chrono::Local::now());
+    let note = look_note(
+        key,
+        since,
+        &talk.theirs(state),
+        &asks,
+        &view,
+        chrono::Local::now(),
+    );
     // Only the owner opens a talk (`routes::who_may`).
     let policy = turn_policy(TurnBy::Owner);
     chat::typed_spec(
@@ -557,13 +586,22 @@ async fn look(
 fn look_note(
     key: &str,
     since: usize,
+    said: &str,
     asks: &str,
     view: &str,
     now: chrono::DateTime<chrono::Local>,
 ) -> String {
     let (since, now) = (since.to_string(), crate::engine::prompt::day_and_time(now));
     let zone = crate::engine::prompt::local_timezone();
-    prompt(key, &[("lines", &since), ("asks", asks), ("now", &now), ("zone", &zone), ("view", view)])
+    let vars = [
+        ("lines", since.as_str()),
+        ("said", said),
+        ("asks", asks),
+        ("now", &now),
+        ("zone", &zone),
+        ("view", view),
+    ];
+    prompt(key, &vars)
 }
 
 /// The talk beside a look, as its memory writes read it (`engine::look`):
@@ -614,7 +652,8 @@ async fn keep_the_reply(
 /// What of a look's held reply is kept in the chat: nothing of a look while
 /// the talk is open (not `speaks`), nor of an empty or SILENT one, else all.
 pub(super) fn reply_kept<'a>(agent: &str, reply: &'a str, speaks: bool) -> Option<&'a str> {
-    if !speaks || reply.trim().is_empty() || crate::server::resident::is_silent_reply(agent, reply) {
+    if !speaks || reply.trim().is_empty() || crate::server::resident::is_silent_reply(agent, reply)
+    {
         return None;
     }
     Some(reply)
@@ -754,8 +793,13 @@ fn spoken(row: &crate::state_fs::sessions::ChatMsg) -> bool {
 /// The asks look `n` serves, one a line, as its note names them: id, kind
 /// and her words, in the order they were asked.
 fn asks_of_look(asks: &HashMap<String, Serving>, n: u64) -> String {
-    let mut mine: Vec<(&String, &Serving)> = asks.iter().filter(|(_, s)| s.by == By::Look(n)).collect();
-    mine.sort_by_key(|(id, _)| id.trim_start_matches('a').parse::<usize>().unwrap_or(usize::MAX));
+    let mut mine: Vec<(&String, &Serving)> =
+        asks.iter().filter(|(_, s)| s.by == By::Look(n)).collect();
+    mine.sort_by_key(|(id, _)| {
+        id.trim_start_matches('a')
+            .parse::<usize>()
+            .unwrap_or(usize::MAX)
+    });
     let lines = mine
         .iter()
         .map(|(id, s)| {
