@@ -1,5 +1,5 @@
 {
-  "about": "The watch beside a live talk (src/server/live_talk/watch.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). A look starts only for her ask (text_side ask or remember) and at hang-up; no spoken line starts one (2026-12-21). looks: a look's last answer (reply: the run completed with these words; error: its model failed it) and what is kept of it (nothing while the talk is open: talk_open) and whether the look failed. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): only the result of what she handed off is told, all else stays quiet. practice: whether a look's memory write is kept (engine/look.rs look_write_refusal) and what a refused one is told, while the talk is open (talk_open) or after the hang-up, at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served).",
+  "about": "The watch beside a live talk (src/server/live_talk/watch.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). A look starts only for her ask (text_side ask or remember) and at hang-up; no spoken line starts one (2026-12-21). looks: a look's last answer (reply: the run completed with these words; error: its model failed it) and what is kept of it (nothing while the talk is open: talk_open) and whether the look failed. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): only the result of what she handed off is told, all else stays quiet. practice: whether a look's memory write is kept (engine/look.rs look_write_refusal) and what a refused one is told, while the talk is open (talk_open) or after the hang-up, at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served). unsaid: whether a look's new row (row) is refused because it holds a long number that is not in what was said (talk): engine/look.rs unsaid_number.",
   "looks": [
     {
       "name": "a reply with words is kept whole",
@@ -461,6 +461,59 @@
           "kept": true,
           "refused": null
         }
+      }
+    ]
+  },
+  "unsaid": {
+    "told": "not kept: this row holds a long number nobody said in the talk. Keep only what they said, without that number; if that was all it held, keep nothing.",
+    "cases": [
+      {
+        "name": "a number nobody said",
+        "row": "My phone number is 902-555-0134.",
+        "talk": "How do I connect my phone?",
+        "refused": true
+      },
+      {
+        "name": "the number they said",
+        "row": "New phone: 902-555-0134.",
+        "talk": "It's 902 555 0134 now.",
+        "refused": false
+      },
+      {
+        "name": "said in words, over two lines",
+        "row": "New phone: (902) 555-0134.",
+        "talk": "nine oh two\nfive five five, zero one three four",
+        "refused": false
+      },
+      {
+        "name": "said in Chinese digits",
+        "row": "新电话 9025550134",
+        "talk": "我的新电话是九零二五五五零幺三四",
+        "refused": false
+      },
+      {
+        "name": "with its country code",
+        "row": "Phone +1 902-555-0134",
+        "talk": "902-555-0134",
+        "refused": false
+      },
+      {
+        "name": "one digit off",
+        "row": "Phone 902-555-0135",
+        "talk": "902-555-0134",
+        "refused": true
+      },
+      {
+        "name": "a date and an hour",
+        "row": "[2026-12-25 12:20] Car repair moved to 2026-12-30 09:15.",
+        "talk": "next Wednesday",
+        "refused": false
+      },
+      {
+        "name": "a short number",
+        "row": "Ran 21 km in 1:52, bib 4117.",
+        "talk": "I ran a half marathon",
+        "refused": false
       }
     ]
   }

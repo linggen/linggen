@@ -1282,6 +1282,43 @@ async fn while_the_talk_is_open_a_look_keeps_no_memory_and_at_a_lesson_none_afte
     w.assert_all_scripted();
 }
 
+/// The last look is told the day, and a long number nobody said in the talk
+/// is not kept: once it was told no day and dated their words months off, and
+/// kept a phone number of its own making as theirs (2026-12-25;
+/// `engine::look::unsaid_number`).
+#[tokio::test]
+async fn the_last_look_knows_the_day_and_keeps_no_number_nobody_said() {
+    let number = |n: &str| json!({"content": format!("Alex has a new phone: {n}."), "global": true, "from": "user"});
+    let looks = vec![
+        tool("mcp__memory__memory_add", number("902-555-0199")),
+        tool("mcp__memory__memory_add", number("902-555-0134")),
+        text("SILENT"),
+    ];
+    let embedder = crate::support::memory::embedder_available();
+    let w = World::start(Setup { embedder, ..Setup::default() }.looks(looks)).await;
+    let sid = w.api.create_session(json!({"title": "Chat"})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    page.say(&[("p1", "person", "My new phone is nine oh two, five five five, oh one three four.")])
+        .await;
+    page.end().await;
+    until("the last look", async || w.model.looks().len() == 3).await;
+    until("its writes", async || memory_writes(&w, &sid).len() == 2).await;
+
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let first = &w.model.looks()[0];
+    let note = first.thread().into_iter().map(|(_, text)| text).find(|t| t.contains("The live talk has just ended"));
+    let note = note.expect("the last look's note");
+    assert!(note.contains(&today) && note.contains("count every date you write from this"), "{note}");
+    let writes = memory_writes(&w, &sid);
+    assert!(writes[0].1 && writes[0].2.contains("nobody said in the talk"), "{writes:?}");
+    assert!(!writes[1].2.contains("nobody said in the talk"), "{writes:?}");
+    if embedder {
+        assert!(!writes[1].1, "{writes:?}");
+        assert!(memory_says(&w, "0134").await && !memory_says(&w, "0199").await);
+    }
+    w.assert_all_scripted();
+}
+
 /// Her `remember` ask warrants the writes of the look that serves it, at a
 /// practice place, until that look is over: a first write the store
 /// refuses does not use it up, and the write after it is kept. A look after

@@ -15,12 +15,18 @@
 //! record, so it is asked at the moment of the write: an ask may join a
 //! look that is already running.
 //!
-//! The rule itself, and its words, are [`look_write_refusal`],
-//! [`TALK_OPEN`] and [`PRACTICE_PLACE`]: the phone's text side keeps the
+//! A new row is also held to the talk's own words: a long number nobody said
+//! is not kept ([`unsaid_number`]).
+//!
+//! The rules themselves, and their words, are [`look_write_refusal`],
+//! [`TALK_OPEN`], [`PRACTICE_PLACE`], [`unsaid_number`] and
+//! [`UNSAID_NUMBER`]: the phone's text side keeps the
 //! same rule for its own looks, held to the cases the engine exports
 //! (`server::live_talk::watch::cases`, `practice`).
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+
+use regex::Regex;
 
 /// What a look's write refused at a practice place is told.
 pub const PRACTICE_PLACE: &str = "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one.";
@@ -47,6 +53,53 @@ pub fn look_write_refusal(
     })
 }
 
+/// What a look's new row is told when it holds a long number the talk does not.
+pub const UNSAID_NUMBER: &str = "not kept: this row holds a long number nobody said in the talk. Keep only what they said, without that number; if that was all it held, keep nothing.";
+
+/// Whether `row` holds a number of seven digits or more (a phone, an account)
+/// that is not in `talk`, all that was said. A look once made up a phone
+/// number and kept it as the person's own words (2026-12-25). Read digit by
+/// digit, so 九零二 and "nine oh two" are 902, over several lines too; the
+/// last seven digits are compared, a country code before them is no matter.
+/// Dates and hours are no such numbers.
+pub fn unsaid_number(row: &str, talk: &str) -> bool {
+    static NUMBER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[0-9](?:[ ().-]{0,2}[0-9]){6,}").unwrap());
+    let digits = |text: &str| -> String { text.chars().filter(char::is_ascii_digit).collect() };
+    let said = digits(&with_digits(talk));
+    NUMBER.find_iter(&with_digits(row)).any(|number| {
+        let number = digits(number.as_str());
+        !said.contains(&number[number.len() - 7..])
+    })
+}
+
+/// `text` with its digits said as words written as digits, and its dates and
+/// hours taken out.
+fn with_digits(text: &str) -> String {
+    static WHEN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"20[0-9]{2}[-/.][0-9]{1,2}[-/.][0-9]{1,2}|[0-9]{1,2}:[0-9]{2}").unwrap()
+    });
+    static WORD: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b|[〇零一二三四五六七八九幺]").unwrap()
+    });
+    let text = WHEN.replace_all(text, "#");
+    WORD.replace_all(&text, |word: &regex::Captures<'_>| {
+        match word[0].to_lowercase().as_str() {
+            "zero" | "oh" | "〇" | "零" => "0",
+            "one" | "一" | "幺" => "1",
+            "two" | "二" => "2",
+            "three" | "三" => "3",
+            "four" | "四" => "4",
+            "five" | "五" => "5",
+            "six" | "六" => "6",
+            "seven" | "七" => "7",
+            "eight" | "八" => "8",
+            _ => "9",
+        }
+    })
+    .into_owned()
+}
+
 /// What a look reads of its talk.
 pub trait TalkAsks: Send + Sync {
     /// The talk is still open: it has not hung up.
@@ -55,6 +108,8 @@ pub trait TalkAsks: Send + Sync {
     /// `remember`), and that ask is still open: not dropped, and the run
     /// serving it not over.
     fn remember_is_open(&self) -> bool;
+    /// All that was said in the talk so far, and her voice's asks.
+    fn words(&self) -> String;
 }
 
 /// The talk beside a look, as its turn's settings carry it.
@@ -70,6 +125,11 @@ impl Look {
     /// Whether a `remember` ask of her voice's is open now.
     pub fn remember_is_open(&self) -> bool {
         self.0.remember_is_open()
+    }
+
+    /// All that was said in the talk so far, and her voice's asks.
+    pub fn words(&self) -> String {
+        self.0.words()
     }
 }
 

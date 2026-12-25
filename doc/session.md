@@ -319,6 +319,9 @@ this is.
   - While the talk is open a look's own words are never shown (it tells the voice
     through `tell_voice`), and it keeps no memory but what a `remember` hands it
     (`engine/look.rs`, the one rule, which the phone keeps too).
+  - A look's note says the day and hour, so what it keeps is dated right. A new
+    row holding a long number (a phone) nobody said in the talk is refused
+    (`engine/look.rs` `unsaid_number`, kept by the phone too).
   - The last look reads the whole talk, keeps what they told about themselves, and
     finishes what was asked or promised aloud. Its reply is kept in the chat unless
     it is `SILENT`. At a place that declares `memory-scan: false` it too keeps only

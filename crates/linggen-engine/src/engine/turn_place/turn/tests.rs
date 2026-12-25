@@ -28,6 +28,9 @@ impl crate::engine::look::TalkAsks for NoAsks {
     fn remember_is_open(&self) -> bool {
         false
     }
+    fn words(&self) -> String {
+        String::new()
+    }
 }
 
 static TALK: std::sync::LazyLock<crate::engine::look::Look> =

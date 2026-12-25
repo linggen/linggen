@@ -268,6 +268,25 @@ impl Talk {
         remember_open(&st.asks)
     }
 
+    /// All that was said in the talk, theirs and hers, what they typed
+    /// meanwhile, and her asks in her own words (she hears what a transcript
+    /// may miss). Read when a look keeps a row (`engine::look::unsaid_number`).
+    fn words(&self, state: &ServerState) -> String {
+        let (_, rows) = state
+            .manager
+            .global_sessions
+            .rows_since(&self.session, self.from_row)
+            .unwrap_or_default();
+        let said = rows
+            .iter()
+            .filter(|row| spoken(row) || !row.is_observation && row.author().is_person())
+            .map(|row| row.content.clone());
+        let st = self.watch.0.lock_ok();
+        said.chain(st.asks.values().map(|ask| ask.what.clone()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     /// Which run serves each ask, as the view reads it.
     pub(crate) fn served(&self, state: &ServerState) -> Served {
         let mut st = self.watch.0.lock_ok();
@@ -467,14 +486,11 @@ async fn look(
         .render();
     // Whether its reply may reach the chat goes with the note it runs on: a
     // look that began while the talk was open stays quiet, even hung up on.
-    let (note, speaks) = match talk.ended() {
-        None => (prompt(keys::TALK_LOOK, &[("asks", &asks), ("view", &view)]), false),
-        Some(_) => {
-            let vars = [("lines", since.to_string()), ("asks", asks), ("view", view)];
-            let vars = vars.each_ref().map(|(name, value)| (*name, value.as_str()));
-            (prompt(keys::TALK_AFTER, &vars), true)
-        }
+    let (key, speaks) = match talk.ended() {
+        None => (keys::TALK_LOOK, false),
+        Some(_) => (keys::TALK_AFTER, true),
     };
+    let note = look_note(key, since, &asks, &view, chrono::Local::now());
     // Only the owner opens a talk (`routes::who_may`).
     let policy = turn_policy(TurnBy::Owner);
     chat::typed_spec(
@@ -535,6 +551,21 @@ async fn look(
     Some(ended)
 }
 
+/// The note a look runs on. It says the day and hour: a look is given no
+/// `# World`, and told none it dated what they said by guess, months off
+/// (2026-12-25).
+fn look_note(
+    key: &str,
+    since: usize,
+    asks: &str,
+    view: &str,
+    now: chrono::DateTime<chrono::Local>,
+) -> String {
+    let (since, now) = (since.to_string(), crate::engine::prompt::day_and_time(now));
+    let zone = crate::engine::prompt::local_timezone();
+    prompt(key, &[("lines", &since), ("asks", asks), ("now", &now), ("zone", &zone), ("view", view)])
+}
+
 /// The talk beside a look, as its memory writes read it (`engine::look`):
 /// whether the talk is still open, and whether a `remember` ask of the
 /// voice's is open, from this talk's own watch, at the moment of the write —
@@ -551,6 +582,9 @@ impl TalkAsks for TalkOfALook {
     }
     fn remember_is_open(&self) -> bool {
         self.talk.remembers(&self.state)
+    }
+    fn words(&self) -> String {
+        self.talk.words(&self.state)
     }
 }
 

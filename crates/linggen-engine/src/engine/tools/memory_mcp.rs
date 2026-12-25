@@ -41,7 +41,7 @@
 //! them.
 
 use super::Tools;
-use crate::engine::look::look_write_refusal;
+use crate::engine::look::{look_write_refusal, unsaid_number, UNSAID_NUMBER};
 use crate::mcp_client::{qualify, registry, AdvertisedTool, McpRegistry, BUILTIN_MEMORY};
 use ling_mem::catalog::{memory::catalog, Branch, View};
 use anyhow::Result;
@@ -98,7 +98,7 @@ async fn augment_in(
         return Ok(args);
     };
     let takes = Takes::of(&tool, &args);
-    practice_place_refuses(tools, &takes, &args).await?;
+    look_refuses(tools, &takes, &args).await?;
 
     // The writing session, so a later scan knows this content is already
     // stored. Only when the model didn't supply one — the dream's promote path
@@ -168,12 +168,13 @@ async fn augment_in(
 /// every memory call an engine agent makes; the rule and its words are
 /// [`look_write_refusal`] (`engine::look`), which the phone keeps too. A
 /// typed turn, a spoken turn of a cascade talk and the after-class turn are
-/// no looks, and write as ever.
+/// no looks, and write as ever. A new row of a look's is also held to what was
+/// said in the talk ([`unsaid_number`]).
 ///
 /// A write is read off the call's branch, not the tool's name: every op that
 /// changes a row takes the writer stamp (`stamp_writer`). Nothing the model
 /// sets passes it: `user_directed` is the model's to type, so it is not read.
-async fn practice_place_refuses(tools: &Tools, takes: &Takes<'_>, args: &Value) -> Result<()> {
+async fn look_refuses(tools: &Tools, takes: &Takes<'_>, args: &Value) -> Result<()> {
     let Some(look) = &tools.look else {
         return Ok(());
     };
@@ -181,10 +182,16 @@ async fn practice_place_refuses(tools: &Tools, takes: &Takes<'_>, args: &Value) 
         return Ok(());
     }
     let practice = at_a_practice_place(tools).await;
-    match look_write_refusal(look.talk_is_open(), practice, || look.remember_is_open()) {
-        Some(why) => anyhow::bail!(why),
-        None => Ok(()),
+    if let Some(why) = look_write_refusal(look.talk_is_open(), practice, || look.remember_is_open()) {
+        anyhow::bail!(why);
     }
+    // A new row only: one that changes a kept row may carry its number on.
+    let new = !has(args, "id") && !has(args, "replace_ids");
+    let row = args.get("content").and_then(Value::as_str).filter(|_| new);
+    if row.is_some_and(|row| unsaid_number(row, &look.words())) {
+        anyhow::bail!(UNSAID_NUMBER);
+    }
+    Ok(())
 }
 
 /// Whether the running turn's place is an app that declares `memory-scan:

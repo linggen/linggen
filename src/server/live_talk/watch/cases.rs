@@ -27,7 +27,7 @@
 //! (`talk_watch.dart`'s header).
 
 use super::*;
-use crate::engine::look::{look_write_refusal, PRACTICE_PLACE, TALK_OPEN};
+use crate::engine::look::{look_write_refusal, unsaid_number, PRACTICE_PLACE, TALK_OPEN, UNSAID_NUMBER};
 use crate::server::talk_view::{FOR_THEM, TELL_VOICE, TEXT_SIDE};
 use serde_json::{json, Value};
 
@@ -283,13 +283,30 @@ fn practice_kept(case: &Value) -> Option<&'static str> {
     )
 }
 
+/// `unsaid`: a new row of a look's, and what was said in the talk.
+fn unsaid() -> Vec<Value> {
+    [
+        ("a number nobody said", "My phone number is 902-555-0134.", "How do I connect my phone?"),
+        ("the number they said", "New phone: 902-555-0134.", "It's 902 555 0134 now."),
+        ("said in words, over two lines", "New phone: (902) 555-0134.", "nine oh two\nfive five five, zero one three four"),
+        ("said in Chinese digits", "新电话 9025550134", "我的新电话是九零二五五五零幺三四"),
+        ("with its country code", "Phone +1 902-555-0134", "902-555-0134"),
+        ("one digit off", "Phone 902-555-0135", "902-555-0134"),
+        ("a date and an hour", "[2026-12-25 12:20] Car repair moved to 2026-12-30 09:15.", "next Wednesday"),
+        ("a short number", "Ran 21 km in 1:52, bib 4117.", "I ran a half marathon"),
+    ]
+    .map(|(name, row, talk)| json!({"name": name, "row": row, "talk": talk, "refused": unsaid_number(row, talk)}))
+    .to_vec()
+}
+
 /// The file as the engine says it now.
 fn exported() -> Value {
     json!({
-        "about": "The watch beside a live talk (src/server/live_talk/watch.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). A look starts only for her ask (text_side ask or remember) and at hang-up; no spoken line starts one (2026-12-21). looks: a look's last answer (reply: the run completed with these words; error: its model failed it) and what is kept of it (nothing while the talk is open: talk_open) and whether the look failed. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): only the result of what she handed off is told, all else stays quiet. practice: whether a look's memory write is kept (engine/look.rs look_write_refusal) and what a refused one is told, while the talk is open (talk_open) or after the hang-up, at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served).",
+        "about": "The watch beside a live talk (src/server/live_talk/watch.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). A look starts only for her ask (text_side ask or remember) and at hang-up; no spoken line starts one (2026-12-21). looks: a look's last answer (reply: the run completed with these words; error: its model failed it) and what is kept of it (nothing while the talk is open: talk_open) and whether the look failed. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): only the result of what she handed off is told, all else stays quiet. practice: whether a look's memory write is kept (engine/look.rs look_write_refusal) and what a refused one is told, while the talk is open (talk_open) or after the hang-up, at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served). unsaid: whether a look's new row (row) is refused because it holds a long number that is not in what was said (talk): engine/look.rs unsaid_number.",
         "looks": looks(),
         "told": told(),
         "practice": {"refused": {"talk_open": TALK_OPEN, "practice": PRACTICE_PLACE}, "cases": practice()},
+        "unsaid": {"told": UNSAID_NUMBER, "cases": unsaid()},
     })
 }
 
