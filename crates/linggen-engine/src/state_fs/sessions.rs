@@ -1360,30 +1360,12 @@ mod tests {
     fn test_session_crud() {
         let (store, _dir) = temp_store();
         let meta = SessionMeta {
-            runtime: Default::default(),
-            parent_session_id: None,
             id: "sess-1000-abcd1234".into(),
             title: "Test Session".into(),
             created_at: 1000,
-            updated_at: 0,
-            skill: None,
             creator: "user".into(),
             cwd: "/tmp".into(),
-            project: None,
-            project_name: None,
-            mission_id: None,
-            agents: Vec::new(),
-            legacy: Default::default(),
-            user_id: None,
-            mac_account: None,
-            compact_threshold: None,
-            compact_focus: None,
-            title_locked: false,
-            withheld_tools: Vec::new(),
-            model_fallback: None,
-            effort: None,
-            talk_mode: None,
-            params: Default::default(),
+            ..Default::default()
         };
         store.add_session(&meta).unwrap();
 
@@ -1451,30 +1433,12 @@ mod tests {
         for (id, ts) in [("s1", 100u64), ("s2", 300), ("s3", 200)] {
             store
                 .add_session(&SessionMeta {
-                    runtime: Default::default(),
-                    parent_session_id: None,
                     id: id.into(),
                     title: id.into(),
                     created_at: ts,
-                    updated_at: 0,
-                    skill: None,
                     creator: "user".into(),
                     cwd: "/tmp".into(),
-                    project: None,
-                    project_name: None,
-                    mission_id: None,
-                    agents: Vec::new(),
-                    legacy: Default::default(),
-                    user_id: None,
-                    mac_account: None,
-                    compact_threshold: None,
-                    compact_focus: None,
-                    title_locked: false,
-                    withheld_tools: Vec::new(),
-                    model_fallback: None,
-                    effort: None,
-                    talk_mode: None,
-                    params: Default::default(),
+                    ..Default::default()
                 })
                 .unwrap();
             std::fs::File::options()
@@ -1493,30 +1457,12 @@ mod tests {
     fn test_chat_messages_roundtrip() {
         let (store, _dir) = temp_store();
         let meta = SessionMeta {
-            runtime: Default::default(),
-            parent_session_id: None,
             id: "s1".into(),
             title: "t".into(),
             created_at: 1000,
-            updated_at: 0,
-            skill: None,
             creator: "user".into(),
             cwd: "/tmp".into(),
-            project: None,
-            project_name: None,
-            mission_id: None,
-            agents: Vec::new(),
-            legacy: Default::default(),
-            user_id: None,
-            mac_account: None,
-            compact_threshold: None,
-            compact_focus: None,
-            title_locked: false,
-            withheld_tools: Vec::new(),
-            model_fallback: None,
-            effort: None,
-            talk_mode: None,
-            params: Default::default(),
+            ..Default::default()
         };
         store.add_session(&meta).unwrap();
 
@@ -1563,30 +1509,12 @@ mod tests {
         let (store, _dir) = temp_store();
         store
             .add_session(&SessionMeta {
-                runtime: Default::default(),
-                parent_session_id: None,
                 id: "s1".into(),
                 title: "t".into(),
                 created_at: 1000,
-                updated_at: 0,
-                skill: None,
                 creator: "user".into(),
                 cwd: "/tmp".into(),
-                project: None,
-                project_name: None,
-                mission_id: None,
-                agents: Vec::new(),
-                legacy: Default::default(),
-                user_id: None,
-                mac_account: None,
-                compact_threshold: None,
-                compact_focus: None,
-                title_locked: false,
-                withheld_tools: Vec::new(),
-                model_fallback: None,
-                effort: None,
-                talk_mode: None,
-                params: Default::default(),
+                ..Default::default()
             })
             .unwrap();
 
@@ -1621,30 +1549,12 @@ mod tests {
         let (store, _dir) = temp_store();
         store
             .add_session(&SessionMeta {
-                runtime: Default::default(),
-                parent_session_id: None,
                 id: "s1".into(),
                 title: "t".into(),
                 created_at: 1000,
-                updated_at: 0,
-                skill: None,
                 creator: "user".into(),
                 cwd: "/tmp".into(),
-                project: None,
-                project_name: None,
-                mission_id: None,
-                agents: Vec::new(),
-                legacy: Default::default(),
-                user_id: None,
-                mac_account: None,
-                compact_threshold: None,
-                compact_focus: None,
-                title_locked: false,
-                withheld_tools: Vec::new(),
-                model_fallback: None,
-                effort: None,
-                talk_mode: None,
-                params: Default::default(),
+                ..Default::default()
             })
             .unwrap();
         store
@@ -1667,30 +1577,12 @@ mod tests {
         let (store, _dir) = temp_store();
         store
             .add_session(&SessionMeta {
-                runtime: Default::default(),
-                parent_session_id: None,
                 id: "s1".into(),
                 title: "t".into(),
                 created_at: 1000,
-                updated_at: 0,
-                skill: None,
                 creator: "user".into(),
                 cwd: "/tmp".into(),
-                project: None,
-                project_name: None,
-                mission_id: None,
-                agents: Vec::new(),
-                legacy: Default::default(),
-                user_id: None,
-                mac_account: None,
-                compact_threshold: None,
-                compact_focus: None,
-                title_locked: false,
-                withheld_tools: Vec::new(),
-                model_fallback: None,
-                effort: None,
-                talk_mode: None,
-                params: Default::default(),
+                ..Default::default()
             })
             .unwrap();
         store
@@ -1741,58 +1633,22 @@ mod tests {
             .is_err());
         assert!(store
             .add_session(&SessionMeta {
-                runtime: Default::default(),
-                parent_session_id: None,
                 id: "a/b".into(),
                 title: "t".into(),
                 created_at: 1000,
-                updated_at: 0,
-                skill: None,
                 creator: "user".into(),
                 cwd: "/tmp".into(),
-                project: None,
-                project_name: None,
-                mission_id: None,
-                agents: Vec::new(),
-                legacy: Default::default(),
-                user_id: None,
-                mac_account: None,
-                compact_threshold: None,
-                compact_focus: None,
-                title_locked: false,
-                withheld_tools: Vec::new(),
-                model_fallback: None,
-                effort: None,
-                talk_mode: None,
-                params: Default::default(),
+                ..Default::default()
             })
             .is_err());
         assert!(store
             .add_session(&SessionMeta {
-                runtime: Default::default(),
-                parent_session_id: None,
                 id: "".into(),
                 title: "t".into(),
                 created_at: 1000,
-                updated_at: 0,
-                skill: None,
                 creator: "user".into(),
                 cwd: "/tmp".into(),
-                project: None,
-                project_name: None,
-                mission_id: None,
-                agents: Vec::new(),
-                legacy: Default::default(),
-                user_id: None,
-                mac_account: None,
-                compact_threshold: None,
-                compact_focus: None,
-                title_locked: false,
-                withheld_tools: Vec::new(),
-                model_fallback: None,
-                effort: None,
-                talk_mode: None,
-                params: Default::default(),
+                ..Default::default()
             })
             .is_err());
     }
