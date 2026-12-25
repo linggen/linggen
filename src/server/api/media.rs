@@ -175,18 +175,15 @@ impl DeleteEntry {
 
 /// Who may speak for a row or a queue entry, resolved once per request.
 ///
-/// Two things it fixes that "compare the `by.device` string" could not:
+/// Two things that comparing the `by.device` string alone would miss:
 ///
 /// - An owner that is **no longer paired** is a phone that was unpaired or
-///   reset. Its rows used to be unreachable forever — no live device matched
-///   the id, so nothing could prune them and adoption skipped them because
-///   they looked claimed. They read as unowned now, which puts them back in
-///   reach of the same adopt-then-prune path everything else uses.
+///   reset. Its rows read as unowned, which keeps them in reach of the same
+///   adopt-then-prune path everything else uses.
 /// - `alone` is a property of the MANIFEST, not of the pairing list. That list
-///   keeps every simulator and retired phone ever paired, so counting it
-///   pinned "ambiguous" true forever on a Mac that has only ever had one real
-///   phone — and an unclaimed row absent from the roll could then never be
-///   pruned by anyone. What actually makes a row ambiguous is another LIVE
+///   keeps every simulator and retired phone ever paired: by it, a Mac with
+///   one real phone would stay "ambiguous", and an unclaimed row absent from
+///   the roll could never be pruned. What actually makes a row ambiguous is another LIVE
 ///   device owning wireless rows here.
 struct Ownership {
     asking: Option<String>,
@@ -1343,8 +1340,6 @@ mod tests {
 
     #[test]
     fn a_row_left_by_an_unpaired_phone_is_reachable_again() {
-        // It used to be stranded: no live device matched the id, so nothing
-        // could prune it, and adoption skipped it because it looked claimed.
         let rows = vec![row("g1", "ggg", Some(GONE))];
         let o = own(&rows, Some(A), &[A]);
         assert!(o.owner(Some(GONE)).is_none(), "that phone is gone");

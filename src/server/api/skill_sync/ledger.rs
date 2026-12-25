@@ -6,9 +6,8 @@
 //! `/devices` to show true per-phone coverage. Keyed by `PairedDevice.id`, so
 //! revoking a device orphans (not corrupts) its row.
 //!
-//! Held in memory once loaded. A fetch only marks it dirty — a sync of a few
-//! hundred files used to parse and rewrite the whole file once per file — and
-//! a single flush follows [`FLUSH_DELAY`] later. A `/have` report replaces a
+//! Held in memory once loaded. A fetch only marks it dirty (a sync
+//! is a few hundred files), and a single flush follows [`FLUSH_DELAY`] later. A `/have` report replaces a
 //! row and is persisted before it is answered.
 
 use crate::util::LockExt;

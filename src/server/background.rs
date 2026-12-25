@@ -47,9 +47,7 @@ pub(super) fn spawn_background_tasks(
     tokio::spawn(super::met_watch::watch_loop(state.clone()));
     sweep_stale_runs(state);
 
-    // Spawn remote relay tasks (heartbeat + offer polling) if remote.toml exists.
-    // One-time cleanup of the retired remote.toml (its token was a second copy
-    // of the account credential and drifted; see account::migrate_remote_toml).
+    // An old remote.toml gives its token to account.toml and goes.
     crate::account::migrate_remote_toml();
     // Who is new on this Mac, settled before anything else asks
     // (`server::welcome`): the app's gate signs a newcomer in before the

@@ -60,7 +60,7 @@ fn stall_deadline(since: &mut Option<Instant>, now: Instant) -> Option<Instant> 
 /// A datagram the network could not route to one candidate address — the
 /// phone's cellular or IPv6 address seen from the Mac's Wi-Fi, say. UDP is
 /// lossy and ICE tries the other pairs, so it is a lost packet, never the end
-/// of the peer: one unreachable candidate used to close the whole connection.
+/// of the peer.
 fn is_lost_datagram(e: &std::io::Error) -> bool {
     use std::io::ErrorKind::*;
     matches!(e.kind(), HostUnreachable | NetworkUnreachable | AddrNotAvailable)

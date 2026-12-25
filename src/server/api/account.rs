@@ -23,13 +23,6 @@ struct PendingLogin {
 static PENDING_LOGIN: Mutex<Option<PendingLogin>> = Mutex::new(None);
 const LOGIN_WINDOW: Duration = Duration::from_secs(300);
 
-fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 /// GET /api/account?app=<app> — signed-in state, entitlement + trial maps,
 /// and (with `app`) a resolved gate verdict so callers stay dumb.
 pub(crate) async fn get_account(
@@ -72,7 +65,7 @@ fn gate_for(ent: &serde_json::Value, app: &str) -> serde_json::Value {
         .get("developer")
         .and_then(|d| d.as_bool())
         .unwrap_or(false);
-    let entitled = developer || account::app_entitled(ent, app, unix_now());
+    let entitled = developer || account::app_entitled(ent, app, crate::util::now_ts_secs() as i64);
     let trial = ent
         .get("trial")
         .and_then(|t| t.get(app))
@@ -177,9 +170,7 @@ fn fail_page(reason: &str) -> Html<String> {
     ))
 }
 
-/// POST /api/account/logout — remove account.toml (billing sign-out). Any
-/// remote.toml link is transport-only and left untouched; it no longer keeps
-/// the daemon signed in for billing.
+/// POST /api/account/logout — remove account.toml (billing sign-out).
 pub(crate) async fn post_account_logout() -> impl IntoResponse {
     // This Mac's own key is revoked on linggen.dev first (best-effort: offline,
     // the key dies unused), so a sign-out here never reaches another device.

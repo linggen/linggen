@@ -74,9 +74,7 @@ pub(crate) async fn get_system_prompt_api(
     //   2. The session's stored `cwd` / `project` — for skill-embed sessions
     //      that send empty project_root.
     //   3. `"/"` — last-resort sentinel that always canonicalizes.
-    // A stale `selectedProjectRoot` in the UI used to 400 here; that's a
-    // session/UI staleness issue, not something the user needs to fix
-    // before exporting the prompt.
+    // The person need not mend a stale root to export the prompt.
     // As a line typed there now finds it: a run's session answers with Ling.
     let session_meta = state
         .manager
@@ -397,9 +395,7 @@ pub(crate) async fn compact_chat_api(
 /// - `focus: Some(s)` sets the per-session summarization focus hint.
 /// - `focus: None` keeps whatever focus is currently active.
 ///
-/// To clear an override, send an empty string for `focus` or use a future
-/// dedicated clear endpoint — for now skills can just live without sending
-/// it again, since runtime-only state resets when the engine is reloaded.
+/// An empty `focus` clears it; nothing clears a `threshold`.
 pub(crate) async fn compact_config_api(
     State(state): State<Arc<ServerState>>,
     Json(req): Json<CompactConfigRequest>,

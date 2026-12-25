@@ -127,6 +127,7 @@ plugin_is_ours() {
 
 # The staged plugin's version tracks the engine's, so a re-run after an update
 # refreshes it. Returns 1 when the folder already matches (nothing to do).
+# cursor.sh has the same steps for its own folder.
 stage_plugin() {
   local tmp="$PLUGIN_DIR.new.$$" line src dst
   if [ -e "$PLUGIN_DIR" ] && ! plugin_is_ours; then

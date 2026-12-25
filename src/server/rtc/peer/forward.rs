@@ -157,13 +157,9 @@ pub(super) fn forward_event_to_channels(
     // sessions — suppress cross-session events entirely (skill iframe must not
     // observe activity, ask_user, or session_created from unrelated sessions).
     //
-    // Room chat used to be allowed through to embed peers as "user-level",
-    // but embed iframes (skill apps) don't render a RoomChatPanel — and when
-    // the user has both a main view AND an embed view connected at the same
-    // time (typical: a skill page is open in the dashboard), the embed peer's
-    // forward duplicated every room_chat message in the visible panel. Drop
-    // it for embed peers; the main-view peer is the only one that displays
-    // room chat.
+    // Room chat is the main view's alone: an app's page draws no RoomChatPanel,
+    // and with both views connected (an app open in the dashboard) a second
+    // copy would show in the visible panel.
     if filter.view == Some("embed") && ui_msg.kind == "room_chat" {
         tracing::trace!(
             "[fwd] DROP(embed-no-room-chat) user={} pinned={}",
@@ -267,13 +263,11 @@ pub(super) fn forward_event_to_channels(
             } else if is_ephemeral_stream(&dbg_kind) {
                 // Streaming frames (token / text_segment / tool_progress /
                 // content_block mid-stream deltas) are high-frequency and
-                // stale within seconds. Buffering them just fills the per-
-                // session ring and previously drowned the log with
-                // BUFFER(channel-not-open) noise — by the time a viewer
-                // opens this session's data channel the bash output or
-                // token deltas are long since done. Drop silently; the
-                // final state still arrives via the stable events
-                // (message, turn_complete, content_block update=done).
+                // stale within seconds: done before a viewer opens this
+                // session's data channel, they would only fill its ring.
+                // Drop silently; the final state still arrives via the
+                // stable events (message, turn_complete, content_block
+                // update=done).
             } else {
                 // Non-broadcast event, session channel not yet open — buffer
                 // until the channel opens and flush on open.
