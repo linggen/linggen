@@ -162,7 +162,7 @@ async fn write_row(
         if existing_rank >= new_rank {
             // Existing row is at the same or higher tier — keep it. Fill
             // what it lacks from the new write, then return as if dedup'd.
-            let merged = merge_with_existing(existing, &fact);
+            let merged = crate::memory::store::merge_fact(existing, &fact);
             other.update_full_public(&existing.id, &merged).await?;
             let body = json!({
                 "action": "merged",
@@ -375,22 +375,6 @@ async fn apply_replace_ids(
         }
     }
     body
-}
-
-/// Same merge logic as `store::merge_fact` but at the HTTP layer so we
-/// can compose it with a cross-store update. Takes the longer content and
-/// fills missing optional fields from the candidate. The surviving row's
-/// `scope` and summary stay unless empty: a fact re-said from elsewhere
-/// must not leave the directory it is about.
-fn merge_with_existing(
-    existing: &crate::memory::Memory,
-    candidate: &crate::memory::Memory,
-) -> crate::memory::Memory {
-    let mut merged = crate::memory::store::merge_but_scope(existing, candidate);
-    if merged.scope.is_none() && merged.tier != crate::memory::Tier::Core {
-        merged.scope = candidate.scope.clone();
-    }
-    merged
 }
 
 /// Wrap an [`InsertOutcome`] as the JSON payload returned by the add

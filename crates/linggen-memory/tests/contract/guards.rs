@@ -129,7 +129,7 @@ async fn replace_ids_expires_semantic_rows_and_deletes_staged_ones() {
 }
 
 /// Exact content in the other table: a lower-tier copy is promoted away,
-/// a same-or-higher-tier copy absorbs the write (`merge_with_existing`).
+/// a same-or-higher-tier copy absorbs the write (`merge_fact`).
 #[tokio::test]
 async fn cross_tier_dedup_promotes_or_merges() {
     let m = Mem::start().await;

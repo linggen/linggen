@@ -624,7 +624,13 @@ mod tests {
         }
         // Built in two halves so this file's own text does not match.
         let fields = [concat!(".reasoning", "_effort"), concat!(".model", "_effort")];
-        let reads = |text: &str| fields.iter().map(|p| text.matches(p).count()).sum::<usize>();
+        // A comment that names a field reads nothing.
+        let reads = |text: &str| {
+            text.lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .map(|line| fields.iter().map(|p| line.matches(p).count()).sum::<usize>())
+                .sum::<usize>()
+        };
         let mut found: Vec<(String, usize)> = all.iter().filter_map(|path| {
             let rel = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
             let n = reads(&std::fs::read_to_string(path).unwrap());

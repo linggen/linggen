@@ -940,17 +940,7 @@ pub(crate) fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 /// existing row like `created_at` does — a fact re-said from another repo
 /// must not leave the first repo's scope, or the project that wrote it
 /// can no longer find it.
-fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
-    let mut merged = merge_but_scope(existing, candidate);
-    if merged.scope.is_none() {
-        merged.scope = candidate.scope.clone();
-    }
-    merged
-}
-
-/// [`merge_fact`] but for the scope, which is left as `existing` has it: the
-/// one rule for what a second telling of a row adds to it.
-pub(crate) fn merge_but_scope(existing: &Memory, candidate: &Memory) -> Memory {
+pub(crate) fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
     let mut merged = existing.clone();
     crate::ops::memory::settle::merge_status(&mut merged, candidate);
 
@@ -960,6 +950,11 @@ pub(crate) fn merge_but_scope(existing: &Memory, candidate: &Memory) -> Memory {
         merged.links = candidate.links.clone();
     }
 
+    // A core row is about the person: said again in a folder, it must not
+    // come to belong to that folder.
+    if merged.scope.is_none() && merged.tier != crate::memory::Tier::Core {
+        merged.scope = candidate.scope.clone();
+    }
     super::index::merge(&mut merged, candidate);
     if candidate.occurred_at.is_some() {
         merged.occurred_at = candidate.occurred_at;
@@ -4194,6 +4189,9 @@ mod tests {
         unscoped.scope = None;
         let merged = merge_fact(&unscoped, &candidate);
         assert_eq!(merged.scope.as_deref(), Some("/home/u/other-repo"));
+
+        let core = Memory { tier: crate::memory::Tier::Core, scope: None, ..existing.clone() };
+        assert_eq!(merge_fact(&core, &candidate).scope, None, "a core row stays about the person");
     }
 
     #[tokio::test]
