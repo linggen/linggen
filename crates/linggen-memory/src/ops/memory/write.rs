@@ -386,29 +386,9 @@ fn merge_with_existing(
     existing: &crate::memory::Memory,
     candidate: &crate::memory::Memory,
 ) -> crate::memory::Memory {
-    let mut merged = existing.clone();
-    super::settle::merge_status(&mut merged, candidate);
-    if candidate.content.len() > existing.content.len() {
-        merged.reword(candidate.content.clone());
-        merged.vector = candidate.vector.clone();
-        merged.links = candidate.links.clone();
-    }
+    let mut merged = crate::memory::store::merge_but_scope(existing, candidate);
     if merged.scope.is_none() && merged.tier != crate::memory::Tier::Core {
         merged.scope = candidate.scope.clone();
-    }
-    index::merge(&mut merged, candidate);
-    if candidate.occurred_at.is_some() {
-        merged.occurred_at = candidate.occurred_at;
-    }
-    if candidate.source_session.is_some() {
-        merged.source_session = candidate.source_session.clone();
-    }
-    if candidate.host.is_some() {
-        merged.host = candidate.host.clone();
-    }
-    if candidate.writer_session.is_some() {
-        merged.writer_host = candidate.writer_host.clone();
-        merged.writer_session = candidate.writer_session.clone();
     }
     merged
 }
