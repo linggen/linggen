@@ -614,7 +614,8 @@ Messages wait behind a busy table. In the same place, the default is to join at 
 next step; `queue: after-turn` waits unless explicitly steered. Steer takes an
 eligible message in now without ending the turn. A message from another place waits
 for its own turn and cannot steer. An open question is never cancelled by a new
-message or Steer. Queued messages can be edited or removed at their own place; a
+message or Steer: words typed while it is open answer it, and stand in the thread
+as a line of theirs. Queued messages can be edited or removed at their own place; a
 restart keeps them.
 
 ### Addressing an agent

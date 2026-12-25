@@ -305,3 +305,45 @@ test.describe('a mid-turn switch to another session and back', () => {
     await expectScriptedCalls(world, ['ling', 'ling']);
   });
 });
+
+// Words typed while a question form is open answer it, and are a line of
+// theirs in the thread all the same (server/chat/admin.rs `keep_words`).
+test.describe('a line typed over an open question', () => {
+  test.use({
+    scenario: {
+      scripts: {
+        ling: [
+          { tool: 'AskUser', args: { questions: [{ question: 'Which box?', header: 'Box', options: [{ label: 'Red' }, { label: 'Blue' }] }] } },
+          { text: 'Neither, then.' },
+        ],
+      },
+    },
+  });
+
+  test('stands as their own bubble, live and after a reload', async ({ page, world, httpRequests }) => {
+    await page.goto(world.url);
+    await expectWebRtc(page, httpRequests);
+    await newChat(page).click();
+    await send(page, 'Pick a box');
+    const question = page.getByText('Which box?', { exact: true }).filter({ visible: true });
+    await expect(question).toHaveCount(1);
+    await send(page, 'I slept badly.');
+
+    const c = chat(page);
+    const drawn = async () => {
+      await expect(shown(page, 'Neither, then.')).toHaveCount(1);
+      await expectTurnOver(page);
+      await expect(question).toHaveCount(0);
+      const theirs = c.locator('.chat-row.justify-end');
+      await expect(theirs).toHaveCount(2);
+      await expect(theirs.nth(1)).toContainText('I slept badly.');
+      const at = await c.evaluate((root) => ['Pick a box', 'I slept badly.', 'Neither, then.'].map((t) => (root.textContent || '').indexOf(t)));
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+    };
+    await drawn();
+    await page.reload();
+    await expectWebRtc(page, httpRequests);
+    await drawn();
+    await expectScriptedCalls(world, ['ling', 'ling']);
+  });
+});

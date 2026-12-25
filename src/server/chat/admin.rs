@@ -501,9 +501,12 @@ pub(crate) async fn ask_user_response_handler(
     // A question someone may not answer stays pending for the one who may,
     // and looks exactly like an unknown id.
     let may = |entry: &crate::engine::tools::PendingAskUser| {
-        may_answer(&state.manager.global_sessions, entry.session_id.as_deref(), &req.user_type, req.user_id.as_deref())
-            .then_some(req.answers)
-            .ok_or(())
+        if !may_answer(&state.manager.global_sessions, entry.session_id.as_deref(), &req.user_type, req.user_id.as_deref()) {
+            return Err(());
+        }
+        // Before the waiting run hears them, so nothing it says comes first.
+        keep_words(&state, entry, &req.answers);
+        Ok(req.answers)
     };
     use crate::engine::tool_exec::{answer_card, NotAnswered};
     match answer_card((&state.pending_ask_user, &state.events_tx), &req.question_id, may).await {
@@ -519,6 +522,36 @@ pub(crate) async fn ask_user_response_handler(
         )
             .into_response(),
     }
+}
+
+/// The words a person typed to a question of hers (in the message box while
+/// it is open, or in the card's own field) are a line of theirs: kept and
+/// shown as any line they type, live and after a reload. A picked option
+/// stays the card's, and a permission card's answer is no line of the chat.
+/// She reads the answer in her tool's result; this row is beside it.
+fn keep_words(
+    state: &ServerState,
+    entry: &crate::engine::tools::PendingAskUser,
+    answers: &[crate::engine::tools::AskUserAnswer],
+) {
+    let permission = |q: &crate::engine::tools::AskUserQuestion| q.permission.is_some() || q.header == "Permission";
+    if entry.sender.is_closed() || entry.questions.iter().any(permission) {
+        return;
+    }
+    let typed: Vec<&str> = answers.iter().filter_map(|a| a.custom_text.as_deref()).map(str::trim).filter(|t| !t.is_empty()).collect();
+    if typed.is_empty() {
+        return;
+    }
+    let line = super::helpers::Sent {
+        agent_id: entry.agent_id.clone(),
+        from: "user".to_string(),
+        words: typed.join("\n"),
+        client_id: None,
+        via: None,
+        via_note: None,
+        images: Vec::new(),
+    };
+    super::helpers::persist_sent(&state.manager.global_sessions, &state.events_tx, entry.session_id.as_deref(), &line, false);
 }
 
 /// One rule for every widget — native AskUser, SDK permission, folder trust:
