@@ -160,10 +160,6 @@ pub(crate) enum Action {
     StopTips,
 }
 
-/// The survey's answer vocabulary is the receiver's (`telemetry::Purpose`):
-/// one list, so the sender and the site cannot drift apart.
-pub(crate) use crate::telemetry::Purpose;
-
 /// One typed destination a starter tip can open.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

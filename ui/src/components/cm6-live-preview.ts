@@ -239,9 +239,26 @@ class TableWidget extends WidgetType {
   }
 }
 
+/** A line folded away while the cursor is elsewhere. */
+const hiddenLine = {
+  height: '0 !important',
+  padding: '0 !important',
+  margin: '0 !important',
+  overflow: 'hidden !important',
+  opacity: '0',
+  fontSize: '0',
+  lineHeight: '0',
+};
+
 // === Decoration Classes ===
 
 const hiddenMarkDecoration = Decoration.mark({ class: 'cm-hidden-syntax' });
+/** Text between two `marker`s of length `mark`: the markers hidden, the text styled. */
+const marked = (node: { from: number; to: number }, mark: number, style: Decoration) => [
+  { from: node.from, to: node.from + mark, decoration: hiddenMarkDecoration },
+  { from: node.to - mark, to: node.to, decoration: hiddenMarkDecoration },
+  { from: node.from + mark, to: node.to - mark, decoration: style },
+];
 const boldDecoration = Decoration.mark({ class: 'cm-rendered-strong' });
 const italicDecoration = Decoration.mark({ class: 'cm-rendered-emphasis' });
 const strikeDecoration = Decoration.mark({ class: 'cm-rendered-strike' });
@@ -364,80 +381,24 @@ export const livePreviewPlugin = ViewPlugin.fromClass(
             if (nodeType === 'StrongEmphasis') {
               const text = doc.sliceString(node.from, node.to);
               const marker = text.startsWith('**') ? '**' : '__';
-              decorations.push({
-                from: node.from,
-                to: node.from + marker.length,
-                decoration: hiddenMarkDecoration,
-              });
-              decorations.push({
-                from: node.to - marker.length,
-                to: node.to,
-                decoration: hiddenMarkDecoration,
-              });
-              decorations.push({
-                from: node.from + marker.length,
-                to: node.to - marker.length,
-                decoration: boldDecoration,
-              });
+              decorations.push(...marked(node, marker.length, boldDecoration));
             }
 
             // Italic *text* or _text_
             if (nodeType === 'Emphasis') {
               const text = doc.sliceString(node.from, node.to);
               const marker = text.startsWith('*') ? '*' : '_';
-              decorations.push({
-                from: node.from,
-                to: node.from + marker.length,
-                decoration: hiddenMarkDecoration,
-              });
-              decorations.push({
-                from: node.to - marker.length,
-                to: node.to,
-                decoration: hiddenMarkDecoration,
-              });
-              decorations.push({
-                from: node.from + marker.length,
-                to: node.to - marker.length,
-                decoration: italicDecoration,
-              });
+              decorations.push(...marked(node, marker.length, italicDecoration));
             }
 
             // Strikethrough ~~text~~
             if (nodeType === 'Strikethrough') {
-              decorations.push({
-                from: node.from,
-                to: node.from + 2,
-                decoration: hiddenMarkDecoration,
-              });
-              decorations.push({
-                from: node.to - 2,
-                to: node.to,
-                decoration: hiddenMarkDecoration,
-              });
-              decorations.push({
-                from: node.from + 2,
-                to: node.to - 2,
-                decoration: strikeDecoration,
-              });
+              decorations.push(...marked(node, 2, strikeDecoration));
             }
 
             // Inline code `code`
             if (nodeType === 'InlineCode') {
-              decorations.push({
-                from: node.from,
-                to: node.from + 1,
-                decoration: hiddenMarkDecoration,
-              });
-              decorations.push({
-                from: node.to - 1,
-                to: node.to,
-                decoration: hiddenMarkDecoration,
-              });
-              decorations.push({
-                from: node.from + 1,
-                to: node.to - 1,
-                decoration: codeDecoration,
-              });
+              decorations.push(...marked(node, 1, codeDecoration));
             }
 
             // Links [text](url)
@@ -798,15 +759,7 @@ export const livePreviewTheme = EditorView.theme({
     borderTop: '1px solid rgba(148,163,184,0.2)',
     margin: '16px 0',
   },
-  '.cm-mermaid-hidden-line': {
-    height: '0 !important',
-    padding: '0 !important',
-    margin: '0 !important',
-    overflow: 'hidden !important',
-    opacity: '0',
-    fontSize: '0',
-    lineHeight: '0',
-  },
+  '.cm-mermaid-hidden-line': hiddenLine,
   // YAML frontmatter lines — reset any styling the markdown extension or
   // livePreviewTheme would otherwise apply (the H1 styling on lines that
   // start with `#`, for example). Inside frontmatter, `#` is a YAML
@@ -827,15 +780,7 @@ export const livePreviewTheme = EditorView.theme({
     textDecoration: 'none !important',
     backgroundColor: 'transparent !important',
   },
-  '.cm-codefence-hidden-line': {
-    height: '0 !important',
-    padding: '0 !important',
-    margin: '0 !important',
-    overflow: 'hidden !important',
-    opacity: '0',
-    fontSize: '0',
-    lineHeight: '0',
-  },
+  '.cm-codefence-hidden-line': hiddenLine,
   '.cm-code-block-line': {
     backgroundColor: 'rgba(148,163,184,0.10)',
     paddingLeft: '12px !important',
@@ -856,15 +801,7 @@ export const livePreviewTheme = EditorView.theme({
   },
 
   // Rendered GFM table
-  '.cm-table-hidden-line': {
-    height: '0 !important',
-    padding: '0 !important',
-    margin: '0 !important',
-    overflow: 'hidden !important',
-    opacity: '0',
-    fontSize: '0',
-    lineHeight: '0',
-  },
+  '.cm-table-hidden-line': hiddenLine,
   '.cm-table-widget': {
     display: 'block',
     margin: '8px 0',

@@ -51,6 +51,7 @@ enum Op {
 /// Every op, with the fields it takes: what a page's (and the phone's) text
 /// side offers the voice. Held to [`Op`] by a test, and exported to the
 /// phone (`talk_view_cases.json`).
+#[cfg(test)]
 pub(crate) const OPS: [(&str, &[&str]); 6] = [
     ("read", &[]),
     ("ask", &["what"]),
@@ -77,6 +78,7 @@ pub(crate) enum Refused {
 
 impl Refused {
     /// The name a case file gives it.
+    #[cfg(test)]
     pub(crate) fn word(&self) -> &'static str {
         match self {
             Refused::BadOp => "bad_op",

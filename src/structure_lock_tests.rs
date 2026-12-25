@@ -88,7 +88,7 @@ const CLASS_JUDGE: &str = "crates/linggen-engine/src/engine/skill/judge.rs";
 const APP_OPEN_COUNTER: &str = "src/server/app_pages.rs::serve_app_file";
 /// The three writers of a row's `heard` mark, and the one rule they ask.
 const HEARD_WRITERS: [&str; 3] = [
-    "src/server/chat/helpers.rs::persist_and_emit_with_images <- heard_mark",
+    "src/server/chat/helpers.rs::persist_sent <- heard_mark",
     "src/server/chat/helpers.rs::persist_spoken_line <- heard_mark",
     "src/server/chat/helpers.rs::persist_user_line <- heard_mark",
 ];

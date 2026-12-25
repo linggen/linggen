@@ -1,12 +1,9 @@
-use crate::server::chat::helpers::{
-    emit_outcome_event, persist_and_emit_message, persist_message_only,
-};
+use crate::server::chat::helpers::{emit_outcome_event, say};
 use crate::server::ServerEvent;
 
-use super::plan_flow::{run_plan_dispatch, run_plan_execution};
+use super::plan_flow::{run_plan_dispatch, run_plan_execution, wait_on_plan};
 use super::runtime::{
-    persist_and_emit_last_assistant_text, push_user_turn_with_recall, run_loop_with_tracking,
-    send_thinking_status, unwire_inbox, wire_engine_bridges, wire_inbox,
+    push_user_turn_with_recall, run_loop_with_tracking, send_thinking_status, wire,
 };
 use super::ChatRunCtx;
 
@@ -43,19 +40,7 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
                     able.join(", ")
                 )
             };
-            persist_and_emit_message(
-                &ctx.manager,
-                &ctx.events_tx,
-                &ctx.root,
-                &ctx.agent_id,
-                &ctx.agent_id,
-                "user",
-                &err_msg,
-                ctx.session_id.as_deref(),
-                false,
-                None,
-            )
-            .await;
+            say(ctx, &err_msg, None).await;
             let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
             return;
         }
@@ -80,21 +65,8 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
     engine.begin_run(run);
     push_user_turn_with_recall(ctx, engine).await;
 
-    wire_inbox(ctx, engine);
-    wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
-
-    let outcome = run_loop_with_tracking(
-        &ctx.manager,
-        &ctx.root,
-        engine,
-        &ctx.agent_id,
-        ctx.session_id.as_deref(),
-        "chat:structured-loop",
-        &ctx.events_tx,
-    )
-    .await;
-
-    unwire_inbox(ctx, engine);
+    wire(ctx, engine);
+    let outcome = run_loop_with_tracking(ctx, engine, "chat:structured-loop").await;
 
     // Agent requested plan mode — re-dispatch using existing plan machinery.
     if let Ok(ref asked @ crate::engine::AgentOutcome::PlanModeRequested { .. }) = outcome {
@@ -105,39 +77,20 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
         return;
     }
 
-    // Agent created a plan that needs approval — store as pending.
-    if let Ok(ref ok_outcome @ crate::engine::AgentOutcome::Plan(ref plan)) = outcome {
-        // Persist the plan as a JSON message so it survives session reload.
-        // The UI renders it as a PlanBlock via tryRenderSpecialBlock.
-        let plan_json = serde_json::json!({ "type": "plan", "plan": plan }).to_string();
-        persist_message_only(
-            &ctx.manager,
-            &ctx.root,
-            &ctx.agent_id,
-            &ctx.agent_id,
-            "user",
-            &plan_json,
-            ctx.session_id.as_deref(),
-            false,
-            engine.last_run_id.as_deref(),
-        )
-        .await;
-        emit_outcome_event(ctx, ok_outcome, engine.last_run_id.as_deref()).await;
-        ctx.manager
-            .set_pending_plan(
-                &ctx.root.to_string_lossy(),
-                &ctx.agent_id,
-                ctx.session_id.as_deref(),
-                plan.clone(),
-            )
-            .await;
+    // Agent created a plan that needs approval.
+    if let Ok(ref out @ crate::engine::AgentOutcome::Plan(ref plan)) = outcome {
+        wait_on_plan(ctx, out, plan, engine.last_run_id.as_deref()).await;
         let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
         return;
     }
 
     // Agent plan was approved inline — start execution immediately.
     if let Ok(crate::engine::AgentOutcome::PlanApproved(ref plan)) = outcome {
-        persist_and_emit_last_assistant_text(ctx, engine).await;
+        // The engine keeps no text of a run that ends in a plan: said here,
+        // so the live words become a row.
+        if let Some(text) = engine.last_assistant_text.as_deref().filter(|t| !t.is_empty()) {
+            say(ctx, text, engine.last_run_id.as_deref()).await;
+        }
         emit_outcome_event(
             ctx,
             outcome.as_ref().unwrap(),

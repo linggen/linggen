@@ -393,11 +393,9 @@ export function useChatActions(
           else store.setActiveSessionId(dest);
           asked = dest;
         } else return;
-        useSessionStore.getState().fetchSessions();
       } else if (landing === 'adopt' && data?.session_id && onSession(sid)) {
         if (data.status !== 'queued' && !turnlessReply(data.status)) useServerStore.getState().setPendingSend(data.session_id, true, data.agent_id || agentToUse);
         useSessionStore.getState().setActiveSessionId(data.session_id);
-        useSessionStore.getState().fetchSessions();
         postToParent({ type: 'linggen-skill-event', event: 'session_created', payload: { sessionId: data.session_id } });
       }
       if (data?.status === 'queued') {

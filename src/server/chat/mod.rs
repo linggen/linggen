@@ -2,9 +2,10 @@
 //!
 //! Stages
 //! ------
-//! - [`handler`] — `chat_handler` entry point: session bootstrap,
-//!   agent locking, queueing, model resolution, then
-//!   dispatches into one of the three flows below.
+//! - [`handler`] — `chat_handler` entry point: the door (`stand`), the
+//!   session's turn lock, then one of the three flows below. A new session's
+//!   title is [`title`]'s, a message sent to a busy agent [`queue`]'s, the
+//!   model a turn runs on [`member_model`]'s.
 //! - [`skill_dispatch`] — slash-command (`/skill`) and trigger-prefix paths
 //!   (incl. app-launcher branches and skill permission
 //!   prompt).
@@ -32,10 +33,12 @@ pub(crate) mod hands;
 mod handler;
 pub(super) mod helpers;
 mod light;
+mod member_model;
 pub(crate) mod members;
 mod plan_flow;
 pub(crate) mod policy;
 pub(crate) mod presence;
+pub(crate) mod queue;
 mod restored_tools;
 pub(crate) mod run_calls;
 mod runtime;
@@ -43,9 +46,9 @@ mod runtime;
 mod session_cases_tests;
 pub(crate) use runtime::recall_into_thread;
 mod skill_dispatch;
-pub(crate) use skill_dispatch::slash_command;
 mod structured;
 pub(crate) mod thread;
+mod title;
 pub(crate) mod turn_place;
 mod turn_start;
 pub(crate) use turn_start::TurnStart;
@@ -57,12 +60,13 @@ pub(crate) use admin::{
 };
 pub(crate) use handler::{
     client_id_of, person_is_here, stand, Stood, TurnOrigin, TurnedAway,
-    chat_handler, mark_steered, question_open_for_queued, queued_session, run_session_turn, ModelBy,
+    chat_handler, run_session_turn, ModelBy,
     say_in_session, start_turn, typed_spec,
 };
 pub(crate) use helpers::keep_status_row;
 pub(crate) use light::{event_line, reply_in_session, reply_now, usable_models};
 pub(crate) use plan_flow::{approve_plan_handler, edit_plan_handler, reject_plan_handler};
+pub(crate) use queue::{mark_steered, question_open_for_queued, queued_session};
 pub(crate) use restored_tools::{tool_row, ToolRow};
 pub(crate) use runtime::{close_turn, close_voice_turn};
 pub(super) use runtime::wire_engine_bridges;

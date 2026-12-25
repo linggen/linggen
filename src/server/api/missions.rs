@@ -522,25 +522,12 @@ pub(crate) async fn trigger_mission_core(
         if let Some(first) = kickoff.first() {
             let _ = state.manager.global_sessions.add_chat_message(
                 sid,
-                &crate::state_fs::sessions::ChatMsg {
-                    run_id: None,
-                    via: None,
-                    via_note: None,
-                    agent_id: mission.agent_id.clone(),
-                    from_id: "user".to_string(),
-                    to_id: mission.agent_id.clone(),
-                    content: first.clone(),
-                    timestamp: crate::util::now_ts_secs(),
-                    is_observation: false,
-                    client_id: None,
-                    failed: false,
-                    images: Vec::new(),
-                    place: None,
-                    heard: false,
-                    side: None,
-                    offers: Vec::new(),
-                    card: None,
-                },
+                &crate::state_fs::sessions::ChatMsg::new(
+                    mission.agent_id.clone(),
+                    "user",
+                    mission.agent_id.clone(),
+                    first.clone(),
+                ),
             );
         }
     }

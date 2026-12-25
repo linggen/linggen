@@ -118,7 +118,7 @@ enum Command {
     /// Manage skills
     Skills {
         #[command(subcommand)]
-        action: SkillsAction,
+        action: cli::skills_cmd::SkillsAction,
     },
     /// Run Claude Code on Linggen's models (args pass through to `claude`)
     Claude {
@@ -134,7 +134,7 @@ enum Command {
     /// (for a shared box with no screen): on, off, or show. In force at once.
     OpenLan {
         #[command(subcommand)]
-        action: OpenLanAction,
+        action: cli::open_lan::Action,
     },
     /// Manage the linggen.dev account (sign-in, subscriptions, machine link)
     Account {
@@ -162,16 +162,6 @@ enum AccountAction {
 }
 
 #[derive(Subcommand, Debug)]
-enum OpenLanAction {
-    /// Anyone on this network may use this Linggen, as the owner
-    On,
-    /// Back to pairing: only paired devices and this machine
-    Off,
-    /// Say whether it is on
-    Show,
-}
-
-#[derive(Subcommand, Debug)]
 enum AuthAction {
     /// Login with ChatGPT (auto-detects browser availability)
     Login,
@@ -179,51 +169,6 @@ enum AuthAction {
     Logout,
     /// Show authentication status
     Status,
-}
-
-#[derive(Subcommand, Debug)]
-enum SkillsAction {
-    /// Install a skill
-    Add {
-        /// Skill name
-        name: String,
-
-        /// GitHub repository URL
-        #[arg(long)]
-        repo: Option<String>,
-
-        /// Git ref (branch/tag)
-        #[arg(long, alias = "ref")]
-        git_ref: Option<String>,
-
-        /// Install globally (~/.linggen/skills/)
-        #[arg(long, default_value_t = false)]
-        global: bool,
-
-        /// Overwrite existing installation
-        #[arg(long, default_value_t = false)]
-        force: bool,
-
-        /// Source registry (e.g. "clawhub")
-        #[arg(long)]
-        source: Option<String>,
-    },
-    /// Remove an installed skill
-    Remove {
-        /// Skill name
-        name: String,
-
-        /// Remove from global scope
-        #[arg(long, default_value_t = false)]
-        global: bool,
-    },
-    /// List installed skills
-    List,
-    /// Search the marketplace
-    Search {
-        /// Search query
-        query: String,
-    },
 }
 
 /// A runtime worker's stack. Tokio's own is 2 MiB, and a turn's future (the agent loop, a tool call
@@ -265,21 +210,18 @@ async fn run() -> Result<()> {
     }
 
     // Lightweight subcommands — no tracing/AgentManager needed.
-    match &cli.cmd {
-        Some(Command::Doctor) => {
-            return cli::status::run(&config, config_path.as_deref()).await;
-        }
+    match cli.cmd {
         Some(Command::Stop) => {
             return cli::daemon::stop_agent().await;
         }
         Some(Command::Status { plugins: true }) => {
             return cli::status::run_plugins().await;
         }
-        Some(Command::Status { plugins: false }) => {
+        Some(Command::Doctor) | Some(Command::Status { plugins: false }) => {
             return cli::status::run(&config, config_path.as_deref()).await;
         }
         Some(Command::Init) => {
-            return cli::init::run(true, None).await;
+            return cli::init::run().await;
         }
         Some(Command::Install) => {
             let engine = (config.server.host(), config.server.port());
@@ -287,16 +229,16 @@ async fn run() -> Result<()> {
         }
         Some(Command::Update { rollback }) => {
             let engine = (config.server.host(), config.server.port());
-            return cli::self_update::run(*rollback, engine).await;
+            return cli::self_update::run(rollback, engine).await;
         }
         Some(Command::Claude { args }) => {
-            return cli::claude::run(config.server.port(), args).await;
+            return cli::claude::run(config.server.port(), &args).await;
         }
         Some(Command::Mem { args }) => {
-            return cli::mem::run(args.clone()).await;
+            return cli::mem::run(args).await;
         }
         Some(Command::Restart { binary, wait }) => {
-            return cli::restart::request(config.server.port(), binary, *wait).await;
+            return cli::restart::request(config.server.port(), &binary, wait).await;
         }
         Some(Command::EngineRestart {
             binary,
@@ -305,14 +247,9 @@ async fn run() -> Result<()> {
             host,
             port,
         }) => {
-            return cli::restart::helper(binary.as_deref(), *pid, host.clone(), *port).await;
+            return cli::restart::helper(binary.as_deref(), pid, host, port).await;
         }
         Some(Command::OpenLan { action }) => {
-            let action = match action {
-                OpenLanAction::On => cli::open_lan::Action::On,
-                OpenLanAction::Off => cli::open_lan::Action::Off,
-                OpenLanAction::Show => cli::open_lan::Action::Show,
-            };
             return cli::open_lan::run(
                 action,
                 &config,
@@ -365,38 +302,13 @@ async fn run() -> Result<()> {
             return Ok(());
         }
         Some(Command::Skills { action }) => {
-            let sa = match action {
-                SkillsAction::Add {
-                    name,
-                    repo,
-                    git_ref,
-                    global,
-                    force,
-                    source,
-                } => cli::skills_cmd::SkillsAction::Add {
-                    name: name.clone(),
-                    repo: repo.clone(),
-                    git_ref: git_ref.clone(),
-                    global: *global,
-                    force: *force,
-                    source: source.clone(),
-                },
-                SkillsAction::Remove { name, global } => cli::skills_cmd::SkillsAction::Remove {
-                    name: name.clone(),
-                    global: *global,
-                },
-                SkillsAction::List => cli::skills_cmd::SkillsAction::List,
-                SkillsAction::Search { query } => cli::skills_cmd::SkillsAction::Search {
-                    query: query.clone(),
-                },
-            };
-            return cli::skills_cmd::run(sa, &config).await;
+            return cli::skills_cmd::run(action, &config).await;
         }
-        _ => {}
+        None => {}
     }
 
     // Default (bare `ling`) or --daemon: start background daemon + open browser
-    if cli.daemon || (!cli.web && cli.cmd.is_none()) {
+    if cli.daemon || !cli.web {
         let daemon_host = global_host.clone().or_else(|| {
             // Pass the configured host on only when it isn't the default —
             // `start_agent` treats `None` as "whatever the config says".
@@ -434,156 +346,132 @@ async fn run() -> Result<()> {
         }
     };
 
-    match cli.cmd {
-        // --web (foreground mode)
-        None => {
-            let ws_root = crate::paths::resolve_workspace_root(global_root)?;
-            let (cfg_host, cfg_port) = config.server.addr();
-            let port = global_port.unwrap_or(cfg_port);
-            let host = global_host.clone().unwrap_or(cfg_host);
-            let config_problems = config.problems.clone();
+    // --web (foreground mode)
+    let ws_root = crate::paths::resolve_workspace_root(global_root)?;
+    let (cfg_host, cfg_port) = config.server.addr();
+    let port = global_port.unwrap_or(cfg_port);
+    let host = global_host.clone().unwrap_or(cfg_host);
+    let config_problems = config.problems.clone();
 
-            // Memory is hosted in this process: open its store before the
-            // listener binds; the engine's own memory calls reach it
-            // in-process (`memory_host::post_verb`).
-            memory_host::start(port).await;
+    // Memory is hosted in this process: open its store before the
+    // listener binds; the engine's own memory calls reach it
+    // in-process (`memory_host::post_verb`).
+    memory_host::start(port).await;
 
-            // Install/update built-in agent specs to ~/.linggen/agents/
-            if let Err(e) = cli::init::install_default_agents() {
-                tracing::warn!("Failed to install default agents: {e}");
-            }
-            // Refresh built-in instructions before loading missions. The
-            // sentinel keeps a deleted mission from being seeded again.
-            if let Err(e) = cli::init::install_default_missions() {
-                tracing::warn!("Failed to install built-in missions: {e}");
-            }
-
-            let skills = Arc::new(extensions::skills::SkillLoader::new());
-            let agent_loader = Arc::new(extensions::agents::AgentLoader::new());
-            let missions = Arc::new(extensions::missions::MissionLoader::new());
-            let config_dir = config_path
-                .as_ref()
-                .and_then(|p| p.parent().map(|d| d.to_path_buf()));
-            let interface_mode = engine::InterfaceMode::Web;
-
-            let (manager, rx) = engine::agent::AgentManager::new(
-                config,
-                config_dir,
-                skills.clone(),
-                agent_loader,
-                missions.clone(),
-                interface_mode,
-            );
-            memory_host::tell_who_goes_on(manager.clone());
-
-            // Boot: the first read, before any session. Every later change
-            // of skills goes through `server::api::skills::skills_changed`.
-            let _ = skills.load_all(Some(&ws_root)).await;
-
-            // None found: this OS's default skills, if it has any
-            if skills.list_skills().await.is_empty() {
-                let sm = skills.clone();
-                let ws = ws_root.clone();
-                let missions = missions.clone();
-                tokio::spawn(async move {
-                    match cli::init::install_skills_at_first_start().await {
-                        Ok(true) => {}
-                        Ok(false) => return,
-                        Err(e) => {
-                            tracing::warn!("Auto-install skills failed: {e:#}");
-                            return;
-                        }
-                    }
-                    let _ = sm.load_all(Some(&ws)).await;
-                    missions.reload();
-                    tracing::info!("Built-in skills installed");
-                });
-            }
-
-            manager.open_folder(&ws_root)?;
-
-            if cli.web {
-                // Web UI foreground
-                // One pidfile whichever way the server was launched: `ling
-                // daemon` records the child it spawned, and the child records
-                // itself here — so `ling status` never reads a pid from a
-                // previous life (it showed a July pid on 2026-09-01).
-                let pid_file = cli::daemon::agent_pid_file();
-                if let Err(e) = std::fs::write(&pid_file, std::process::id().to_string()) {
-                    tracing::warn!("Could not write {}: {e}", pid_file.display());
-                }
-                tracing::info!("--- Linggen Agent Startup ---");
-                if let Some(path) = config_path.as_ref() {
-                    tracing::info!("Config File: {}", path.display());
-                } else {
-                    tracing::info!("Config File: (default)");
-                }
-                // What the load set right instead of refusing the config.
-                for problem in &config_problems {
-                    tracing::error!("[config] {problem}");
-                }
-                tracing::info!("Workspace Root: {}", ws_root.display());
-                tracing::info!("Server Address: {host}:{port}");
-                if let Some(dir) = log_dir.as_ref() {
-                    tracing::info!("Log Directory: {}", dir.display());
-                }
-
-                let config_snap = manager.get_config_snapshot().await;
-                tracing::info!("Max Tool Iterations: {}", config_snap.agent.max_iters);
-
-                {
-                    let models_guard = manager.models.read().await;
-                    let models = models_guard.list_models();
-                    tracing::info!("Configured Models ({}):", models.len());
-                    for m in models {
-                        tracing::info!(
-                            "  - ID: {}, Provider: {}, Model: {}, URL: {}",
-                            m.id,
-                            m.provider,
-                            m.model,
-                            m.url
-                        );
-                    }
-                }
-
-                let agents = manager.list_agents(&ws_root).await?;
-                tracing::info!("Active Agents ({}):", agents.len());
-                for a in agents {
-                    tracing::info!("  - Name: {}, Tools: {:?}", a.name, a.tools);
-                }
-                tracing::info!("------------------------------");
-
-                server::start_server(
-                    manager,
-                    skills,
-                    missions,
-                    &host,
-                    port,
-                    cli.dev,
-                    cli.idle_shutdown_secs,
-                    rx,
-                )
-                .await?;
-                let _ = std::fs::remove_file(&pid_file);
-            }
-        }
-
-        // Already handled above
-        Some(Command::Doctor)
-        | Some(Command::Stop)
-        | Some(Command::Status { .. })
-        | Some(Command::Init)
-        | Some(Command::Install)
-        | Some(Command::Update { .. })
-        | Some(Command::Skills { .. })
-        | Some(Command::Auth { .. })
-        | Some(Command::Account { .. })
-        | Some(Command::OpenLan { .. })
-        | Some(Command::Claude { .. })
-        | Some(Command::Mem { .. })
-        | Some(Command::Restart { .. })
-        | Some(Command::EngineRestart { .. }) => unreachable!(),
+    // Install/update built-in agent specs to ~/.linggen/agents/
+    if let Err(e) = cli::init::install_default_agents() {
+        tracing::warn!("Failed to install default agents: {e}");
     }
+    // Refresh built-in instructions before loading missions. The
+    // sentinel keeps a deleted mission from being seeded again.
+    if let Err(e) = cli::init::install_default_missions() {
+        tracing::warn!("Failed to install built-in missions: {e}");
+    }
+
+    let skills = Arc::new(extensions::skills::SkillLoader::new());
+    let agent_loader = Arc::new(extensions::agents::AgentLoader::new());
+    let missions = Arc::new(extensions::missions::MissionLoader::new());
+    let config_dir = config_path
+        .as_ref()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let interface_mode = engine::InterfaceMode::Web;
+
+    let (manager, rx) = engine::agent::AgentManager::new(
+        config,
+        config_dir,
+        skills.clone(),
+        agent_loader,
+        missions.clone(),
+        interface_mode,
+    );
+    memory_host::tell_who_goes_on(manager.clone());
+
+    // Boot: the first read, before any session. Every later change
+    // of skills goes through `server::api::skills::skills_changed`.
+    let _ = skills.load_all(Some(&ws_root)).await;
+
+    // None found: this OS's default skills, if it has any
+    if skills.list_skills().await.is_empty() {
+        let sm = skills.clone();
+        let ws = ws_root.clone();
+        let missions = missions.clone();
+        tokio::spawn(async move {
+            match cli::init::install_skills_at_first_start().await {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(e) => {
+                    tracing::warn!("Auto-install skills failed: {e:#}");
+                    return;
+                }
+            }
+            let _ = sm.load_all(Some(&ws)).await;
+            missions.reload();
+            tracing::info!("Built-in skills installed");
+        });
+    }
+
+    manager.open_folder(&ws_root)?;
+
+    // One pidfile whichever way the server was launched: `ling
+    // daemon` records the child it spawned, and the child records
+    // itself here — so `ling status` never reads a pid from a
+    // previous life (it showed a July pid on 2026-09-01).
+    let pid_file = cli::daemon::agent_pid_file();
+    if let Err(e) = std::fs::write(&pid_file, std::process::id().to_string()) {
+        tracing::warn!("Could not write {}: {e}", pid_file.display());
+    }
+    tracing::info!("--- Linggen Agent Startup ---");
+    if let Some(path) = config_path.as_ref() {
+        tracing::info!("Config File: {}", path.display());
+    } else {
+        tracing::info!("Config File: (default)");
+    }
+    // What the load set right instead of refusing the config.
+    for problem in &config_problems {
+        tracing::error!("[config] {problem}");
+    }
+    tracing::info!("Workspace Root: {}", ws_root.display());
+    tracing::info!("Server Address: {host}:{port}");
+    if let Some(dir) = log_dir.as_ref() {
+        tracing::info!("Log Directory: {}", dir.display());
+    }
+
+    let config_snap = manager.get_config_snapshot().await;
+    tracing::info!("Max Tool Iterations: {}", config_snap.agent.max_iters);
+
+    {
+        let models_guard = manager.models.read().await;
+        let models = models_guard.list_models();
+        tracing::info!("Configured Models ({}):", models.len());
+        for m in models {
+            tracing::info!(
+                "  - ID: {}, Provider: {}, Model: {}, URL: {}",
+                m.id,
+                m.provider,
+                m.model,
+                m.url
+            );
+        }
+    }
+
+    let agents = manager.list_agents(&ws_root).await?;
+    tracing::info!("Active Agents ({}):", agents.len());
+    for a in agents {
+        tracing::info!("  - Name: {}, Tools: {:?}", a.name, a.tools);
+    }
+    tracing::info!("------------------------------");
+
+    server::start_server(
+        manager,
+        skills,
+        missions,
+        &host,
+        port,
+        cli.dev,
+        rx,
+    )
+    .await?;
+    let _ = std::fs::remove_file(&pid_file);
 
     Ok(())
 }

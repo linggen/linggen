@@ -5,6 +5,7 @@
 
 use super::ChatRunCtx;
 use crate::server::ServerState;
+use crate::state_fs::sessions::SessionMeta;
 use std::sync::Arc;
 
 /// How many of the thread's newest messages a light turn reads.
@@ -49,41 +50,13 @@ async fn reply(
     ask: &str,
     runs_on: RunsOn,
 ) -> Option<String> {
-    let meta = state
-        .manager
-        .global_sessions
-        .get_session_meta(session_id)
-        .ok()??;
-    let root = crate::util::resolve_path(std::path::Path::new(&meta.cwd));
-    let engine = state
-        .manager
-        .get_or_create_session_agent(session_id, &root, agent)
-        .await
-        .ok()?;
+    let (meta, engine) = member_of(&state, session_id, agent).await?;
     // One agent speaks at a time: the session's turn lock, then the engine.
     let _turn = state.manager.session_turn(session_id).lock_owned().await;
     let place = crate::engine::turn_place::TurnPlace::of_session(Some(&meta));
-    let _mark = state.manager.global_sessions.running_places.mark(session_id, crate::engine::side::Side::Text, &place);
+    let _mark = super::turn_place::mark_turn(&state.manager, session_id, crate::engine::side::Side::Text, &place);
     let mut engine = engine.lock().await;
-    let judged = super::policy::session_turn(&state, session_id).await.ok()?;
-    judged.type_engine(&state, session_id, &mut engine);
-    let ctx = ChatRunCtx {
-        state: state.clone(),
-        manager: state.manager.clone(),
-        events_tx: state.events_tx.clone(),
-        root,
-        agent_id: agent.to_string(),
-        session_id: Some(session_id.to_string()),
-        clean_msg: String::new(),
-        images: Vec::new(),
-        policy: super::policy::turn_policy(super::policy::TurnBy::InSession(&judged)),
-        sender: None,
-        via: None,
-        // Not a turn of hers: another agent's, answered as any is.
-        start: super::TurnStart::Engine,
-        place,
-        turn: Default::default(),
-    };
+    let ctx = judged_ctx(&state, &meta, agent, &mut engine).await?;
     ready(&ctx, &mut engine).await;
     if runs_on == RunsOn::AnyUsable && !run_on_a_usable_model(&mut engine, session_id).await {
         super::turn_place::leave_turn_place(&mut engine);
@@ -118,29 +91,9 @@ pub(crate) async fn reply_now(
     agent: &str,
     (ask, language): (&str, Option<String>),
 ) -> Option<String> {
-    let meta = state.manager.global_sessions.get_session_meta(session_id).ok()??;
-    let root = crate::util::resolve_path(std::path::Path::new(&meta.cwd));
-    let engine = state.manager.get_or_create_session_agent(session_id, &root, agent).await.ok()?;
+    let (meta, engine) = member_of(&state, session_id, agent).await?;
     let mut engine = engine.lock().await;
-    let judged = super::policy::session_turn(&state, session_id).await.ok()?;
-    judged.type_engine(&state, session_id, &mut engine);
-    let ctx = ChatRunCtx {
-        state: state.clone(),
-        manager: state.manager.clone(),
-        events_tx: state.events_tx.clone(),
-        root,
-        agent_id: agent.to_string(),
-        session_id: Some(session_id.to_string()),
-        clean_msg: String::new(),
-        images: Vec::new(),
-        policy: super::policy::turn_policy(super::policy::TurnBy::InSession(&judged)),
-        sender: None,
-        via: None,
-        // Not a turn of hers: another agent's, answered as any is.
-        start: super::TurnStart::Engine,
-        place: crate::engine::turn_place::TurnPlace::of_session(Some(&meta)),
-        turn: Default::default(),
-    };
+    let ctx = judged_ctx(&state, &meta, agent, &mut engine).await?;
     ready(&ctx, &mut engine).await;
     // The turn's language, as a full turn of hers has it: named by the caller.
     engine.begin_turn(crate::engine::turn_place::TurnSettings { language, ..Default::default() });
@@ -148,6 +101,55 @@ pub(crate) async fn reply_now(
     let line = engine.light_text(tail, ask, session_id).await;
     engine.end_turn();
     line.ok().flatten()
+}
+
+/// The session and `agent`'s engine in it; `None` when the session is gone.
+async fn member_of(
+    state: &ServerState,
+    session_id: &str,
+    agent: &str,
+) -> Option<(SessionMeta, Arc<tokio::sync::Mutex<crate::engine::AgentEngine>>)> {
+    let meta = state
+        .manager
+        .global_sessions
+        .get_session_meta(session_id)
+        .ok()??;
+    let root = crate::util::resolve_path(std::path::Path::new(&meta.cwd));
+    let engine = state
+        .manager
+        .get_or_create_session_agent(session_id, &root, agent)
+        .await
+        .ok()?;
+    Some((meta, engine))
+}
+
+/// The engine typed for whoever's session `meta` is, and what a light turn
+/// there stands on; `None` when that person may not be answered now.
+async fn judged_ctx(
+    state: &Arc<ServerState>,
+    meta: &SessionMeta,
+    agent: &str,
+    engine: &mut crate::engine::AgentEngine,
+) -> Option<ChatRunCtx> {
+    let judged = super::policy::session_turn(state, &meta.id).await.ok()?;
+    judged.type_engine(state, &meta.id, engine);
+    Some(ChatRunCtx {
+        state: state.clone(),
+        manager: state.manager.clone(),
+        events_tx: state.events_tx.clone(),
+        root: crate::util::resolve_path(std::path::Path::new(&meta.cwd)),
+        agent_id: agent.to_string(),
+        session_id: Some(meta.id.clone()),
+        clean_msg: String::new(),
+        images: Vec::new(),
+        policy: super::policy::turn_policy(super::policy::TurnBy::InSession(&judged)),
+        sender: None,
+        via: None,
+        // Not a turn of hers: another agent's, answered as any is.
+        start: super::TurnStart::Engine,
+        place: crate::engine::turn_place::TurnPlace::of_session(Some(meta)),
+        turn: Default::default(),
+    })
 }
 
 /// Whether the engine stands on a model that can answer now; when its own
@@ -182,7 +184,7 @@ pub(crate) fn usable_models(models: &crate::provider::models::ModelManager) -> V
 /// member's model, its seat, and its place.
 async fn ready(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
     engine.read_live_state(&ctx.manager).await;
-    super::handler::choose_members_model(engine, ctx).await;
+    super::member_model::choose_members_model(engine, ctx).await;
     super::handler::seat_member(engine, ctx).await;
     super::turn_place::bind_turn_place(engine, ctx).await;
 }

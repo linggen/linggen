@@ -2,11 +2,12 @@ use crate::engine::agent::AgentManager;
 use crate::engine::turn_place::entrance::{
     LiveState, ModelStep, SessionOnTools, SessionTurn,
 };
-use crate::engine::{AgentEngine, Plan, PlanStatus};
+use crate::engine::{AgentEngine, AgentOutcome, Plan, PlanStatus};
 use crate::server::chat::helpers::{
-    emit_outcome_event, persist_message_only,
+    emit_outcome_event, plan_row_text, shown_live, store_row,
 };
 use crate::server::{ServerEvent, ServerState};
+use crate::state_fs::sessions::ChatMsg;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,26 +15,18 @@ use tokio::sync::Mutex;
 
 use super::handler::resolve_request_root;
 use super::runtime::{
-    push_user_turn_with_recall, run_loop_with_tracking, send_thinking_status, unwire_inbox,
-    wire_engine_bridges, wire_inbox,
+    push_user_turn_with_recall, run_loop_with_tracking, send_thinking_status, wire,
 };
 use super::types::{EditPlanRequest, PlanActionRequest};
 use super::ChatRunCtx;
 
-/// Dispatch plan mode: agent researches codebase and produces a structured plan (read-only).
+/// Plan mode, which the agent asked for: it reads the code and writes a plan
+/// (read-only), on the message's task.
 pub(super) async fn run_plan_dispatch(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
     send_thinking_status(ctx, "Planning").await;
 
-    // Extract task from "/plan <task>" prefix or use full message.
-    let task_text = ctx
-        .clean_msg
-        .strip_prefix("/plan ")
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| ctx.clean_msg.trim());
-
     engine.forget_plan();
-    let mut run = crate::engine::turn_place::RunSetup::task(task_text)
+    let mut run = crate::engine::turn_place::RunSetup::task(ctx.clean_msg.trim())
         .planning()
         .streamed(true);
     // Forward images so the plan-mode sub-loop can see them (pending_images
@@ -44,58 +37,40 @@ pub(super) async fn run_plan_dispatch(ctx: &ChatRunCtx, engine: &mut crate::engi
     engine.begin_run(run);
     push_user_turn_with_recall(ctx, engine).await;
 
-    wire_inbox(ctx, engine);
-    wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
-
-    let outcome = run_loop_with_tracking(
-        &ctx.manager,
-        &ctx.root,
-        engine,
-        &ctx.agent_id,
-        ctx.session_id.as_deref(),
-        "chat:plan",
-        &ctx.events_tx,
-    )
-    .await;
-
-    unwire_inbox(ctx, engine);
-
+    wire(ctx, engine);
+    let outcome = run_loop_with_tracking(ctx, engine, "chat:plan").await;
+    let run_id = engine.last_run_id.as_deref();
     match outcome {
-        Ok(ref out) => {
-            // A plan reaches the UI via PlanUpdate; any other reply was
-            // already shown and saved by the engine (as in `structured`).
-            if let crate::engine::AgentOutcome::Plan(ref plan) = out {
-                let plan_json = serde_json::json!({ "type": "plan", "plan": plan }).to_string();
-                persist_message_only(
-                    &ctx.manager,
-                    &ctx.root,
-                    &ctx.agent_id,
-                    &ctx.agent_id,
-                    "user",
-                    &plan_json,
-                    ctx.session_id.as_deref(),
-                    false,
-                    engine.last_run_id.as_deref(),
-                )
-                .await;
-            }
-            emit_outcome_event(ctx, out, engine.last_run_id.as_deref()).await;
-            if let crate::engine::AgentOutcome::Plan(ref plan) = out {
-                ctx.manager
-                    .set_pending_plan(
-                        &ctx.root.to_string_lossy(),
-                        &ctx.agent_id,
-                        ctx.session_id.as_deref(),
-                        plan.clone(),
-                    )
-                    .await;
-            }
-        }
-        Err(err) => {
-            super::helpers::end_failed_turn(ctx, engine.last_run_id.as_deref(), &err).await;
-        }
+        Ok(ref out @ AgentOutcome::Plan(ref plan)) => wait_on_plan(ctx, out, plan, run_id).await,
+        // Any other reply was already shown and saved by the engine (as in
+        // `structured`).
+        Ok(ref out) => emit_outcome_event(ctx, out, run_id).await,
+        Err(err) => super::helpers::end_failed_turn(ctx, run_id, &err).await,
     }
     let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
+}
+
+/// A run ended in a plan (`outcome`) the person is to decide: kept as a JSON
+/// row, so it survives a reload (the page draws it as a `PlanBlock`), shown,
+/// and held as the agent's pending plan.
+pub(super) async fn wait_on_plan(
+    ctx: &ChatRunCtx,
+    outcome: &AgentOutcome,
+    plan: &Plan,
+    run_id: Option<&str>,
+) {
+    let agent = ctx.agent_id.as_str();
+    let session = ctx.session_id.as_deref();
+    let row = ChatMsg {
+        run_id: run_id.map(str::to_string),
+        ..ChatMsg::new(agent, agent, "user", plan_row_text(plan))
+    };
+    store_row(&ctx.manager, session, &row);
+    emit_outcome_event(ctx, outcome, run_id).await;
+    let root = ctx.root.to_string_lossy();
+    ctx.manager
+        .set_pending_plan(&root, agent, session, plan.clone())
+        .await;
 }
 
 /// Run the execution loop for an approved plan on `task`. Wires
@@ -108,46 +83,23 @@ pub(super) async fn run_plan_execution(
     task: String,
 ) -> RunEnd {
     engine.begin_run(crate::engine::turn_place::RunSetup::task(task).streamed(true));
-    wire_inbox(ctx, engine);
-    wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
-
+    wire(ctx, engine);
     send_thinking_status(ctx, "Executing plan").await;
-
-    let exec_outcome = run_loop_with_tracking(
-        &ctx.manager,
-        &ctx.root,
-        engine,
-        &ctx.agent_id,
-        ctx.session_id.as_deref(),
-        "chat:plan-execution",
-        &ctx.events_tx,
-    )
-    .await;
-
-    unwire_inbox(ctx, engine);
-
+    let exec_outcome = run_loop_with_tracking(ctx, engine, "chat:plan-execution").await;
     let ended = run_end(&exec_outcome);
     match exec_outcome {
         Ok(ref out) => {
             emit_outcome_event(ctx, out, engine.last_run_id.as_deref()).await;
             // Done (AgentOutcome::None): emit last_assistant_text so the UI
             // shows the completion summary.
-            if matches!(out, crate::engine::AgentOutcome::None) {
+            if matches!(out, AgentOutcome::None) {
                 if let Some(text) = &engine.last_assistant_text {
                     if !text.is_empty() {
-                        let _ = ctx.events_tx.send(ServerEvent::Message {
-                            from: ctx.agent_id.clone(),
-                            to: "user".to_string(),
-                            content: text.clone(),
-                            session_id: ctx.session_id.clone(),
-                            run_id: None,
-                            parent_agent_id: None,
-                            client_id: None,
-                            via: None,
-                            via_note: None,
-                            images: Vec::new(),
-                            offers: Vec::new(),
-                        });
+                        let agent = ctx.agent_id.as_str();
+                        let line = ChatMsg::new(agent, agent, "user", text.clone());
+                        let _ = ctx
+                            .events_tx
+                            .send(shown_live(line, ctx.session_id.as_deref(), Vec::new()));
                     }
                 }
             }
@@ -223,44 +175,14 @@ async fn say_of_plan(
     line: &str,
     (session_id, stamp): (Option<&str>, &Stamp),
 ) {
-    let sid = session_id.unwrap_or("default");
-    let place = stamp.clone();
-    let row = crate::state_fs::sessions::ChatMsg {
-        run_id: None,
-        via: None,
-        via_note: None,
-        agent_id: agent_id.to_string(),
-        from_id: from.to_string(),
-        to_id: to.to_string(),
-        content: line.to_string(),
-        timestamp: crate::util::now_ts_secs(),
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
-        place,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
+    let row = ChatMsg {
+        place: stamp.clone(),
+        ..ChatMsg::new(agent_id, from, to, line)
     };
-    let event = ServerEvent::Message {
-        from: from.to_string(),
-        to: to.to_string(),
-        content: line.to_string(),
-        session_id: session_id.map(str::to_string),
-        run_id: None,
-        parent_agent_id: None,
-        client_id: None,
-        via: None,
-        via_note: None,
-        images: Vec::new(),
-        offers: Vec::new(),
-    };
-    let _ = state.events_tx.send(event);
-    if let Err(e) = state.manager.global_sessions.add_chat_message(sid, &row) {
-        tracing::warn!("[plan] could not keep a line of {sid}: {e}");
-    }
+    let _ = state
+        .events_tx
+        .send(shown_live(row.clone(), session_id, Vec::new()));
+    store_row(&state.manager, session_id, &row);
 }
 
 /// Send the plan's new state.
@@ -381,7 +303,7 @@ async fn approve_plan(
     let (mut plan, held) = take_plan(manager, root, agent_id, session_id).await?;
     let stamp = plan_stamp(manager, sid, agent_id);
     plan.status = PlanStatus::Approved;
-    persist_plan_message(manager, root, (sid, &stamp), agent_id, &plan).await;
+    persist_plan_message(manager, (sid, &stamp), agent_id, &plan);
     Some((plan, held, stamp))
 }
 
@@ -441,7 +363,7 @@ async fn run_approved_plan_task(
         state: state.clone(),
         manager: manager.clone(),
         events_tx: events_tx.clone(),
-        root: root.clone(),
+        root,
         agent_id: agent_id.clone(),
         session_id: session_id.clone(),
         clean_msg: String::new(),
@@ -470,7 +392,7 @@ async fn run_approved_plan_task(
             seat: super::handler::turn_seat(&ctx).await,
         })
         .await;
-    super::handler::choose_members_model(&mut engine, &ctx).await;
+    super::member_model::choose_members_model(&mut engine, &ctx).await;
     let task = format!("Execute the approved plan: {}", plan.summary);
     engine.hold_plan(plan);
     // The approved state was kept when it was approved; the page hears it now.
@@ -480,7 +402,7 @@ async fn run_approved_plan_task(
     // The run reads as the engine's, not as the turn that made the plan did.
     ctx.start.stand_for_reads(&mut engine);
     let ended = run_plan_in_place(&ctx, &mut engine, task).await;
-    complete_plan(&mut engine, &manager, &root, (&sid_default, &agent_id, &stamp), ended).await;
+    complete_plan(&mut engine, &manager, (&sid_default, &agent_id, &stamp), ended).await;
     engine.end_turn();
 
     let run_id = engine.last_run_id.clone();
@@ -512,7 +434,6 @@ async fn run_plan_in_place(ctx: &ChatRunCtx, engine: &mut AgentEngine, task: Str
 async fn complete_plan(
     engine: &mut AgentEngine,
     manager: &Arc<AgentManager>,
-    root: &Path,
     (sid, agent_id, stamp): (&str, &str, &Stamp),
     ended: RunEnd,
 ) {
@@ -524,7 +445,7 @@ async fn complete_plan(
     };
     finished.status = status;
     engine.persist_and_emit_plan(finished.clone()).await;
-    persist_plan_message(manager, root, (sid, stamp), agent_id, &finished).await;
+    persist_plan_message(manager, (sid, stamp), agent_id, &finished);
 }
 
 /// The state a plan in `status` ends its run in: Completed; Failed when the
@@ -547,35 +468,17 @@ fn finished_status(status: &PlanStatus, ended: RunEnd) -> Option<PlanStatus> {
 /// the session, appended: `recover_plan_from_session` reads the newest one,
 /// so the plan stays aligned with the in-memory state across restarts.
 /// Written in the plan's own place (`plan_stamp`).
-async fn persist_plan_message(
+fn persist_plan_message(
     manager: &AgentManager,
-    root: &Path,
     (session_id, stamp): (&str, &Stamp),
     agent_id: &str,
     plan: &Plan,
 ) {
-    let plan_json = serde_json::json!({ "type": "plan", "plan": plan });
-    let place = stamp.clone();
-    let msg = crate::state_fs::sessions::ChatMsg {
-        run_id: None,
-        via: None,
-        via_note: None,
-        agent_id: agent_id.to_string(),
-        from_id: agent_id.to_string(),
-        to_id: "user".to_string(),
-        content: plan_json.to_string(),
-        timestamp: crate::util::now_ts_secs(),
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
-        place,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
+    let row = ChatMsg {
+        place: stamp.clone(),
+        ..ChatMsg::new(agent_id, agent_id, "user", plan_row_text(plan))
     };
-    manager.add_chat_message(root, session_id, &msg).await;
+    store_row(manager, Some(session_id), &row);
 }
 
 pub(crate) async fn reject_plan_handler(
@@ -661,7 +564,7 @@ pub(crate) async fn edit_plan_handler(
     // recovery would resurface the pre-edit plan from session history.
     let sid = session_id.as_deref().unwrap_or("default");
     let stamp = plan_stamp(&state.manager, sid, &agent_id);
-    persist_plan_message(&state.manager, &root, (sid, &stamp), &agent_id, &plan).await;
+    persist_plan_message(&state.manager, (sid, &stamp), &agent_id, &plan);
     send_plan_update(&state, agent_id, plan, session_id);
 
     (StatusCode::OK, Json(serde_json::json!({"ok": true}))).into_response()
@@ -680,8 +583,8 @@ mod tests {
         Plan { summary: summary.into(), status, plan_text: String::new(), items: Vec::new() }
     }
 
-    async fn keep(manager: &AgentManager, sid: &str, agent: &str, plan: &Plan) {
-        persist_plan_message(manager, Path::new("/p"), (sid, &None), agent, plan).await;
+    fn keep(manager: &AgentManager, sid: &str, agent: &str, plan: &Plan) {
+        persist_plan_message(manager, (sid, &None), agent, plan);
     }
 
     /// A plan is found by its issuer: in a shared session one member's
@@ -690,8 +593,8 @@ mod tests {
     async fn a_plan_is_found_by_the_member_that_issued_it() {
         let manager = manager();
         let sid = "sess-1790000301-91a40001";
-        keep(&manager, sid, "ling", &plan("Ling's", PlanStatus::Planned)).await;
-        keep(&manager, sid, "coder", &plan("Coder's", PlanStatus::Completed)).await;
+        keep(&manager, sid, "ling", &plan("Ling's", PlanStatus::Planned));
+        keep(&manager, sid, "coder", &plan("Coder's", PlanStatus::Completed));
         let found = recover_plan_from_session(&manager, "ling", Some(sid)).await;
         assert_eq!(found.map(|p| p.summary).as_deref(), Some("Ling's"));
         assert!(recover_plan_from_session(&manager, "coder", Some(sid)).await.is_none());
@@ -705,7 +608,7 @@ mod tests {
         let manager = manager();
         let sid = "sess-1790000302-91a40002";
         let waiting = plan("Build it", PlanStatus::Planned);
-        keep(&manager, sid, "ling", &waiting).await;
+        keep(&manager, sid, "ling", &waiting);
         manager.set_pending_plan("/p", "ling", Some(sid), waiting).await;
         let first = approve_plan(&manager, Path::new("/p"), "ling", Some(sid)).await;
         assert_eq!(first.map(|(p, _, _)| p.status), Some(PlanStatus::Approved));

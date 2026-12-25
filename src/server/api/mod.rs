@@ -65,17 +65,10 @@ pub(super) mod yinyue;
 use serde::Deserialize;
 use std::path::PathBuf;
 
-/// Shared request shape for project-scoped GET endpoints with pagination.
-/// Used by `list_sessions`, `list_skill_files_api`, `list_agent_files_api`.
+/// The request of the two file lists: a project's skills and its agents.
 #[derive(Deserialize)]
 pub(super) struct ProjectQuery {
     pub(super) project_root: String,
-    /// Max items to return (default: all).
-    #[serde(default)]
-    pub(super) limit: Option<usize>,
-    /// Skip this many items from the start.
-    #[serde(default)]
-    pub(super) offset: Option<usize>,
 }
 
 /// Expand `~` / `~/...` and resolve a project_root string into an absolute,

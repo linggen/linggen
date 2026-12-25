@@ -61,30 +61,34 @@ export const isProgressLineText = (text?: string) => {
   );
 };
 
-export const summarizeCollapsedActivity = (entries: string[], inProgress = false) => {
-  const normalized = entries.map((entry) => entry.toLowerCase());
+/** `Explored 2 files, 1 search`, when any of the lower-cased lines read,
+ *  searched or listed. */
+export const exploredSummary = (normalized: string[], inProgress: boolean): string | undefined => {
   const readCount = normalized.filter((v) => v.startsWith('read ') || v.includes('reading file')).length;
   const searchCount = normalized.filter((v) => v.startsWith('searched for ') || v.includes('searching') || v.includes('grep')).length;
+  const listCount = normalized.filter((v) => v.startsWith('listed files') || v.includes('listing files') || v.includes('glob')).length;
+  if (readCount === 0 && searchCount === 0 && listCount === 0) return undefined;
+  const parts: string[] = [];
+  if (readCount > 0) parts.push(`${readCount} file${readCount > 1 ? 's' : ''}`);
+  if (searchCount > 0) parts.push(`${searchCount} search${searchCount > 1 ? 'es' : ''}`);
+  if (listCount > 0) parts.push(`${listCount} list${listCount > 1 ? 's' : ''}`);
+  return `${inProgress ? 'Exploring' : 'Explored'} ${parts.join(', ')}`;
+};
+
+export const summarizeCollapsedActivity = (entries: string[], inProgress = false) => {
+  const normalized = entries.map((entry) => entry.toLowerCase());
+  const explored = exploredSummary(normalized, inProgress);
+  if (explored) return explored;
   const runCount = normalized.filter((v) => v.startsWith('ran command') || v.includes('running command')).length;
   const delegateCount = normalized.filter((v) => v.startsWith('delegated to ') || v.includes('delegating')).length;
   const writeCount = normalized.filter((v) => v.startsWith('wrote ') || v.includes('writing file')).length;
   const editCount = normalized.filter((v) => v.startsWith('edited ') || v.includes('editing file')).length;
-  const listCount = normalized.filter((v) => v.startsWith('listed files') || v.includes('listing files') || v.includes('glob')).length;
-
-  if (readCount > 0 || searchCount > 0 || listCount > 0) {
-    const parts: string[] = [];
-    if (readCount > 0) parts.push(`${readCount} file${readCount > 1 ? 's' : ''}`);
-    if (searchCount > 0) parts.push(`${searchCount} search${searchCount > 1 ? 'es' : ''}`);
-    if (listCount > 0) parts.push(`${listCount} list${listCount > 1 ? 's' : ''}`);
-    return `${inProgress ? 'Exploring' : 'Explored'} ${parts.join(', ')}`;
-  }
 
   const parts: string[] = [];
   if (runCount > 0) parts.push(`${runCount} command${runCount > 1 ? 's' : ''}`);
   if (delegateCount > 0) parts.push(`${delegateCount} delegation${delegateCount > 1 ? 's' : ''}`);
   if (writeCount > 0) parts.push(`${writeCount} file write${writeCount > 1 ? 's' : ''}`);
   if (editCount > 0) parts.push(`${editCount} file edit${editCount > 1 ? 's' : ''}`);
-  if (listCount > 0) parts.push(`${listCount} listing${listCount > 1 ? 's' : ''}`);
   if (parts.length > 0) return `Worked: ${parts.join(', ')}`;
 
   const first = entries[0];

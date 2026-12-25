@@ -1,11 +1,11 @@
 use crate::engine::{ActivationMode, ActivationOutcome};
-use crate::server::chat::helpers::{emit_outcome_event, persist_and_emit_message};
+use crate::server::chat::helpers::{emit_outcome_event, say, show_and_keep};
 use crate::server::ServerEvent;
+use crate::state_fs::sessions::ChatMsg;
 use crate::engine::skill::launch::{launched, page_url};
 
 use super::runtime::{
-    push_user_turn_with_recall, run_loop_with_tracking, send_thinking_status,
-    unwire_inbox, wire_engine_bridges, wire_inbox,
+    push_user_turn_with_recall, run_loop_with_tracking, send_thinking_status, unwire_inbox, wire,
 };
 use super::ChatRunCtx;
 
@@ -25,14 +25,7 @@ pub(super) async fn run_skill_dispatch(ctx: &ChatRunCtx, engine: &mut crate::eng
         SlashResolution::NoMatch => None,
     };
 
-    let skill_default_task = resolved_skill
-        .as_ref()
-        .map(|s| format!("Run the '{}' skill: {}", s.name, s.description));
-    let task_for_loop = user_args
-        .or(skill_default_task)
-        .unwrap_or_else(|| "Initialize this workspace and summarize status.".to_string());
-
-    engine.begin_run(crate::engine::turn_place::RunSetup::task(task_for_loop));
+    engine.begin_run(run_of(user_args, resolved_skill.as_ref()));
 
     // Hydrate session_permissions from permission.json BEFORE activate_skill
     // so the prompt's grant-comparison sees the trusted-policy state already
@@ -46,8 +39,7 @@ pub(super) async fn run_skill_dispatch(ctx: &ChatRunCtx, engine: &mut crate::eng
     // Wire control channels before activation: activate_skill may prompt
     // the user (SlashCommand mode) and that flows through ask_permission_raw,
     // which needs the AskUser bridge in place.
-    wire_inbox(ctx, engine);
-    wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
+    wire(ctx, engine);
 
     if let Some(skill) = resolved_skill {
         // Declared permission.paths apply silently on activation (the
@@ -62,54 +54,53 @@ pub(super) async fn run_skill_dispatch(ctx: &ChatRunCtx, engine: &mut crate::eng
             ActivationOutcome::Activated { .. } => {}
             ActivationOutcome::NotReached => {
                 unwire_inbox(ctx, engine);
-                say_refused(ctx, &crate::account::data::not_your_app(&name)).await;
+                say(ctx, &crate::account::data::not_your_app(&name), None).await;
                 return;
             }
         }
     }
 
+    let said = format!("Running skill: {cmd}");
+    run_skill(ctx, engine, cmd, (&said, "chat:skill")).await;
+}
+
+/// The run a started skill makes: the words said with it, else its own work.
+fn run_of(
+    words: Option<String>,
+    skill: Option<&crate::extensions::skills::Skill>,
+) -> crate::engine::turn_place::RunSetup {
+    let task = words
+        .or_else(|| skill.map(|s| format!("Run the '{}' skill: {}", s.name, s.description)))
+        .unwrap_or_else(|| "Initialize this workspace and summarize status.".to_string());
+    crate::engine::turn_place::RunSetup::task(task)
+}
+
+/// Run a skill the person started, however they did (`said`, `detail`): the
+/// engine is wired and its run begun.
+async fn run_skill(
+    ctx: &ChatRunCtx,
+    engine: &mut crate::engine::AgentEngine,
+    name: &str,
+    (said, detail): (&str, &str),
+) {
     push_user_turn_with_recall(ctx, engine).await;
+    say(ctx, said, None).await;
 
-    let skill_msg = format!("Running skill: {}", cmd);
-    persist_and_emit_message(
-        &ctx.manager,
-        &ctx.events_tx,
-        &ctx.root,
-        &ctx.agent_id,
-        &ctx.agent_id,
-        "user",
-        &skill_msg,
-        ctx.session_id.as_deref(),
-        false,
-        None,
-    )
-    .await;
+    tracing::info!("Skill started: {name}");
+    send_thinking_status(ctx, format!("Running skill: {name}")).await;
 
-    tracing::info!("Skill started: {}", cmd);
-    send_thinking_status(ctx, format!("Running skill: {}", cmd)).await;
-
-    let outcome = run_loop_with_tracking(
-        &ctx.manager,
-        &ctx.root,
-        engine,
-        &ctx.agent_id,
-        ctx.session_id.as_deref(),
-        "chat:skill",
-        &ctx.events_tx,
-    )
-    .await;
-
-    unwire_inbox(ctx, engine);
-
-    if let Err(e) = outcome {
-        tracing::warn!("Skill loop failed: {}", e);
-        super::helpers::end_failed_turn(ctx, engine.last_run_id.as_deref(), &e).await;
-    } else {
-        tracing::info!("Skill completed: {}", cmd);
-        if let Ok(outcome) = &outcome {
-            emit_outcome_event(ctx, outcome, engine.last_run_id.as_deref()).await;
+    let outcome = run_loop_with_tracking(ctx, engine, detail).await;
+    let run_id = engine.last_run_id.as_deref();
+    match outcome {
+        Err(e) => {
+            tracing::warn!("Skill loop failed: {e}");
+            super::helpers::end_failed_turn(ctx, run_id, &e).await;
         }
-        let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
+        Ok(outcome) => {
+            tracing::info!("Skill completed: {name}");
+            emit_outcome_event(ctx, &outcome, run_id).await;
+            let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
+        }
     }
 }
 
@@ -161,23 +152,6 @@ fn user_may_start(
         .ok_or_else(|| crate::account::data::not_your_app(&skill.name))
 }
 
-/// The line a turn shows when [`user_may_start`] refuses.
-async fn say_refused(ctx: &ChatRunCtx, line: &str) {
-    persist_and_emit_message(
-        &ctx.manager,
-        &ctx.events_tx,
-        &ctx.root,
-        &ctx.agent_id,
-        &ctx.agent_id,
-        "user",
-        line,
-        ctx.session_id.as_deref(),
-        false,
-        None,
-    )
-    .await;
-}
-
 enum SlashResolution {
     /// Skill resolved and ready to activate.
     Skill(crate::extensions::skills::Skill),
@@ -209,7 +183,7 @@ async fn resolve_slash_skill(
     let reach = match user_may_start(&skill, &ctx.policy, UserStart::Slash(cmd)) {
         Ok(reach) => reach,
         Err(line) => {
-            say_refused(ctx, &line).await;
+            say(ctx, &line, None).await;
             return SlashResolution::HandledOrBlocked;
         }
     };
@@ -237,19 +211,9 @@ async fn launch_skill_app(
     reach: &crate::account::data::AppReach,
 ) {
     let launch_msg = format!("Launching app: {}", skill.name);
-    persist_and_emit_message(
-        &ctx.manager,
-        &ctx.events_tx,
-        &ctx.root,
-        &ctx.agent_id,
-        "user",
-        &ctx.agent_id,
-        &launch_msg,
-        ctx.session_id.as_deref(),
-        false,
-        None,
-    )
-    .await;
+    let agent = ctx.agent_id.as_str();
+    let row = ChatMsg::new(agent, "user", agent, launch_msg);
+    show_and_keep(&ctx.manager, &ctx.events_tx, ctx.session_id.as_deref(), row).await;
 
     match app.launcher.as_str() {
         "web" => {
@@ -287,36 +251,12 @@ async fn launch_skill_app(
                     Ok(output) => {
                         let result_msg = String::from_utf8_lossy(&output.stdout).to_string();
                         if !result_msg.trim().is_empty() {
-                            persist_and_emit_message(
-                                &ctx.manager,
-                                &ctx.events_tx,
-                                &ctx.root,
-                                &ctx.agent_id,
-                                &ctx.agent_id,
-                                "user",
-                                &result_msg,
-                                ctx.session_id.as_deref(),
-                                false,
-                                None,
-                            )
-                            .await;
+                            say(ctx, &result_msg, None).await;
                         }
                     }
                     Err(e) => {
                         let err_msg = format!("Failed to run app: {}", e);
-                        persist_and_emit_message(
-                            &ctx.manager,
-                            &ctx.events_tx,
-                            &ctx.root,
-                            &ctx.agent_id,
-                            &ctx.agent_id,
-                            "user",
-                            &err_msg,
-                            ctx.session_id.as_deref(),
-                            false,
-                            None,
-                        )
-                        .await;
+                        say(ctx, &err_msg, None).await;
                     }
                 }
             }
@@ -327,99 +267,36 @@ async fn launch_skill_app(
 }
 
 /// Dispatch a user-defined trigger activation.
-/// Similar to `run_skill_dispatch` but takes a pre-resolved skill name and remaining input.
+/// As [`run_skill_dispatch`], with the skill named and what followed the prefix.
 pub(super) async fn run_trigger_dispatch(
     ctx: &ChatRunCtx,
     engine: &mut crate::engine::AgentEngine,
     skill_name: &str,
     remaining: &str,
 ) {
-    let user_args = if remaining.is_empty() {
-        None
-    } else {
-        Some(remaining.to_string())
-    };
-
-    let mut skill_default_task: Option<String> = None;
+    let words = (!remaining.is_empty()).then(|| remaining.to_string());
+    let mut run = None;
     if let Some(manager) = engine.tools.get_manager() {
         if let Some(skill) = manager.skills.reload_one(skill_name).await {
             if let Err(line) = user_may_start(&skill, &ctx.policy, UserStart::Trigger) {
-                say_refused(ctx, &line).await;
+                say(ctx, &line, None).await;
                 return;
             }
-            if user_args.is_none() {
-                skill_default_task = Some(format!(
-                    "Run the '{}' skill: {}",
-                    skill.name, skill.description
-                ));
-            }
+            run = Some(run_of(words.clone(), Some(&skill)));
             // Trigger mode is implicit-approval: prefix opt-in stands in for
             // the prompt.
             let name = skill.name.clone();
             let outcome = engine.activate_skill(skill, ActivationMode::Trigger).await;
-            match outcome {
-                ActivationOutcome::NotReached => {
-                    say_refused(ctx, &crate::account::data::not_your_app(&name)).await;
-                    return;
-                }
-                ActivationOutcome::Activated { .. } => {}
+            if matches!(outcome, ActivationOutcome::NotReached) {
+                say(ctx, &crate::account::data::not_your_app(&name), None).await;
+                return;
             }
         }
     }
-
-    let task_for_loop = user_args
-        .or(skill_default_task)
-        .unwrap_or_else(|| "Initialize this workspace and summarize status.".to_string());
-
-    engine.begin_run(crate::engine::turn_place::RunSetup::task(task_for_loop));
-
-    push_user_turn_with_recall(ctx, engine).await;
-
-    let skill_msg = format!("Running skill via trigger: {}", skill_name);
-    persist_and_emit_message(
-        &ctx.manager,
-        &ctx.events_tx,
-        &ctx.root,
-        &ctx.agent_id,
-        &ctx.agent_id,
-        "user",
-        &skill_msg,
-        ctx.session_id.as_deref(),
-        false,
-        None,
-    )
-    .await;
-
-    tracing::info!("Trigger skill started: {}", skill_name);
-
-    send_thinking_status(ctx, format!("Running skill: {}", skill_name)).await;
-
-    wire_inbox(ctx, engine);
-    wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
-
-    let outcome = run_loop_with_tracking(
-        &ctx.manager,
-        &ctx.root,
-        engine,
-        &ctx.agent_id,
-        ctx.session_id.as_deref(),
-        "chat:trigger",
-        &ctx.events_tx,
-    )
-    .await;
-
-    unwire_inbox(ctx, engine);
-
-    if let Err(e) = outcome {
-        tracing::warn!("Trigger skill loop failed: {}", e);
-        super::helpers::end_failed_turn(ctx, engine.last_run_id.as_deref(), &e).await;
-    } else {
-        tracing::info!("Trigger skill completed: {}", skill_name);
-        if let Ok(outcome) = &outcome {
-            emit_outcome_event(ctx, outcome, engine.last_run_id.as_deref()).await;
-        }
-        let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
-    }
+    engine.begin_run(run.unwrap_or_else(|| run_of(words, None)));
+    wire(ctx, engine);
+    let said = format!("Running skill via trigger: {skill_name}");
+    run_skill(ctx, engine, skill_name, (&said, "chat:trigger")).await;
 }
 
 #[cfg(test)]

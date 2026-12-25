@@ -877,8 +877,8 @@ mod tests {
 
     #[test]
     fn a_drained_queue_yields_no_entry() {
-        // The snapshot must be able to say "nothing queued" — that is the state
-        // a cancelled run leaves behind, and the one clients used to miss.
+        // The snapshot must be able to say "nothing queued": the state
+        // a cancelled run leaves behind.
         let mut all = HashMap::new();
         all.insert("sess-1|ling".to_string(), Vec::new());
         assert!(queued_entries(&all, "sess-1").is_empty());

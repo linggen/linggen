@@ -188,9 +188,6 @@ export interface SessionState {
   plan_status?: string;
 }
 
-/** @deprecated Use SkillInfoFull instead */
-export type SkillInfo = SkillInfoFull;
-
 export interface AgentInfo {
   name: string;
   description: string;
@@ -344,7 +341,7 @@ export interface SkillPermission {
   warning?: string | null;
 }
 
-export interface SkillInfoFull {
+export interface SkillInfo {
   name: string;
   description: string;
   content: string;

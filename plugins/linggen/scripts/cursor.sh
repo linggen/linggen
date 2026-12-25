@@ -85,6 +85,7 @@ plugin_is_ours() {
     && [ "$(jq -r '.name // empty' "$PLUGIN_DIR/plugin.json" 2>/dev/null)" = linggen ]
 }
 
+# The same steps as antigravity.sh's, which also carries a rules block over.
 stage_plugin() {
   local tmp="$PLUGIN_DIR.new.$$" line src dst
   if [ -e "$PLUGIN_DIR" ] && ! plugin_is_ours; then

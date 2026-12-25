@@ -7,7 +7,7 @@ import type { WallTarget } from '../../components/memory/boardLanes.mts';
 import { skillsApi } from '../../lib/endpoints';
 import { translate } from '../../lib/i18n';
 import { SETTINGS_SECTIONS, resolveSettingsTab, sectionAvailable, type SettingsSection } from '../../lib/settingsSections.mts';
-import type { SkillInfoFull } from '../../types';
+import type { SkillInfo } from '../../types';
 import { SaveStatus } from './SaveStatus';
 import { useAutoSaveConfig } from './useAutoSaveConfig';
 
@@ -20,7 +20,7 @@ function useAppSettings() {
     let mounted = true;
     skillsApi.list().then((data) => {
       if (!mounted) return;
-      setApps(appSettingsEntries(Array.isArray(data) ? data as SkillInfoFull[] : []));
+      setApps(appSettingsEntries(Array.isArray(data) ? data as SkillInfo[] : []));
     }).catch(() => { if (mounted) setApps([]); });
     return () => { mounted = false; };
   }, []);

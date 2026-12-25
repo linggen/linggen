@@ -1,5 +1,5 @@
 use crate::extensions::agents::parse_agent_markdown;
-use crate::server::chat::helpers::{emit_queue_updated, queue_key};
+use crate::server::chat::queue::{emit_queue_updated, queue_key};
 use crate::server::{ServerEvent, ServerState};
 use axum::{
     extract::{Query, State},

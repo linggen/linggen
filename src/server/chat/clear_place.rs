@@ -83,23 +83,9 @@ mod tests {
 
     fn row(place: Option<&str>) -> ChatMsg {
         ChatMsg {
-            agent_id: "ling".into(),
-            from_id: "user".into(),
-            to_id: "ling".into(),
-            content: "x".into(),
             timestamp: 1,
-            is_observation: false,
-            client_id: None,
-            failed: false,
-            via: None,
-            via_note: None,
-            images: Vec::new(),
-            run_id: None,
             place: place.map(str::to_string),
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("ling", "user", "ling", "x")
         }
     }
 

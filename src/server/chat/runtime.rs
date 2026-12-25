@@ -1,23 +1,24 @@
 use crate::engine::agent::AgentEvent;
 use crate::engine::own_talk::TasksSaid;
-use crate::server::chat::helpers::persist_and_emit_message;
+use crate::server::chat::helpers::keep_and_show;
 use crate::server::{AgentStatusKind, ServerEvent, ServerState};
-use std::path::PathBuf;
+use crate::state_fs::sessions::ChatMsg;
 use std::sync::Arc;
 
 use super::ChatRunCtx;
 
+/// Run the agent's loop on record, `detail` naming the run, and close the
+/// turn's inbox behind it: what comes in after it runs as its own turn.
+/// The caller wired the engine first ([`wire`]).
 pub(super) async fn run_loop_with_tracking(
-    manager: &Arc<crate::engine::agent::AgentManager>,
-    root: &PathBuf,
+    ctx: &ChatRunCtx,
     engine: &mut crate::engine::AgentEngine,
-    agent_id: &str,
-    session_id: Option<&str>,
     detail: &str,
-    events_tx: &crate::engine::event_bus::EventBus,
 ) -> Result<crate::engine::AgentOutcome, anyhow::Error> {
+    let (manager, events_tx) = (&ctx.manager, &ctx.events_tx);
+    let (agent_id, session_id) = (ctx.agent_id.as_str(), ctx.session_id.as_deref());
     let run_id = manager
-        .begin_agent_run(root, session_id, agent_id, None, Some(detail.to_string()))
+        .begin_agent_run(&ctx.root, session_id, agent_id, None, Some(detail.to_string()))
         .await
         .ok();
     let _life = run_id.as_deref().map(|run| manager.run_life(run));
@@ -123,12 +124,19 @@ pub(super) async fn run_loop_with_tracking(
         }
     }
 
+    unwire_inbox(ctx, engine);
     result
+}
+
+/// Give the engine this turn's inbox and its bridges to the server.
+pub(super) fn wire(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
+    wire_inbox(ctx, engine);
+    wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
 }
 
 /// Give the engine this turn's inbox: each step takes in what the person
 /// sent meanwhile (`fold.rs`).
-pub(super) fn wire_inbox(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
+fn wire_inbox(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
     // A turn whose reply is held (one of hers the engine started, a look
     // beside a talk) takes in nothing, steered or not: a person's message
     // waits and runs as its own turn, answered and shown as ever
@@ -136,7 +144,7 @@ pub(super) fn wire_inbox(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngi
     if ctx.start.holds_its_reply() {
         return;
     }
-    let key = crate::server::chat::helpers::fold_key(ctx.session_id.as_deref(), &ctx.agent_id);
+    let key = super::queue::fold_key(ctx.session_id.as_deref(), &ctx.agent_id);
     let fold = ctx.state.fold.clone();
     engine.tools.builtins.set_steer(Some(fold.open_turn(&key)));
     engine.take_messages_from(Some(std::sync::Arc::new(move || {
@@ -147,7 +155,7 @@ pub(super) fn wire_inbox(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngi
 
 /// The turn is over: nothing more joins or steers it.
 pub(super) fn unwire_inbox(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
-    let key = crate::server::chat::helpers::fold_key(ctx.session_id.as_deref(), &ctx.agent_id);
+    let key = super::queue::fold_key(ctx.session_id.as_deref(), &ctx.agent_id);
     ctx.state.fold.close_turn(&key);
     engine.tools.builtins.set_steer(None);
     engine.take_messages_from(None);
@@ -168,32 +176,6 @@ pub(in crate::server) fn wire_engine_bridges(
     });
     engine.tools.set_ask_user_bridge(bridge);
     engine.tools.set_browser_bridge(state.bridge.clone());
-}
-
-/// Persist and emit the assistant's streamed text content so the UI can
-/// finalize liveText → a permanent message bubble. Used for plan outcomes
-/// where the engine doesn't persist the text itself.
-pub(super) async fn persist_and_emit_last_assistant_text(
-    ctx: &ChatRunCtx,
-    engine: &crate::engine::AgentEngine,
-) {
-    if let Some(text) = &engine.last_assistant_text {
-        if !text.is_empty() {
-            persist_and_emit_message(
-                &ctx.manager,
-                &ctx.events_tx,
-                &ctx.root,
-                &ctx.agent_id,
-                &ctx.agent_id,
-                "user",
-                text,
-                ctx.session_id.as_deref(),
-                false,
-                engine.last_run_id.as_deref(),
-            )
-            .await;
-        }
-    }
 }
 
 /// A turn's recall as memory renders it (`ling_mem::reminders`, the
@@ -278,12 +260,6 @@ async fn auto_recall_memory(
     // Recall Count 0 searches nothing; the task lines are still said. Memory
     // cuts a prompt too short to search ("ok") the same way.
     let query = if top_k == 0 { NO_SEARCH } else { prompt.trim() };
-
-    // Memory is a configured MCP server now; no `active_provider("memory")`
-    // gate. If it isn't reachable, the call errors and recall bails below —
-    // fail-soft is a hard requirement here, since the engine runs with
-    // `--idle-shutdown-secs`, so an absent daemon is an ordinary condition
-    // and not an exception.
 
     // The session's recall scope, sent to the daemon as `scope_root` so it
     // shapes the RANKING (rows from elsewhere can't crowd the wanted ones out
@@ -473,8 +449,7 @@ pub(crate) async fn recall_into_thread(
                 agent_id,
                 &recalled.block,
                 session_id,
-            )
-            .await;
+            );
         }
     }
 
@@ -518,14 +493,14 @@ pub(super) async fn push_user_turn_with_recall(
         crate::message::ChatMessage::new("user", ctx.labeled_msg()),
     );
     keep_world(ctx, engine);
-    show_memory_start(ctx, engine).await;
+    show_memory_start(ctx, engine);
 }
 
 /// What memory the session started with, shown to the person once: a row of
 /// its own sender, written when the session has none yet or the block changed
 /// (a new cwd's index). The model already has it in its system prompt, so
 /// `chat::thread` never reads it back.
-async fn show_memory_start(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
+fn show_memory_start(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
     if !engine.prompt_profile.include_memory {
         return;
     }
@@ -539,13 +514,12 @@ async fn show_memory_start(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEn
         &ctx.agent_id,
         sid,
         &note,
-    )
-    .await;
+    );
 }
 
 /// Persist and emit a `memory-start` chip row if `note` differs from the
 /// session's most recent `memory-start` row (or if none exists yet).
-async fn record_memory_start_if_new(
+fn record_memory_start_if_new(
     store: &crate::state_fs::sessions::SessionStore,
     events_tx: &crate::engine::event_bus::EventBus,
     agent_id: &str,
@@ -560,20 +534,9 @@ async fn record_memory_start_if_new(
     if last.is_some_and(|r| r.content == note) {
         return;
     }
-    crate::server::chat::helpers::persist_and_emit_to_store(
-        store,
-        events_tx,
-        agent_id,
-        crate::state_fs::row_author::MEMORY_START_SENDER,
-        agent_id,
-        note,
-        Some(sid),
-        false,
-        None,
-        None,
-        None,
-    )
-    .await;
+    let from = crate::state_fs::row_author::MEMORY_START_SENDER;
+    let row = ChatMsg::new(agent_id, from, agent_id, note);
+    keep_and_show((store, events_tx), Some(sid), row, Vec::new());
 }
 
 /// The world as of this turn's start, kept in the thread after its words and
@@ -584,29 +547,9 @@ fn keep_world(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
     let Some(block) = engine.keep_world() else {
         return;
     };
-    let row = crate::state_fs::sessions::ChatMsg {
-        run_id: None,
-        via: None,
-        via_note: None,
-        agent_id: ctx.agent_id.clone(),
-        from_id: crate::engine::prompt::world::WORLD_SENDER.to_string(),
-        to_id: ctx.agent_id.clone(),
-        content: block,
-        timestamp: crate::util::now_ts_secs(),
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
-        place: None,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
-    };
-    let sid = ctx.session_id.as_deref().unwrap_or("default");
-    if let Err(e) = ctx.manager.global_sessions.add_chat_message(sid, &row) {
-        tracing::warn!("Failed to keep the world block: {e}");
-    }
+    let agent = ctx.agent_id.as_str();
+    let row = ChatMsg::new(agent, crate::engine::prompt::world::WORLD_SENDER, agent, block);
+    super::helpers::store_row(&ctx.manager, ctx.session_id.as_deref(), &row);
 }
 
 /// What the user sees: persisted as a chat message with
@@ -617,27 +560,15 @@ fn keep_world(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
 /// is the same text the model received — no separate channel — so what the
 /// user sees is exactly what the model saw — and, a row of the session,
 /// what every member reads as a note (`chat::thread`).
-async fn save_recall(
+fn save_recall(
     store: &crate::state_fs::SessionStore,
     events_tx: &crate::engine::event_bus::EventBus,
     agent_id: &str,
     model_text: &str,
     session_id: Option<&str>,
 ) {
-    crate::server::chat::helpers::persist_and_emit_to_store(
-        store,
-        events_tx,
-        agent_id,
-        "memory-recall",
-        agent_id,
-        model_text,
-        session_id,
-        false,
-        None,
-        None,
-        None,
-    )
-    .await;
+    let row = ChatMsg::new(agent_id, "memory-recall", agent_id, model_text);
+    keep_and_show((store, events_tx), session_id, row, Vec::new());
 }
 
 /// Send "Thinking" agent-status with the supplied detail.
@@ -848,8 +779,7 @@ mod tests {
                 // (1) Fresh session: turn 1 writes one chip and populates the prompt.
                 let note1 = engine.memory_start_note().expect("turn 1 note");
                 assert!(note1.starts_with("[memory-start core=1 "), "{note1}");
-                super::record_memory_start_if_new(&sessions, &events_tx, "ling", "sess-1", &note1)
-                    .await;
+                super::record_memory_start_if_new(&sessions, &events_tx, "ling", "sess-1", &note1);
                 assert_eq!(memory_start_rows(&sessions, "sess-1").len(), 1);
                 let prompt1 = engine
                     .prepare_loop_messages("hi", true, PromptPurpose::Preview)
@@ -864,8 +794,7 @@ mod tests {
                 add_memory_row("Prefers concise replies.", "core", None).await;
                 let note2 = engine.memory_start_note().expect("turn 2 note");
                 assert_eq!(note2, note1, "memoized owner memory keeps the same start note");
-                super::record_memory_start_if_new(&sessions, &events_tx, "ling", "sess-1", &note2)
-                    .await;
+                super::record_memory_start_if_new(&sessions, &events_tx, "ling", "sess-1", &note2);
                 assert_eq!(
                     memory_start_rows(&sessions, "sess-1").len(),
                     1,
@@ -907,8 +836,7 @@ mod tests {
                 let note4 = engine.memory_start_note().expect("turn 4 note");
                 assert!(note4.starts_with("[memory-start core=2 "), "{note4}");
                 assert_ne!(note4, note1, "folder change reloads owner memory");
-                super::record_memory_start_if_new(&sessions, &events_tx, "ling", "sess-1", &note4)
-                    .await;
+                super::record_memory_start_if_new(&sessions, &events_tx, "ling", "sess-1", &note4);
                 assert_eq!(
                     memory_start_rows(&sessions, "sess-1").len(),
                     2,

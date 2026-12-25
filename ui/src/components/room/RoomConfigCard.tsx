@@ -1,7 +1,7 @@
 // My room, once it exists: header, sharing (models, tools, skills), members.
 import React, { useState } from 'react';
 import { ExternalLink, Copy, Check, Trash2, RefreshCw, Shield, Wifi, WifiOff } from 'lucide-react';
-import type { ModelInfo, SkillInfoFull } from '../../types';
+import type { ModelInfo, SkillInfo } from '../../types';
 import { BudgetInput } from './BudgetInput';
 import type { Member, RoomData } from './roomApi';
 import type { MyRoom } from './useMyRoom';
@@ -129,7 +129,7 @@ const SharedModels: React.FC<{ my: MyRoom; models: ModelInfo[] }> = ({ my, model
 
 const PRESET_LABELS: Record<string, string> = { chat: 'Chat', read: 'Read', edit: 'Edit' };
 
-const Permissions: React.FC<{ my: MyRoom; skills: SkillInfoFull[] }> = ({ my, skills }) => {
+const Permissions: React.FC<{ my: MyRoom; skills: SkillInfo[] }> = ({ my, skills }) => {
   const tools = my.config.allowed_tools;
   // Narrowing the tools drops the skills that no longer fit.
   const saveTools = (next: string[], level: number) =>
@@ -176,7 +176,7 @@ const Permissions: React.FC<{ my: MyRoom; skills: SkillInfoFull[] }> = ({ my, sk
   );
 };
 
-const SharedSkills: React.FC<{ my: MyRoom; skills: SkillInfoFull[] }> = ({ my, skills }) => {
+const SharedSkills: React.FC<{ my: MyRoom; skills: SkillInfo[] }> = ({ my, skills }) => {
   const allowed = my.config.allowed_skills;
   const level = permLevelForTools(my.config.allowed_tools);
   const toggle = (name: string) =>
@@ -247,7 +247,7 @@ export const RoomConfigCard: React.FC<{
   my: MyRoom;
   room: RoomData;
   models: ModelInfo[];
-  skills: SkillInfoFull[];
+  skills: SkillInfo[];
 }> = ({ my, room, models, skills }) => (
   <div className="space-y-3">
     <RoomHeader my={my} room={room} />

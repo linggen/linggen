@@ -138,28 +138,10 @@ fn continued_meta(old: &SessionMeta, model: Option<String>) -> SessionMeta {
 /// The carried conversation as one system note every member reads (a
 /// compaction row: the thread starts there, `doc/session.md`).
 fn seed_row(meta: &SessionMeta, content: String) -> ChatMsg {
+    let agent = meta.agents.first().map(|m| m.id.clone()).unwrap_or_default();
     ChatMsg {
-        agent_id: meta
-            .agents
-            .first()
-            .map(|m| m.id.clone())
-            .unwrap_or_default(),
-        from_id: COMPACTION_SENDER.to_string(),
-        to_id: "user".to_string(),
-        content,
         timestamp: meta.created_at,
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        via: None,
-        via_note: None,
-        images: Vec::new(),
-        run_id: None,
-        place: None,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new(agent, COMPACTION_SENDER, "user", content)
     }
 }
 
@@ -222,23 +204,9 @@ mod tests {
 
     fn row(from: &str, content: &str, observation: bool) -> ChatMsg {
         ChatMsg {
-            agent_id: "claude".into(),
-            from_id: from.into(),
-            to_id: "user".into(),
-            content: content.into(),
             timestamp: 1,
             is_observation: observation,
-            client_id: None,
-            failed: false,
-            via: None,
-            via_note: None,
-            images: Vec::new(),
-            run_id: None,
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("claude", from, "user", content)
         }
     }
 

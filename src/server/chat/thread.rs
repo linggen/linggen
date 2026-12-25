@@ -23,7 +23,7 @@
 use crate::state_fs::RowAuthor;
 use super::restored_tools::{self, ToolReplay, ToolRow};
 use super::ChatRunCtx;
-use crate::engine::compaction::{since_compaction, COMPACTION_SENDER};
+use crate::engine::compaction::since_compaction;
 use crate::engine::side::Side;
 use crate::engine::{shown_images, AgentEngine, ThreadMark};
 use crate::message::ChatMessage;
@@ -183,10 +183,10 @@ pub(crate) fn forget_unkept(engine: &mut AgentEngine, reply: &str) -> bool {
 }
 
 /// Keep the engine's thread near `cap` messages, in chunks
-/// (`handler::trim_live_history_by`), never opening on a tool result whose
+/// ([`trim_live_history`]), never opening on a tool result whose
 /// call was cut away. Kept world blocks are not messages and do not count.
 pub(super) fn trim(engine: &mut AgentEngine, cap: usize) {
-    super::handler::trim_live_history_by(&mut engine.chat_history, cap, |m| {
+    trim_live_history(&mut engine.chat_history, cap, |m| {
         !crate::engine::prompt::world::is_world_note(m)
     });
     restored_tools::drop_leading_results(&mut engine.chat_history);
@@ -552,7 +552,7 @@ impl OtherCall {
     fn line(&self) -> String {
         let args = match &self.args {
             Value::Object(m) if !m.is_empty() => {
-                format!(" {}", cut(&self.args.to_string(), OTHERS_ARG_CHARS))
+                format!(" {}", restored_tools::cut(&self.args.to_string(), OTHERS_ARG_CHARS))
             }
             _ => String::new(),
         };
@@ -572,8 +572,8 @@ impl OtherCall {
 fn for_others(text: &str, declared: Option<&Vec<String>>) -> String {
     let body = command_stdout(text).unwrap_or(text);
     match declared.and_then(|paths| declared_fields(body, paths)) {
-        Some(fields) => cut(&fields, OTHERS_DECLARED_CHARS),
-        None => cut(body, OTHERS_RESULT_CHARS),
+        Some(fields) => restored_tools::cut(&fields, OTHERS_DECLARED_CHARS),
+        None => restored_tools::cut(body, OTHERS_RESULT_CHARS),
     }
 }
 
@@ -627,38 +627,32 @@ fn is_present(v: &Value) -> bool {
     }
 }
 
-fn cut(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
+/// Keep a capped session's live history near `cap` of the entries `counts`
+/// names, and whatever lies among them — in chunks. Trimming a message or
+/// two from the front every turn would give each request a new beginning and
+/// the provider's prompt cache nothing to match; letting it grow half a cap
+/// past before cutting back to `cap` keeps the prefix the same for several
+/// turns between cuts.
+fn trim_live_history<T>(history: &mut Vec<T>, cap: usize, counts: impl Fn(&T) -> bool) {
+    let counted: Vec<usize> = (0..history.len())
+        .filter(|&i| counts(&history[i]))
+        .collect();
+    if counted.len() > cap + cap / 2 {
+        let keep_from = counted[counted.len() - cap];
+        history.drain(0..keep_from);
     }
-    let mut s: String = text.chars().take(max).collect();
-    s.push('…');
-    s
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::compaction::COMPACTION_SENDER;
 
     fn row(agent: &str, from: &str, to: &str, content: &str, obs: bool) -> ChatMsg {
         ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: agent.into(),
-            from_id: from.into(),
-            to_id: to.into(),
-            content: content.into(),
             timestamp: 0,
             is_observation: obs,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new(agent, from, to, content)
         }
     }
 
@@ -1167,5 +1161,30 @@ mod tests {
             note.contains("exit_code: Some(1)") && note.contains("boom"),
             "{note}"
         );
+    }
+
+    #[test]
+    fn a_capped_history_is_trimmed_in_chunks_so_its_prefix_holds() {
+        let mut h: Vec<u32> = (0..12).collect();
+        trim_live_history(&mut h, 10, |_| true);
+        assert_eq!(h.len(), 12, "within the slack: untouched, the prefix holds");
+        h.extend(12..16);
+        trim_live_history(&mut h, 10, |_| true);
+        assert_eq!(
+            h,
+            (6..16).collect::<Vec<_>>(),
+            "past it: cut back to the cap, newest kept"
+        );
+    }
+
+    /// Kept world blocks are not messages: a capped thread (Yinyue's) keeps
+    /// its count of messages whatever blocks lie among them.
+    #[test]
+    fn kept_world_blocks_do_not_count_toward_the_cap() {
+        let mut h: Vec<(bool, u32)> = (0..16).flat_map(|i| [(false, i), (true, i)]).collect();
+        trim_live_history(&mut h, 10, |(world, _)| !world);
+        let messages: Vec<u32> = h.iter().filter(|(w, _)| !w).map(|(_, i)| *i).collect();
+        assert_eq!(messages, (6..16).collect::<Vec<_>>(), "ten messages kept");
+        assert_eq!(h.len(), 20, "with the blocks among them");
     }
 }

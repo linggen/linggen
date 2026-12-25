@@ -276,8 +276,7 @@ export const SessionList: React.FC<{
     const minSpin = new Promise(res => setTimeout(res, 1000));
     try {
       await triggerMission(missionId);
-      // New session appears via SessionCreated event; refresh just in case.
-      setTimeout(() => useSessionStore.getState().fetchAllSessions(), 1000);
+      // The new session appears via its SessionCreated event.
     } catch (e) {
       console.error('Failed to trigger mission:', e);
     } finally {

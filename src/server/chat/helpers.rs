@@ -1,31 +1,23 @@
-//! Chat-side helpers: message persistence + queue management + outcome
+//! Chat-side helpers: message persistence, the line of turns, outcome
 //! emission. Used by every `chat::*` flow plus a handful of API handlers
 //! that need to persist or signal chat events.
 
 use crate::engine::agent::turn_line::{HeldTurn, TurnLine};
 use crate::engine::agent::AgentManager;
 use crate::engine::AgentOutcome;
-use crate::server::{ServerEvent, ServerState};
-use std::path::Path;
+use crate::server::ServerEvent;
+use crate::state_fs::sessions::ChatMsg;
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
 // Turn-error formatting
 // ---------------------------------------------------------------------------
 
-/// Format a failed turn's error for the chat surface.
-///
-/// Always an `Error: …` string so the UI's `isError` path (which keys on the
-/// `Error:` prefix) renders it reliably — that delivery path is proven, whereas
-/// a structured-JSON message gets mangled by the chat ingest (strip/dedup/
-/// block-parsing) and silently vanishes. `AUTH_REQUIRED:` errors keep their
-/// marker in the text so the UI upgrades the banner into an inline "Sign in
-/// with ChatGPT" CTA. Shared by every interactive turn path (main loop,
-/// runtime wrapper, plan execution).
 /// What the chat shows when a turn fails: one plain line for the person,
 /// never the provider's text as if the agent had said it. The raw message
 /// is in the log. AUTH_REQUIRED keeps its shape — the UI turns it into the
-/// inline sign-in.
+/// inline sign-in. Always an `Error: …` line: the prefix is what every
+/// surface reads as the error banner.
 pub(crate) fn format_turn_error(msg: &str) -> String {
     if crate::provider::error::asks_to_sign_in(msg) {
         return format!("Error: {}", msg);
@@ -45,7 +37,6 @@ pub(crate) fn format_turn_error(msg: &str) -> String {
             .map_or(said.to_string(), |r| format!("Model{r}"));
         return format!("Error: {said}");
     }
-    // "Error:" is the prefix every surface reads as the error banner.
     let line = match model_error_code(msg) {
         "quota" => "The model has hit its limit for now — try again in a minute, or switch models.",
         "network" => "Couldn't reach the model — check the connection and try again.",
@@ -59,19 +50,13 @@ pub(crate) fn format_turn_error(msg: &str) -> String {
 /// A plain status row in `session`, on file and on the page: the engine's own
 /// words, shown to the person and read by no model.
 pub(crate) async fn keep_status_row(state: &crate::server::ServerState, session: &str, agent: &str, line: &str) {
-    persist_and_emit_with_images(
-        &state.manager.global_sessions,
-        &state.events_tx,
-        agent,
-        ("system", "user", line),
+    let row = ChatMsg::new(agent, "system", "user", line);
+    keep_and_show(
+        (&state.manager.global_sessions, &state.events_tx),
         Some(session),
-        false,
-        None,
-        (None, None),
-        &[],
-        false,
-    )
-    .await;
+        row,
+        Vec::new(),
+    );
 }
 
 /// The row a failed turn leaves in the chat: none for a stopped run — its
@@ -96,19 +81,7 @@ pub(super) async fn end_failed_turn(
         emit_outcome_event(ctx, &AgentOutcome::None, run_id).await;
         return;
     };
-    persist_and_emit_message(
-        &ctx.manager,
-        &ctx.events_tx,
-        &ctx.root,
-        &ctx.agent_id,
-        &ctx.agent_id,
-        "user",
-        &line,
-        ctx.session_id.as_deref(),
-        false,
-        run_id,
-    )
-    .await;
+    say(ctx, &line, run_id).await;
 }
 
 /// A turn refused on a spent Linggen Cloud allowance tells its session as a
@@ -156,93 +129,42 @@ pub(crate) fn model_error_code(msg: &str) -> &'static str {
 // Message persistence
 // ---------------------------------------------------------------------------
 
-/// Emit a `ServerEvent::Message` **and** persist to session files. A run's
-/// line (`run_id`: its error, its plan text) rides the agent-event queue,
-/// behind the run's own events: sent straight, it overtook the run's queued
-/// status, which then reopened the bubble the line had closed.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn persist_and_emit_message(
-    manager: &Arc<AgentManager>,
+/// The agent's own line to the person in its turn, shown and kept.
+/// `run_id`: the run it belongs to, when it is one's.
+pub(in crate::server) async fn say(ctx: &super::ChatRunCtx, line: &str, run_id: Option<&str>) {
+    let agent = ctx.agent_id.as_str();
+    let row = ChatMsg {
+        run_id: run_id.map(str::to_string),
+        ..ChatMsg::new(agent, agent, "user", line)
+    };
+    show_and_keep(&ctx.manager, &ctx.events_tx, ctx.session_id.as_deref(), row).await;
+}
+
+/// Show `row` and keep it in `session_id`. A run's line (`run_id`: its
+/// error, its plan text) rides the agent-event queue, behind the run's own
+/// events: sent straight, it overtook the run's queued status, which then
+/// reopened the bubble the line had closed.
+pub(crate) async fn show_and_keep(
+    manager: &AgentManager,
     events_tx: &crate::engine::event_bus::EventBus,
-    root: &Path,
-    agent_id: &str,
-    from: &str,
-    to: &str,
-    content: &str,
     session_id: Option<&str>,
-    is_observation: bool,
-    run_id: Option<&str>,
+    row: ChatMsg,
 ) {
-    if run_id.is_some() {
+    if row.run_id.is_some() {
         let line = crate::engine::agent::AgentEvent::Message {
-            from: from.to_string(),
-            to: to.to_string(),
-            content: content.to_string(),
-            run_id: run_id.map(str::to_string),
+            from: row.from_id.clone(),
+            to: row.to_id.clone(),
+            content: row.content.clone(),
+            run_id: row.run_id.clone(),
             parent_id: None,
         };
         manager
             .send_event(line, session_id.map(str::to_string))
             .await;
     } else {
-        let _ = events_tx.send(ServerEvent::Message {
-            from: from.to_string(),
-            to: to.to_string(),
-            content: content.to_string(),
-            session_id: session_id.map(|s| s.to_string()),
-            run_id: None,
-            parent_agent_id: None,
-            client_id: None,
-            via: None,
-            via_note: None,
-            images: Vec::new(),
-            offers: Vec::new(),
-        });
+        let _ = events_tx.send(shown_live(row.clone(), session_id, Vec::new()));
     }
-    persist_message_only(
-        manager,
-        root,
-        agent_id,
-        from,
-        to,
-        content,
-        session_id,
-        is_observation,
-        run_id,
-    )
-    .await;
-}
-
-/// Emit a `ServerEvent::Message` and persist directly to a `SessionStore`.
-/// Used for mission sessions that live outside any project. `client_id`:
-/// a person's message — the sending surface's id for it, kept and echoed.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn persist_and_emit_to_store(
-    store: &crate::state_fs::SessionStore,
-    events_tx: &crate::engine::event_bus::EventBus,
-    agent_id: &str,
-    from: &str,
-    to: &str,
-    content: &str,
-    session_id: Option<&str>,
-    is_observation: bool,
-    client_id: Option<&str>,
-    via: Option<&str>,
-    via_note: Option<&str>,
-) {
-    persist_and_emit_with_images(
-        store,
-        events_tx,
-        agent_id,
-        (from, to, content),
-        session_id,
-        is_observation,
-        client_id,
-        (via, via_note),
-        &[],
-        false,
-    )
-    .await;
+    store_row(manager, session_id, &row);
 }
 
 /// The mark "this was spoken" a stored row carries (`ChatMsg::heard`): said
@@ -257,51 +179,46 @@ fn heard_mark(said_aloud: bool, from: &str, via: Option<&str>) -> bool {
     said_aloud && via.is_none() && crate::state_fs::RowAuthor::of(from).is_person()
 }
 
-/// [`persist_and_emit_to_store`] for a person's message that carried
-/// pictures (`sent`, base64 as the chat sent them): each is kept beside the
-/// transcript and the row names them (`ChatMsg::images`), so every chat
-/// surface draws them again after a reload. `heard`: the person spoke it
+/// A person's message as it came — or an agent's line relayed as one: what
+/// its row and its live event carry.
+pub(crate) struct Sent {
+    pub(crate) agent_id: String,
+    pub(crate) from: String,
+    pub(crate) words: String,
+    /// The sending surface's id for it, kept and echoed.
+    pub(crate) client_id: Option<String>,
+    pub(crate) via: Option<String>,
+    pub(crate) via_note: Option<String>,
+    /// Its pictures, base64 as the chat sent them.
+    pub(crate) images: Vec<String>,
+}
+
+/// Keep a sent message, then show it. Each picture is kept beside the
+/// transcript and the row names it (`ChatMsg::images`), so every chat
+/// surface draws it again after a reload. `heard`: the person spoke it
 /// aloud at a page that holds the microphone ([`heard_mark`] says whether
 /// the row takes the mark).
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn persist_and_emit_with_images(
+pub(crate) fn persist_sent(
     store: &crate::state_fs::SessionStore,
     events_tx: &crate::engine::event_bus::EventBus,
-    agent_id: &str,
-    (from, to, content): (&str, &str, &str),
     session_id: Option<&str>,
-    is_observation: bool,
-    client_id: Option<&str>,
-    (via, via_note): (Option<&str>, Option<&str>),
-    sent: &[String],
+    sent: &Sent,
     heard: bool,
 ) -> bool {
-    let client_id = client_id.map(str::to_string);
     let sid = session_id.unwrap_or("default");
     // Kept first, so the live event names the same copies a reload shows.
-    let kept = store.keep_images(sid, sent);
+    let kept = store.keep_images(sid, &sent.images);
     let images = kept
         .iter()
         .map(|n| crate::state_fs::session_images::url(sid, n))
         .collect();
-    let msg = crate::state_fs::sessions::ChatMsg {
-        run_id: None,
-        agent_id: agent_id.to_string(),
-        from_id: from.to_string(),
-        to_id: to.to_string(),
-        content: content.to_string(),
-        timestamp: crate::util::now_ts_secs(),
-        is_observation,
-        client_id,
-        failed: false,
-        via: via.map(str::to_string),
-        via_note: via_note.map(str::to_string),
+    let msg = ChatMsg {
+        client_id: sent.client_id.clone(),
+        via: sent.via.clone(),
+        via_note: sent.via_note.clone(),
         images: kept,
-        place: None,
-        heard: heard_mark(heard, from, via),
-        side: None,
-        offers: Vec::new(),
-        card: None,
+        heard: heard_mark(heard, &sent.from, sent.via.as_deref()),
+        ..ChatMsg::new(&*sent.agent_id, &*sent.from, &*sent.agent_id, &*sent.words)
     };
     keep_and_show((store, events_tx), session_id, msg, images)
 }
@@ -326,7 +243,7 @@ pub(crate) fn persist_spoken_line(
         true => (agent_id, None),
         false => ("user", run_id),
     };
-    let row = crate::state_fs::sessions::ChatMsg {
+    let row = ChatMsg {
         client_id: Some(client_id.to_string()),
         heard: heard_mark(true, from, None),
         side: crate::engine::side::Side::Voice.on_row(),
@@ -347,7 +264,7 @@ pub(crate) fn persist_voice_call(
     (tool, args): (&str, &serde_json::Value),
     (result, failed): (&str, bool),
 ) -> bool {
-    let voices = |ids, content: &str, failed| crate::state_fs::sessions::ChatMsg {
+    let voices = |ids, content: &str, failed| ChatMsg {
         side: crate::engine::side::Side::Voice.on_row(),
         failed,
         ..chat_row(ids, content, true, run_id)
@@ -371,49 +288,40 @@ pub(crate) fn persist_voice_call(
 }
 
 /// Saved before it is shown: a page never shows what a reload would not.
-fn keep_and_show(
+pub(crate) fn keep_and_show(
     (store, events_tx): (
         &crate::state_fs::SessionStore,
         &crate::engine::event_bus::EventBus,
     ),
     session_id: Option<&str>,
-    msg: crate::state_fs::sessions::ChatMsg,
+    msg: ChatMsg,
     images: Vec<String>,
 ) -> bool {
     if let Err(e) = store.add_chat_message(session_id.unwrap_or("default"), &msg) {
         tracing::warn!("Failed to persist chat message to mission store: {}", e);
         return false;
     }
-    let _ = events_tx.send(ServerEvent::Message {
-        from: msg.from_id,
-        to: msg.to_id,
-        content: msg.content,
-        session_id: session_id.map(|s| s.to_string()),
-        run_id: msg.run_id,
-        parent_agent_id: None,
-        client_id: msg.client_id,
-        via: msg.via,
-        via_note: msg.via_note,
-        images,
-        offers: Vec::new(),
-    });
+    let _ = events_tx.send(shown_live(msg, session_id, images));
     true
 }
 
-/// Persist to the global flat-file session store without emitting an SSE event.
-pub(crate) async fn persist_message_only(
-    manager: &Arc<AgentManager>,
-    _root: &Path,
-    agent_id: &str,
-    from: &str,
-    to: &str,
-    content: &str,
-    session_id: Option<&str>,
-    is_observation: bool,
-    run_id: Option<&str>,
-) {
-    let row = chat_row((agent_id, from, to), content, is_observation, run_id);
-    file_row(manager, session_id, &row);
+/// `row` as a page is told it while it is open. `images`: the pictures by
+/// their URLs. Her own rows, with their offers, are sent by their one writer
+/// (`resident::spoken::keep_row`).
+pub(super) fn shown_live(row: ChatMsg, session_id: Option<&str>, images: Vec<String>) -> ServerEvent {
+    ServerEvent::Message {
+        from: row.from_id,
+        to: row.to_id,
+        content: row.content,
+        session_id: session_id.map(str::to_string),
+        run_id: row.run_id,
+        parent_agent_id: None,
+        client_id: row.client_id,
+        via: row.via,
+        via_note: row.via_note,
+        images,
+        offers: Vec::new(),
+    }
 }
 
 /// A person's words to `agent_id`, kept as the user's row of `session_id`.
@@ -426,11 +334,11 @@ pub(crate) fn persist_user_line(
     session_id: Option<&str>,
     heard: bool,
 ) {
-    let row = crate::state_fs::sessions::ChatMsg {
+    let row = ChatMsg {
         heard: heard_mark(heard, "user", None),
         ..chat_row((agent_id, "user", agent_id), content, false, None)
     };
-    file_row(manager, session_id, &row);
+    store_row(manager, session_id, &row);
 }
 
 /// A row as a turn writes it: `ids` are (agent, from, to).
@@ -439,32 +347,19 @@ fn chat_row(
     content: &str,
     is_observation: bool,
     run_id: Option<&str>,
-) -> crate::state_fs::sessions::ChatMsg {
-    crate::state_fs::sessions::ChatMsg {
+) -> ChatMsg {
+    ChatMsg {
         run_id: run_id.map(str::to_string),
-        via: None,
-        via_note: None,
-        agent_id: agent_id.to_string(),
-        from_id: from.to_string(),
-        to_id: to.to_string(),
-        content: content.to_string(),
-        timestamp: crate::util::now_ts_secs(),
         is_observation,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
-        place: None,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new(agent_id, from, to, content)
     }
 }
 
-fn file_row(
-    manager: &Arc<AgentManager>,
+/// Keep a row, and show nothing.
+pub(crate) fn store_row(
+    manager: &AgentManager,
     session_id: Option<&str>,
-    row: &crate::state_fs::sessions::ChatMsg,
+    row: &ChatMsg,
 ) {
     let sid = session_id.unwrap_or("default");
     if let Err(e) = manager.global_sessions.add_chat_message(sid, row) {
@@ -473,21 +368,8 @@ fn file_row(
 }
 
 // ---------------------------------------------------------------------------
-// Queue management
+// The line of turns
 // ---------------------------------------------------------------------------
-
-/// A queue (and its interrupt channel) belongs to one agent in one session.
-/// Session ids are unique, so the working folder is no part of it: a `cd`
-/// mid-turn must not move the queue out from under a remove or a dequeue.
-pub(crate) fn queue_key(session_id: &str, agent_id: &str) -> String {
-    format!("{session_id}|{agent_id}")
-}
-
-/// The running turn a queued message waits to join (`fold.rs`): the same
-/// key on both sides, a sessionless chat's included.
-pub(crate) fn fold_key(session_id: Option<&str>, agent_id: &str) -> String {
-    queue_key(session_id.unwrap_or("default"), agent_id)
-}
 
 /// A turn's place in its session's line, waited on by the turn's task.
 pub(crate) type TurnSlot = std::pin::Pin<Box<dyn std::future::Future<Output = HeldTurn> + Send>>;
@@ -516,39 +398,14 @@ fn first_poll(mut place: TurnSlot) -> (bool, TurnSlot) {
     }
 }
 
-pub(crate) fn queue_preview(message: &str) -> String {
-    const LIMIT: usize = 100;
-    let trimmed = message.trim();
-    if trimmed.len() <= LIMIT {
-        trimmed.to_string()
-    } else {
-        // Find a char boundary at or before LIMIT to avoid panic on multi-byte UTF-8.
-        let end = trimmed
-            .char_indices()
-            .map(|(i, _)| i)
-            .take_while(|&i| i <= LIMIT)
-            .last()
-            .unwrap_or(0);
-        format!("{}...", &trimmed[..end])
-    }
-}
-
-pub(crate) async fn emit_queue_updated(state: &Arc<ServerState>, session_id: &str, agent_id: &str) {
-    let key = queue_key(session_id, agent_id);
-    let items = {
-        let guard = state.queued_chats.lock().await;
-        guard.get(&key).cloned().unwrap_or_default()
-    };
-    let _ = state.events_tx.send(ServerEvent::QueueUpdated {
-        session_id: session_id.to_string(),
-        agent_id: agent_id.to_string(),
-        items,
-    });
-}
-
 // ---------------------------------------------------------------------------
 // Outcome events
 // ---------------------------------------------------------------------------
+
+/// A plan as a row of the chat holds it.
+pub(super) fn plan_row_text(plan: &crate::engine::Plan) -> String {
+    serde_json::json!({ "type": "plan", "plan": plan }).to_string()
+}
 
 /// A run's outcome: its plan, when it made one, then `Outcome` — which ends
 /// the run's bubble (a turn may hold two runs: a plan and its execution).
@@ -563,51 +420,19 @@ pub(crate) async fn emit_outcome_event(
     let from_id = ctx.agent_id.as_str();
     let sid = ctx.session_id.clone();
     let run = run_id.map(str::to_string);
-    match outcome {
-        AgentOutcome::Plan(plan) => {
-            let _ = events_tx.send(ServerEvent::Message {
-                from: from_id.to_string(),
-                to: "user".to_string(),
-                content: serde_json::json!({
-                    "type": "plan",
-                    "plan": plan
-                })
-                .to_string(),
-                session_id: sid.clone(),
-                run_id: run.clone(),
-                parent_agent_id: None,
-                client_id: None,
-                via: None,
-                via_note: None,
-                images: Vec::new(),
-                offers: Vec::new(),
-            });
-        }
-        AgentOutcome::PlanApproved(plan) => {
-            let _ = events_tx.send(ServerEvent::Message {
-                from: from_id.to_string(),
-                to: "user".to_string(),
-                content: serde_json::json!({
-                    "type": "plan",
-                    "plan": plan
-                })
-                .to_string(),
-                session_id: sid.clone(),
-                run_id: run.clone(),
-                parent_agent_id: None,
-                client_id: None,
-                via: None,
-                via_note: None,
-                images: Vec::new(),
-                offers: Vec::new(),
-            });
-            let _ = events_tx.send(ServerEvent::PlanUpdate {
-                agent_id: from_id.to_string(),
-                plan: plan.clone(),
-                session_id: sid.clone(),
-            });
-        }
-        _ => {}
+    if let AgentOutcome::Plan(plan) | AgentOutcome::PlanApproved(plan) = outcome {
+        let row = ChatMsg {
+            run_id: run.clone(),
+            ..ChatMsg::new(from_id, from_id, "user", plan_row_text(plan))
+        };
+        let _ = events_tx.send(shown_live(row, sid.as_deref(), Vec::new()));
+    }
+    if let AgentOutcome::PlanApproved(plan) = outcome {
+        let _ = events_tx.send(ServerEvent::PlanUpdate {
+            agent_id: from_id.to_string(),
+            plan: plan.clone(),
+            session_id: sid.clone(),
+        });
     }
     // Always emit an Outcome event so the UI transitions the run from
     // RUNNING to completed and resets status to idle.
@@ -692,6 +517,20 @@ mod turn_error_tests {
     }
 }
 
+/// `words` from `from` to Ling, with nothing else sent.
+#[cfg(test)]
+fn sent_for_tests(from: &str, words: &str) -> Sent {
+    Sent {
+        agent_id: "ling".into(),
+        from: from.into(),
+        words: words.into(),
+        client_id: None,
+        via: None,
+        via_note: None,
+        images: Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod unsaved_tests {
     /// A message that could not be saved is not shown: no live event, and
@@ -704,19 +543,8 @@ mod unsaved_tests {
         let store = crate::state_fs::SessionStore::with_sessions_dir(blocked);
         let tx = crate::engine::event_bus::EventBus::new(8);
         let mut rx = tx.listen();
-        let kept = super::persist_and_emit_with_images(
-            &store,
-            &tx,
-            "ling",
-            ("user", "ling", "hello"),
-            Some("s1"),
-            false,
-            None,
-            (None, None),
-            &[],
-            false,
-        )
-        .await;
+        let sent = super::sent_for_tests("user", "hello");
+        let kept = super::persist_sent(&store, &tx, Some("s1"), &sent, false);
         assert!(!kept, "a failed save reads as kept");
         assert!(
             rx.try_recv().is_err(),
@@ -727,7 +555,7 @@ mod unsaved_tests {
 
 #[cfg(test)]
 mod heard_tests {
-    use super::{heard_mark, persist_and_emit_with_images};
+    use super::{heard_mark, persist_sent, sent_for_tests, Sent};
 
     /// The mark is a person's alone, said aloud: nothing else takes it.
     #[test]
@@ -747,19 +575,11 @@ mod heard_tests {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::state_fs::SessionStore::with_sessions_dir(dir.path().to_path_buf());
         let tx = crate::engine::event_bus::EventBus::new(8);
-        let kept = persist_and_emit_with_images(
-            &store,
-            &tx,
-            "ling",
-            (from, "ling", "bonjour"),
-            Some("s1"),
-            false,
-            None,
-            (via, None),
-            &[],
-            heard,
-        )
-        .await;
+        let sent = Sent {
+            via: via.map(str::to_string),
+            ..sent_for_tests(from, "bonjour")
+        };
+        let kept = persist_sent(&store, &tx, Some("s1"), &sent, heard);
         assert!(kept);
         store.get_chat_history("s1").unwrap()[0].heard
     }
@@ -784,7 +604,7 @@ mod heard_tests {
 
 #[cfg(test)]
 mod via_tests {
-    use super::{persist_and_emit_to_store, persist_and_emit_with_images};
+    use super::{persist_sent, sent_for_tests, Sent};
     use crate::server::ServerEvent;
 
     /// A dequeued hand-off persists and emits through this call with the
@@ -795,20 +615,12 @@ mod via_tests {
         let store = crate::state_fs::SessionStore::with_sessions_dir(dir.path().to_path_buf());
         let tx = crate::engine::event_bus::EventBus::new(8);
         let mut rx = tx.listen();
-        persist_and_emit_to_store(
-            &store,
-            &tx,
-            "ling",
-            "user",
-            "ling",
-            "how many songs?",
-            Some("s1"),
-            false,
-            None,
-            Some("iphone"),
-            Some("Let me check how many songs we have here."),
-        )
-        .await;
+        let sent = Sent {
+            via: Some("iphone".into()),
+            via_note: Some("Let me check how many songs we have here.".into()),
+            ..sent_for_tests("user", "how many songs?")
+        };
+        persist_sent(&store, &tx, Some("s1"), &sent, false);
         match rx.recv().await.unwrap() {
             ServerEvent::Message { via, .. } => assert_eq!(via.as_deref(), Some("iphone")),
             _ => panic!("expected a message event"),
@@ -833,20 +645,12 @@ mod via_tests {
         // The smallest PNG header the keeper accepts as a picture.
         let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
         png.extend_from_slice(&[0u8; 32]);
-        let sent = vec![base64::engine::general_purpose::STANDARD.encode(&png)];
-        persist_and_emit_with_images(
-            &store,
-            &tx,
-            "ling",
-            ("user", "ling", "what is this"),
-            Some("s1"),
-            false,
-            Some("c-1"),
-            (None, None),
-            &sent,
-            false,
-        )
-        .await;
+        let sent = Sent {
+            client_id: Some("c-1".into()),
+            images: vec![base64::engine::general_purpose::STANDARD.encode(&png)],
+            ..sent_for_tests("user", "what is this")
+        };
+        persist_sent(&store, &tx, Some("s1"), &sent, false);
         let rows = store.get_chat_history("s1").unwrap();
         assert_eq!(rows[0].images.len(), 1, "the row keeps the picture");
         let want = crate::state_fs::session_images::url("s1", &rows[0].images[0]);

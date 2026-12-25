@@ -1,8 +1,8 @@
 import { appLabel } from '../../apps/appLabel.mts';
 import { APPS_GROUP } from '../../lib/settingsSections.mts';
-import type { SkillInfoFull } from '../../types.ts';
+import type { SkillInfo } from '../../types.ts';
 
-export function appSettingsEntries(skills: readonly SkillInfoFull[]) {
+export function appSettingsEntries(skills: readonly SkillInfo[]) {
   return skills.flatMap(({ name, app }) => {
     if (app?.launcher !== 'web' || !app.settings) return [];
     const segments = app.settings.split('/');

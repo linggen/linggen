@@ -1,5 +1,5 @@
 //! The HTTP surface, one file per area. `router` puts them together; the
-//! LAN gate is layered on by `prepare_server`.
+//! LAN gate is layered on by `start_server`.
 
 mod apps;
 mod chat;

@@ -14,11 +14,10 @@ use crate::support::{text, tool, Setup, World};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
-/// A page holding a talk in `sid`, at `app` or at home.
+/// A page holding a talk in `sid`.
 struct Page<'w> {
     w: &'w World,
     sid: String,
-    app: Option<&'static str>,
     /// What OPEN answered.
     opened: Value,
 }
@@ -30,7 +29,6 @@ impl<'w> Page<'w> {
         Page {
             w,
             sid: sid.to_string(),
-            app,
             opened,
         }
     }
@@ -1732,7 +1730,6 @@ async fn a_reconnect_never_waits_on_a_long_call() {
     let second = Page {
         w: &w,
         sid: sid.clone(),
-        app: Some("bench"),
         opened,
     };
     assert_eq!(

@@ -192,7 +192,7 @@ pub(super) fn drop_leading_results(history: &mut Vec<ChatMessage>) {
     history.drain(..orphans);
 }
 
-fn cut(text: &str, max: usize) -> String {
+pub(super) fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
     }
@@ -216,23 +216,9 @@ mod tests {
 
     fn row(from: &str, to: &str, content: &str, obs: bool) -> ChatMsg {
         ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: "ling".into(),
-            from_id: from.into(),
-            to_id: to.into(),
-            content: content.into(),
             timestamp: 0,
             is_observation: obs,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("ling", from, to, content)
         }
     }
     fn call(name: &str) -> ChatMsg {

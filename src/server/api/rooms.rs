@@ -217,7 +217,7 @@ pub(crate) async fn token_usage_api(State(state): State<Arc<ServerState>>) -> im
 }
 
 /// Proxy linggen.dev room APIs — forwards GET/POST/PATCH/DELETE to /api/rooms/*.
-/// Uses the API token from remote.toml for auth. Public endpoints
+/// Uses the account's token for auth. Public endpoints
 /// (`GET /api/rooms/public`, `GET /api/rooms/preview/...`) are reachable
 /// without login by falling back to the default relay URL.
 pub(crate) async fn proxy_rooms(

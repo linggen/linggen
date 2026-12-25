@@ -313,7 +313,6 @@ async fn run_at(
         crate::server::chat::run_session_turn(
             &ctx,
             &mut engine,
-            &state.manager,
             cap,
             (crate::engine::turn_place::entrance::LiveState::ReadAtTheDoor, crate::server::chat::ModelBy::TheDoorBeforeTheTurn),
         )

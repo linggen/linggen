@@ -143,23 +143,8 @@ pub(crate) async fn compact_session(
     let text = text?;
     let summary = compaction::summary_row_text(span.len(), &text);
     let row = ChatMsg {
-        run_id: None,
-        via: None,
-        via_note: None,
-        agent_id: models.summarizer_id.clone(),
-        from_id: COMPACTION_SENDER.to_string(),
-        to_id: "user".to_string(),
-        content: summary.clone(),
         timestamp: rows[cut].timestamp,
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
-        place: None,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new(models.summarizer_id.clone(), COMPACTION_SENDER, "user", summary.clone())
     };
     let mut applied = false;
     let edited = store.edit_chat_history(session_id, |now| {
@@ -241,23 +226,8 @@ mod tests {
 
     fn row(from: &str, content: &str) -> ChatMsg {
         ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: "ling".into(),
-            from_id: from.into(),
-            to_id: "user".into(),
-            content: content.into(),
             timestamp: 0,
-            is_observation: false,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("ling", from, "user", content)
         }
     }
 

@@ -4,6 +4,7 @@
 //! never outlives the engine that ran it.
 use crate::engine::events::{BackgroundTask, ServerEvent};
 use crate::server::resident::Origin;
+use crate::state_fs::sessions::ChatMsg;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -394,19 +395,13 @@ async fn tell_in_place(
     let _place = super::chat::turn_place::keep_in_day(&state.manager, &session, &told_at);
     match mark {
         Some((mark, kept)) => {
-            let persisted = super::chat::helpers::persist_and_emit_with_images(
-                &state.manager.global_sessions,
-                &state.events_tx,
-                &agent,
-                (&sender, &agent, &notice),
-                Some(&session),
-                false,
-                Some(&mark),
-                (None, None),
-                &[],
-                false,
-            )
-            .await;
+            let row = ChatMsg {
+                client_id: Some(mark),
+                ..ChatMsg::new(&*agent, &*sender, &*agent, &*notice)
+            };
+            let stores = (state.manager.global_sessions, &state.events_tx);
+            let persisted =
+                super::chat::helpers::keep_and_show(stores, Some(&session), row, Vec::new());
             // Not kept: no turn either, so a retry never runs it twice.
             if !persisted {
                 return;
@@ -414,19 +409,9 @@ async fn tell_in_place(
             let _ = kept.send(());
         }
         None => {
-            super::chat::helpers::persist_and_emit_message(
-                &state.manager,
-                &state.events_tx,
-                &root,
-                &agent,
-                &sender,
-                &agent,
-                &notice,
-                Some(&session),
-                false,
-                None,
-            )
-            .await;
+            let row = ChatMsg::new(&*agent, &*sender, &*agent, &*notice);
+            let (manager, events) = (&state.manager, &state.events_tx);
+            super::chat::helpers::show_and_keep(manager, events, Some(&session), row).await;
         }
     }
     drop(gate);
@@ -505,7 +490,6 @@ async fn tell_in_place(
     super::chat::run_session_turn(
         &ctx,
         &mut engine,
-        &state.manager,
         cap,
         (live_state, model_by),
     )

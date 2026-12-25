@@ -7,8 +7,7 @@
 
 use crate::engine::agent::{AgentManager, COMPANION_AGENT_ID, LEAD_AGENT_ID};
 use crate::engine::model_choice::Choice;
-use crate::engine::skill::Skill;
-use crate::state_fs::sessions::{SessionMember, SessionMeta};
+use crate::state_fs::sessions::SessionMember;
 
 // The members of a session, and the one writer of a member's kept model,
 // live in the engine (`engine::session_members`): the engine's mid-call
@@ -239,6 +238,8 @@ pub(crate) fn is_companion(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::skill::Skill;
+    use crate::state_fs::sessions::SessionMeta;
 
     /// The model the summary of a compaction names for `member`.
     async fn said_for(

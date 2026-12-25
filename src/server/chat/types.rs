@@ -154,12 +154,11 @@ pub(crate) struct CompactConfigRequest {
     pub(super) session_id: Option<String>,
     /// Override the auto-compaction trigger fraction of `context_window_tokens`.
     /// Default is the window less a headroom (`compaction::trigger_tokens`).
-    /// Range 0.1–0.99. Null or absent clears the override
-    /// (falls back to default). Out-of-range values are clamped.
+    /// Range 0.1–0.99, clamped. Null or absent keeps what is set.
     pub(super) threshold: Option<f32>,
     /// Per-session hint passed to the summarization model whenever auto-compact
-    /// fires on this session. Null/absent clears the hint (auto-compact passes
-    /// `None`, matching default behavior).
+    /// fires on this session. Null or absent keeps what is set; an empty
+    /// string clears it.
     pub(super) focus: Option<String>,
 }
 

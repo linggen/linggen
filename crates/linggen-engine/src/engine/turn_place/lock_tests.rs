@@ -213,8 +213,8 @@ const LOOP_CALLERS: &[(&str, usize, &str)] = &[
     ("src/server/chat/runtime.rs", 1, "the chat's wrapper itself"),
     (
         "src/server/chat/skill_dispatch.rs",
-        2,
-        "a slash command's and a trigger's run, in run_session_turn",
+        1,
+        "a started skill's run, in run_session_turn",
     ),
     (
         "src/server/chat/structured.rs",

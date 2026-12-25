@@ -239,8 +239,6 @@ async fn fetch_ling_mem_health(url: &str) -> Option<String> {
     }
     #[derive(serde::Deserialize)]
     struct HealthData {
-        #[allow(dead_code)]
-        status: String,
         version: String,
     }
 

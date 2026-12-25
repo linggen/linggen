@@ -1,5 +1,5 @@
 //! Everything the daemon runs beside the HTTP server: the loops, watchers
-//! and pre-warms `prepare_server` starts once the state exists.
+//! and pre-warms `start_server` starts once the state exists.
 
 use super::{api, milestones, resident, rtc, yinyue_moments, ServerState};
 use crate::engine::agent::AgentEvent;
@@ -14,7 +14,6 @@ pub(super) type AgentEvents = mpsc::UnboundedReceiver<(AgentEvent, Option<String
 pub(super) fn spawn_background_tasks(
     state: &Arc<ServerState>,
     pet_enabled: bool,
-    idle_shutdown_secs: Option<u64>,
     agent_events_rx: AgentEvents,
 ) {
     flush_token_usage(state);
@@ -27,12 +26,6 @@ pub(super) fn spawn_background_tasks(
     connect_mcp_servers(state);
     spawn_chatgpt_catalog(state);
     spawn_cloud_models(state);
-    // Memory lives in this process, and other tools on the machine use it
-    // whether or not a Linggen window is open — so the engine stays up. App
-    // shells before 2.3 still pass the flag; it is accepted and ignored.
-    if idle_shutdown_secs.is_some_and(|t| t > 0) {
-        info!("--idle-shutdown-secs is ignored: the engine hosts memory and stays up");
-    }
     super::event_log::spawn(state);
     tokio::spawn(bridge_agent_events(state.clone(), agent_events_rx));
     tokio::spawn(
@@ -54,9 +47,7 @@ pub(super) fn spawn_background_tasks(
     tokio::spawn(super::met_watch::watch_loop(state.clone()));
     sweep_stale_runs(state);
 
-    // Spawn remote relay tasks (heartbeat + offer polling) if remote.toml exists.
-    // One-time cleanup of the retired remote.toml (its token was a second copy
-    // of the account credential and drifted; see account::migrate_remote_toml).
+    // An old remote.toml gives its token to account.toml and goes.
     crate::account::migrate_remote_toml();
     // Who is new on this Mac, settled before anything else asks
     // (`server::welcome`): the app's gate signs a newcomer in before the
