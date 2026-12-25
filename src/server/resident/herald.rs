@@ -22,7 +22,6 @@
 
 use super::triggers::{ask_still_pending, error_announce_allowed, user_sees, Sight};
 use super::*;
-use std::collections::HashMap;
 use std::sync::Mutex;
 
 /// The closed set of notices about Ling's work.

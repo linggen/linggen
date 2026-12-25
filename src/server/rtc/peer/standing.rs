@@ -30,6 +30,7 @@ impl PeerStanding {
     }
 
     /// The standing last resolved.
+    #[cfg(test)]
     pub(super) fn resolved(&self) -> &Standing {
         &self.standing
     }
