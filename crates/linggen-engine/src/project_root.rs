@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 /// Walk up from `path` looking for a `.git` directory or file (worktrees),
-/// never above `$HOME` (see [`project_ancestors`]). Home itself is never a
+/// never above `$HOME` (see [`project_ancestors_within`]). Home itself is never a
 /// project root (a dotfiles repo there would claim everything below).
 ///
 /// The one place the engine finds a project root: the permission card and a
@@ -28,14 +28,9 @@ fn git_root_within(path: &Path, home: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// The directories a project walk from `path` may read: `path` and its
-/// ancestors, ending at `$HOME` when `path` is under it — nothing above the
+/// ancestors, ending at `home` when `path` is under it — nothing above the
 /// person's home is ever read (a repo or a CLAUDE.md there belongs to
 /// someone else's tree). A path outside home walks to the filesystem root.
-pub fn project_ancestors(path: &Path) -> Vec<&Path> {
-    let home = dirs::home_dir();
-    project_ancestors_within(path, home.as_deref())
-}
-
 pub(crate) fn project_ancestors_within<'a>(path: &'a Path, home: Option<&Path>) -> Vec<&'a Path> {
     let all = path.ancestors();
     let Some(home) = home.and_then(|h| home_forms(h).into_iter().find(|f| path.starts_with(f)))

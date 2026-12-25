@@ -339,6 +339,7 @@ impl AgentEngine {
     /// The persona prompt, in this order: soul (identity + body) → where
     /// the agent is → the skills it may take up → the active skill.
     /// A mission frame keeps its own shape ([`Self::mission_prompt`]).
+    #[cfg(test)]
     pub(crate) fn system_prompt(&self) -> String {
         self.system_prompt_for(self.allowed_tool_names().as_ref())
     }

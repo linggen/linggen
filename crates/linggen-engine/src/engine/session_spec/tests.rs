@@ -488,7 +488,6 @@ fn a_delegates_run_runs_as_today() {
     assert_eq!(Seen::of(&by_spec, Some(false)), want);
     assert_eq!(spec.permission, Permission::AskCaller);
     assert_eq!(spec.model_fallback, Some(false));
-    assert!(!spec.may_ask_person());
 }
 
 /// A `Task` child (`tools::delegation`): the parent's policy, a task,

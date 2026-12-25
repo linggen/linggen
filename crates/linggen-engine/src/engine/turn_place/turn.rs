@@ -222,6 +222,7 @@ impl AgentEngine {
     }
 
     /// The settings of the running turn, as it was started.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn turn_settings(&self) -> TurnSettings {
         TurnSettings {
             person_spoke: self.tools.builtins.person_spoke,

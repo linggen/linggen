@@ -290,9 +290,3 @@ async fn leaving_puts_back_another_skills_tool_of_the_same_name() {
     assert_eq!(back.skill_name.as_deref(), Some("zz-other"));
     assert_eq!(back.skill_dir.as_deref(), Some(other.as_path()));
 }
-
-fn engine_in(sid: &str) -> AgentEngine {
-    let mut engine = engine();
-    engine.tools.builtins.set_session_id(Some(sid.to_string()));
-    engine
-}

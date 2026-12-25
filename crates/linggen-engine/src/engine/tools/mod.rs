@@ -35,7 +35,6 @@ pub(crate) use search_exec::kill_process_group;
 // The project walk lives in `crate::project_root`; these are the names its
 // callers here already use.
 pub use crate::project_root::find_git_root as search_exec_find_git_root;
-pub use crate::project_root::project_ancestors;
 pub(crate) use crate::project_root::project_ancestors_within;
 pub use tool_helpers::{canonical_tool_name, canonical_tool_names};
 pub(crate) use tool_helpers::full_tool_schema_entries;

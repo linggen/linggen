@@ -35,6 +35,7 @@ pub fn due(snap: &Snapshot, now: u64) -> bool {
 /// [snap] brought up to date from [src]: the version, then the list under
 /// it, then each family's move to a newer model that answers. Every failed
 /// read keeps what there was.
+#[cfg(test)]
 pub async fn refresh(snap: Snapshot, src: &Sources<'_>, now: u64) -> Snapshot {
     let snap = refresh_version(snap, src.listing, now).await;
     refresh_models(snap, src.backend, src.prober, now).await

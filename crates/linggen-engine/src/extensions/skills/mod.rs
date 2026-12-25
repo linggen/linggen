@@ -641,15 +641,6 @@ impl SkillLoader {
         let skills = self.skills.lock().await;
         skills.values().cloned().collect()
     }
-
-    /// Test helper: seed the internal skill map so integration tests in
-    /// other modules (e.g. `engine::memory::dispatch`) can exercise paths
-    /// that require an installed skill without going through the full
-    /// `load_all` directory-scan flow.
-    #[cfg(test)]
-    pub(crate) async fn insert_for_test(&self, skill: Skill) {
-        self.skills.lock().await.insert(skill.name.clone(), skill);
-    }
 }
 
 /// Hand the world the skills that declare a line, so a turn reads them
