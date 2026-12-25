@@ -712,6 +712,7 @@ pub fn tool_action_tier(tool: &str) -> PermissionMode {
 /// The caller (tool_exec) decides what to do with `NeedsPrompt`: prompt the
 /// user if `session_perms.interactive`, otherwise treat as permission-needed
 /// (pause/fail) for missions and consumer sessions.
+#[cfg(any(test, feature = "test-support"))]
 pub fn check_permission(
     tool: &str,
     bash_command: Option<&str>,
