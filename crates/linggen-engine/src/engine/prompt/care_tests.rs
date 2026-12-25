@@ -127,7 +127,7 @@ fn no_soul_says_otherwise() {
 #[test]
 fn it_is_short_and_a_voice_keeps_it_whole() {
     assert!(
-        CARE.split_whitespace().count() <= 330,
+        CARE.split_whitespace().count() <= 350,
         "{} words",
         CARE.split_whitespace().count()
     );
