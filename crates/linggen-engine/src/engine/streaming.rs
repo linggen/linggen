@@ -5,6 +5,7 @@ use crate::engine::model_choice::FallbackReason;
 use crate::engine::render::normalize_tool_path_arg;
 use crate::engine::spend::CallSpend;
 use crate::message::ChatMessage;
+use crate::provider::models::StreamChunk;
 use anyhow::Result;
 use std::collections::HashSet;
 use std::path::Path;
@@ -196,12 +197,45 @@ pub(crate) fn has_write_path_conflicts(actions: &[(&str, &serde_json::Value)], c
 // AgentEngine model streaming methods
 // ---------------------------------------------------------------------------
 
+/// What waiting for a model's next chunk came to.
+enum Next {
+    Chunk(StreamChunk),
+    /// The stream is over.
+    Ended,
+    /// The person's message cuts in (Steer).
+    Steered,
+}
+
 impl AgentEngine {
     /// App product for per-app usage attribution on the Linggen Cloud proxy
     /// (X-Linggen-App): what the session's bound skill declares as its
     /// `product`. Everything else meters the shared 'linggen' bucket.
     pub(crate) fn app_product(&self) -> Option<&str> {
         self.active_skill.as_ref()?.product.as_deref()
+    }
+
+    /// The next chunk of a model's stream. A cancel or a Steer must not wait
+    /// out the rest of it — a long silent thinking phase is exactly when the
+    /// stop button gets pressed — so both are looked for between chunks, not
+    /// only when one happens to arrive.
+    async fn next_chunk<S>(&self, stream: &mut S) -> Result<Next>
+    where
+        S: tokio_stream::Stream<Item = Result<StreamChunk>> + Unpin,
+    {
+        loop {
+            if self.is_cancelled().await {
+                anyhow::bail!("run cancelled");
+            }
+            if self.tools.builtins.steer_pending() {
+                return Ok(Next::Steered);
+            }
+            let wait = std::time::Duration::from_millis(250);
+            match tokio::time::timeout(wait, TokioStreamExt::next(stream)).await {
+                Ok(Some(chunk)) => return Ok(Next::Chunk(chunk?)),
+                Ok(None) => return Ok(Next::Ended),
+                Err(_) => continue,
+            }
+        }
     }
 
     /// Stream model output with thinking-token forwarding.
@@ -216,7 +250,6 @@ impl AgentEngine {
         messages: &[ChatMessage],
         spent: &mut CallSpend,
     ) -> Result<StreamResult> {
-        use crate::provider::models::StreamChunk;
         let session_effort = self.session_effort();
         let effort = self.effort_ask(session_effort.as_deref());
         self.tell_if_effort_held_back(model_id, &effort).await;
@@ -231,31 +264,15 @@ impl AgentEngine {
         let mut steered = false;
         let mut cut = false;
 
-        'stream: loop {
-            // A user cancel must not wait out the rest of the stream — a long
-            // silent thinking phase is exactly when the stop button gets
-            // pressed, so poll the flag between chunks rather than only when
-            // one happens to arrive.
-            let chunk_result = loop {
-                if self.is_cancelled().await {
-                    anyhow::bail!("run cancelled");
-                }
-                if self.tools.builtins.steer_pending() {
+        loop {
+            let chunk = match self.next_chunk(&mut stream).await? {
+                Next::Chunk(chunk) => chunk,
+                Next::Ended => break,
+                Next::Steered => {
                     steered = true;
-                    break 'stream;
-                }
-                match tokio::time::timeout(
-                    std::time::Duration::from_millis(250),
-                    TokioStreamExt::next(&mut stream),
-                )
-                .await
-                {
-                    Ok(Some(result)) => break result,
-                    Ok(None) => break 'stream, // stream ended
-                    Err(_) => continue,        // no chunk yet — re-check cancel
+                    break;
                 }
             };
-            let chunk = chunk_result?;
             match chunk {
                 StreamChunk::Token(token) => {
                     accumulated.push_str(&token);
@@ -319,8 +336,6 @@ impl AgentEngine {
         tools: Vec<serde_json::Value>,
         spent: &mut CallSpend,
     ) -> Result<StreamResult> {
-        use crate::provider::models::StreamChunk;
-
         let session_effort = self.session_effort();
         let effort = self.effort_ask(session_effort.as_deref());
         self.tell_if_effort_held_back(model_id, &effort).await;
@@ -343,29 +358,15 @@ impl AgentEngine {
         let mut steered = false;
         let mut cut = false;
 
-        'stream: loop {
-            // Same cancel-poll as stream_with_thinking_model: a stop must not
-            // wait for the next chunk of a long silent thinking phase.
-            let chunk_result = loop {
-                if self.is_cancelled().await {
-                    anyhow::bail!("run cancelled");
-                }
-                if self.tools.builtins.steer_pending() {
+        loop {
+            let chunk = match self.next_chunk(&mut stream).await? {
+                Next::Chunk(chunk) => chunk,
+                Next::Ended => break,
+                Next::Steered => {
                     steered = true;
-                    break 'stream;
-                }
-                match tokio::time::timeout(
-                    std::time::Duration::from_millis(250),
-                    TokioStreamExt::next(&mut stream),
-                )
-                .await
-                {
-                    Ok(Some(result)) => break result,
-                    Ok(None) => break 'stream, // stream ended
-                    Err(_) => continue,        // no chunk yet — re-check cancel
+                    break;
                 }
             };
-            let chunk = chunk_result?;
             match chunk {
                 StreamChunk::Token(token) => {
                     accumulated_text.push_str(&token);
