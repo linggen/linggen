@@ -30,7 +30,7 @@ mod search_exec;
 mod tool_helpers;
 mod write_tools;
 
-pub(crate) use delegation::{run_delegation, DelegationCancelled, TaskArgs};
+pub(crate) use delegation::{run_delegation, Delegation, DelegationCancelled, TaskArgs};
 pub(crate) use search_exec::kill_process_group;
 // The project walk lives in `crate::project_root`; these are the names its
 // callers here already use.
