@@ -107,16 +107,6 @@ impl MemError {
         }
     }
 
-    /// The LAN gate's refusal — a caller off this machine without a paired
-    /// device token. Distinct from `bad_request` so a client can tell "you may
-    /// not" from "you asked wrong".
-    pub fn unauthorized(msg: impl Into<String>) -> Self {
-        Self {
-            code: ErrorCode::Unauthorized,
-            message: msg.into(),
-        }
-    }
-
     /// A caller the gate let in that still may not do this — a paired device
     /// asking to change how this machine listens. Only this machine may.
     pub fn forbidden(msg: impl Into<String>) -> Self {

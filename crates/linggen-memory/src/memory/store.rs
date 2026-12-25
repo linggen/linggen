@@ -24,7 +24,7 @@ use lancedb::{
     connect,
     query::{ExecutableQuery, QueryBase},
     table::NewColumnTransform,
-    Connection, DistanceType, Table,
+    Connection, Table,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -894,19 +894,6 @@ fn escape_sql(s: &str) -> String {
     s.replace('\'', "''")
 }
 
-/// Empirical cosine-distribution reference from the Qwen3-Embedding-0.6B
-/// retune (`embed::tests::dedup_threshold_probe`, 2026-05-15): reworded
-/// restatements scored 0.78–0.97, related-but-distinct facts 0.53–0.65.
-///
-/// **No longer an automatic dedup/merge gate.** Cosine cannot separate a
-/// restatement from a single-token *contradiction* ("cat is male" vs
-/// "cat is female" both score ~0.9) — using it to merge silently
-/// corrupts a user fact. Mechanical dedup is now **exact-content** only
-/// (see [`MemoryStore::insert_with_dedup`]); fuzzy "same fact?" is LLM
-/// judgment (the Reconcile contract, `linggen/doc/memory-spec.md` § Dream).
-/// Retained as a relevance reference and for the tuning probe.
-pub const DEDUP_SIMILARITY_THRESHOLD: f32 = 0.75;
-
 /// Outcome of [`MemoryStore::insert_with_dedup`]. Either the candidate was
 /// inserted as a new row, or it collapsed into an existing one.
 #[derive(Debug, Clone)]
@@ -1598,100 +1585,14 @@ impl MemoryStore {
             .context("counting filtered rows in memory table")
     }
 
-    /// Nearest-neighbor search over `vector`, constrained by `filters`.
-    ///
-    /// Returns up to `limit` facts sorted by vector similarity (closest
-    /// first). Rows with null vectors are never returned — they wouldn't
-    /// have a similarity score.
-    ///
-    /// Thin wrapper around [`Self::search_scored`] that drops the per-row
-    /// score. Callers that want to gate on similarity should use
-    /// `search_scored` directly.
-    pub async fn search(
-        &self,
-        query_vec: &[f32],
-        filters: &Filters,
-        limit: usize,
-    ) -> Result<Vec<Memory>> {
-        let scored = self.search_scored(query_vec, filters, limit, None).await?;
-        Ok(scored.into_iter().map(|(f, _)| f).collect())
-    }
-
-    /// Nearest-neighbor search that also returns the cosine similarity of
-    /// each row against the query, with an optional `min_score` floor that
-    /// drops rows below the threshold.
-    ///
-    /// Score range is `[-1.0, 1.0]` (cosine of unit-normalized embeddings,
-    /// effectively `[0.0, 1.0]` in practice for Qwen3-Embedding-0.6B outputs). A
-    /// `min_score` of `Some(0.5)` keeps moderately-relevant hits and drops
-    /// noise; `None` disables filtering. Computed post-fetch from the
-    /// stored vectors — same arithmetic as the dedup path.
-    pub async fn search_scored(
-        &self,
-        query_vec: &[f32],
-        filters: &Filters,
-        limit: usize,
-        min_score: Option<f32>,
-    ) -> Result<Vec<(Memory, f32)>> {
-        if query_vec.len() != super::schema::VECTOR_DIM as usize {
-            return Err(anyhow!(
-                "query vector has len {} but schema dim is {}",
-                query_vec.len(),
-                super::schema::VECTOR_DIM
-            ));
-        }
-
-        // Pin lancedb's metric to Cosine so its top-K selection and
-        // ordering match the `cosine_similarity` we recompute post-fetch
-        // (and the dedup threshold). lancedb defaults to L2; for the
-        // unit-normalized Qwen3 embeddings L2 and Cosine rank identically,
-        // so this is a no-op behaviorally — but it makes the absence of a
-        // post-fetch re-sort correct by construction rather than by the
-        // normalization coincidence. Safe here because no ANN index is
-        // trained (flat search), so there is no index metric to mismatch;
-        // revisit if an IVF/PQ index is added.
-        let mut q = self
-            .table
-            .vector_search(query_vec.to_vec())
-            .context("starting vector search")?
-            // Of the row's two vectors, the text's.
-            .column("vector")
-            .distance_type(DistanceType::Cosine)
-            .limit(limit);
-
-        if let Some(sql) = self.sql(&filters) {
-            q = q.only_if(sql);
-        }
-
-        let mut facts = self.collect_query(q).await?;
-        apply_origin_filter(&mut facts, filters.origin);
-
-        let mut scored: Vec<(Memory, f32)> = facts
-            .into_iter()
-            .map(|f| {
-                let score = f
-                    .vector
-                    .as_ref()
-                    .map(|v| cosine_similarity(query_vec, v))
-                    .unwrap_or(0.0);
-                (f, score)
-            })
-            .collect();
-
-        if let Some(threshold) = min_score {
-            scored.retain(|(_, score)| *score >= threshold);
-        }
-        Ok(scored)
-    }
-
     /// Fetch the full filtered row set and pair each with its cosine
     /// similarity to `query_vec` — the candidate pool for hybrid retrieval.
     ///
-    /// Unlike [`Self::search_scored`] this does **not** push a top-K limit
-    /// into LanceDB: BM25 (the lexical half of hybrid search, computed by the
-    /// caller) needs the whole corpus for its document-frequency / average-
-    /// length statistics, and a keyword-only match must remain a candidate
-    /// even when its cosine would rank it well outside the vector top-K.
+    /// No top-K limit is pushed into LanceDB: BM25 (the lexical half of
+    /// hybrid search, computed by the caller) needs the whole corpus for its
+    /// document-frequency / average-length statistics, and a keyword-only
+    /// match must remain a candidate even when its cosine would rank it well
+    /// outside the vector top-K.
     /// Rows with a null vector get cosine `0.0` (they can still be lexical
     /// hits). Same flat-scan posture as [`Self::list`]; revisit past ~100k
     /// rows.
@@ -1771,9 +1672,8 @@ impl MemoryStore {
     /// return a random row, and page 1 of a store larger than the page size
     /// would be a random page sorted among itself, not the global newest.
     /// So we fetch the FULL filtered set, sort, then slice the
-    /// `[offset .. offset+limit]` window. For v0.1 row counts this is fine
-    /// (same posture as `core_facts`); revisit with a DB-side sort if files
-    /// grow past ~100k rows.
+    /// `[offset .. offset+limit]` window. Revisit with a DB-side sort if
+    /// files grow past ~100k rows.
     pub async fn list(
         &self,
         filters: &Filters,
@@ -2400,27 +2300,6 @@ impl MemoryStore {
             .context("pruning old versions")?;
 
         Ok(())
-    }
-
-    /// All `tier='core'` facts — the always-load identity/preference set.
-    ///
-    /// No vector, no similarity gate, no pagination cap: core is the small
-    /// durable set surfaced eagerly on every turn, so it's read whole rather
-    /// than retrieved. Filters by `tier = 'core'` in SQL (no LanceDB row
-    /// limit — `list`'s over-fetch math can't express "unbounded"), then
-    /// sorts newest-first in process to match `list`'s default order.
-    pub async fn core_facts(&self, account: AccountScope) -> Result<Vec<Memory>> {
-        let filters = Filters {
-            tier: Some(Tier::Core),
-            ..Filters::of(account)
-        };
-        let mut q = self.table.query();
-        if let Some(sql) = self.sql(&filters) {
-            q = q.only_if(sql);
-        }
-        let mut facts = self.collect_query(q).await?;
-        facts.sort_by(|a, b| b.activity_timestamp().cmp(&a.activity_timestamp()));
-        Ok(facts)
     }
 
     /// Count the rows matching `predicate`, delete them, and return that
@@ -3463,6 +3342,12 @@ mod tests {
         assert_eq!(unjudged[0].content, "late");
     }
 
+    /// The rows a search by meaning alone (no words) hands back, best first.
+    async fn nearest(store: &MemoryStore, query: &[f32], filters: &Filters, limit: usize) -> Vec<Memory> {
+        let ask = crate::memory::Ask::new(query, "", limit, crate::memory::Bar::asked(None));
+        store.hybrid_scored(&ask, filters).await.unwrap().into_iter().map(|h| h.memory).collect()
+    }
+
     #[tokio::test]
     async fn search_returns_nearest_first() {
         let (store, _dir) = fresh_store().await;
@@ -3485,7 +3370,7 @@ mod tests {
         // Query pointing along `a`'s direction → cosine 1.0 with `a`,
         // 0.0 with `b`/`c` → `a` ranks first.
         let query = unit_vec_at(0);
-        let results = store.search(&query, &Filters::default(), 3).await.unwrap();
+        let results = nearest(&store, &query, &Filters::default(), 3).await;
 
         assert_eq!(results.len(), 3);
         assert_eq!(results[0].content, "a");
@@ -3507,7 +3392,7 @@ mod tests {
         store.insert(&facts).await.unwrap();
 
         let query = unit_vec_at(0);
-        let results = store.search(&query, &Filters::default(), 3).await.unwrap();
+        let results = nearest(&store, &query, &Filters::default(), 3).await;
         assert_eq!(results.len(), 3);
     }
 
@@ -3526,17 +3411,11 @@ mod tests {
         store.insert(&[in_ctx, other]).await.unwrap();
 
         let query = vec![0.3; VECTOR_DIM as usize];
-        let results = store
-            .search(
-                &query,
-                &Filters {
-                    apps: vec!["dj".into()],
-                    ..Default::default()
-                },
-                10,
-            )
-            .await
-            .unwrap();
+        let dj = Filters {
+            apps: vec!["dj".into()],
+            ..Default::default()
+        };
+        let results = nearest(&store, &query, &dj, 10).await;
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].content, "in-ctx");
     }
@@ -3545,9 +3424,10 @@ mod tests {
     async fn search_rejects_wrong_dim() {
         let (store, _dir) = fresh_store().await;
         let err = store
-            .search(&[0.0; 100], &Filters::default(), 1)
+            .scored_candidates(&[0.0; 100], &Filters::default())
             .await
-            .unwrap_err();
+            .err()
+            .unwrap();
         assert!(err.to_string().contains(&format!("dim is {VECTOR_DIM}")));
     }
 
@@ -4226,25 +4106,6 @@ mod tests {
         assert!(renewed.updated_at.is_some());
     }
 
-    // ── core_facts tests ───────────────────────────────────────────────────
-
-    #[tokio::test]
-    async fn core_facts_returns_only_core_tier() {
-        let (store, _dir) = fresh_store().await;
-
-        let mut core1 = make_fact("identity bit", MemoryType::Fact);
-        core1.tier = Tier::Core;
-        let mut core2 = make_fact("preference bit", MemoryType::Preference);
-        core2.tier = Tier::Core;
-        let semantic = make_fact("retrieval pool bit", MemoryType::Learned); // default Semantic
-
-        store.insert(&[core1, core2, semantic]).await.unwrap();
-
-        let core = store.core_facts(AccountScope::Home(None)).await.unwrap();
-        assert_eq!(core.len(), 2);
-        assert!(core.iter().all(|f| f.tier == Tier::Core));
-    }
-
     // ── insert_with_dedup tests ────────────────────────────────────────────
 
     /// Unit vector with a single 1.0 at `idx`; cosine similarity with its
@@ -4614,14 +4475,14 @@ mod tests {
         }
 
         let probe = unit_vec_at(3);
-        let before = store.search(&probe, &Filters::default(), 1).await.unwrap();
+        let before = nearest(&store, &probe, &Filters::default(), 1).await;
 
         store
             .optimize_storage(chrono::Duration::days(2))
             .await
             .unwrap();
 
-        let after = store.search(&probe, &Filters::default(), 1).await.unwrap();
+        let after = nearest(&store, &probe, &Filters::default(), 1).await;
         assert_eq!(after.len(), 1);
         assert_eq!(after[0].id, before[0].id);
     }

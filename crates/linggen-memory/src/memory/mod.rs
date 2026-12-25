@@ -34,6 +34,5 @@ pub use schema::{
 pub use scope::RecallScope;
 pub use store::{
     AccountScope, Filters, InsertOutcome, MemoryPatch, MemoryStore, ScopeWeigher, SortOrder,
-    DEDUP_SIMILARITY_THRESHOLD,
 };
 pub use types::{LastWriter, Memory, MemoryType, Origin, ParseEnumError, Status, Tier};

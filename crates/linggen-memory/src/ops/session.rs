@@ -763,7 +763,7 @@ mod tests {
             rule("proj", "/Users/alex/w/linggen", Some("a project's rule")),
             rule("app", "/Users/alex/.linggen/skills/dj", Some("an app's rule")),
         ];
-        let (shown, block, skipped) = render_reach(rows, &IndexOf::Global(&home));
+        let (_, block, skipped) = render_reach(rows, &IndexOf::Global(&home));
         assert_eq!(skipped, 0);
         assert_eq!(shown_dirs(&block), ["reply in Chinese", "workspace rule"], "{block}");
         // The person's rows first, then `~/w`; no project's, no app's.

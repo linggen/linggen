@@ -26,7 +26,6 @@ pub mod state;
 
 pub use state::{ReplicaFile, Role};
 
-use std::sync::Arc;
 use std::time::Duration;
 
 /// How often a replica pulls when nothing asks sooner.
@@ -151,6 +150,3 @@ async fn sync_and_report_warmup(
     pull::pull_all(state).await;
     None
 }
-
-/// For tests and handlers that only need the shared handle.
-pub type SharedReplica = Arc<Replica>;

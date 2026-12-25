@@ -279,13 +279,12 @@ const UNFILTERED: &[(&str, &str)] = &[
 /// the reads above.
 #[test]
 fn every_read_of_rows_passes_the_fitted_scope() {
-    const READS: [&str; 7] = [
+    const READS: [&str; 6] = [
         "store.get(",
         "episodic.get(",
         ".count().await",
         "ids_where(None)",
         "distinct_accounts()",
-        "core_facts(",
         "count_expired(",
     ];
     for (file, line) in lines() {
