@@ -1,5 +1,5 @@
 // Room tool presets and the permission ladder they map onto.
-import type { SkillInfoFull } from '../../types';
+import type { SkillInfo } from '../../types';
 
 export const TOOL_PRESETS: Record<string, string[]> = {
   chat: [],
@@ -27,10 +27,10 @@ export function permLevelForTools(tools: string[]): number {
   return PERM_LEVEL.chat;
 }
 
-export const skillPermLevel = (skill: SkillInfoFull | undefined): number =>
+export const skillPermLevel = (skill: SkillInfo | undefined): number =>
   PERM_LEVEL[skill?.permission?.mode ?? 'chat'] ?? 0;
 
 /** The allowed skills that still fit under `level`. */
-export function skillsWithin(names: string[], skills: SkillInfoFull[], level: number): string[] {
+export function skillsWithin(names: string[], skills: SkillInfo[], level: number): string[] {
   return names.filter(name => skillPermLevel(skills.find(s => s.name === name)) <= level);
 }

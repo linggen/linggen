@@ -12,7 +12,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { skillsApi } from '../lib/endpoints';
 import { useServerStore } from '../stores/serverStore';
 import { appLabel, appListed, launcherApps } from './appLabel.mts';
-import type { SkillAppConfig, SkillInfoFull } from '../types';
+import type { SkillAppConfig, SkillInfo } from '../types';
 import { frameAllow } from '../lib/frameAllow.mts';
 import { launcherNote, type ListState } from '../lib/launcherNote.mts';
 import { setAppHost } from '../lib/appHost';
@@ -20,8 +20,8 @@ import { cn } from '../lib/cn';
 import { viewLanding, viewMessage } from '../lib/appView.mts';
 
 /** A skill that is a web app. */
-type AppSkill = SkillInfoFull & { app: SkillAppConfig };
-const isWebApp = (s: SkillInfoFull): s is AppSkill => s.app?.launcher === 'web';
+type AppSkill = SkillInfo & { app: SkillAppConfig };
+const isWebApp = (s: SkillInfo): s is AppSkill => s.app?.launcher === 'web';
 
 
 /** The tab last used, across restarts: an app's name, or null for the chat
@@ -54,7 +54,7 @@ export type AppTabs = {
 };
 
 export function useAppTabs({ enabled, covered }: { enabled: boolean; covered: boolean }): AppTabs {
-  const [initialSkills, setInitialSkills] = useState<SkillInfoFull[]>([]);
+  const [initialSkills, setInitialSkills] = useState<SkillInfo[]>([]);
   // Once page_state arrives, tabs and sidebar cards use the same registry snapshot.
   const liveSkills = useServerStore((s) => enabled && s.skillsLoaded ? s.skills : undefined);
   const apps = useMemo(() => launcherApps((liveSkills ?? initialSkills).filter(isWebApp)), [liveSkills, initialSkills]);

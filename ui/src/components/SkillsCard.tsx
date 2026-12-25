@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Wrench } from 'lucide-react';
-import type { SkillInfoFull } from '../types';
+import type { SkillInfo } from '../types';
 import { sortByUsage } from '../lib/skillUsage';
 import { SkeletonRows } from './Skeleton';
 
@@ -10,15 +10,15 @@ const sourceBadgeCls: Record<string, string> = {
   Compat: 'bg-slate-500/10 text-slate-600 dark:text-slate-400',
 };
 
-function isGlobalOrCompat(skill: SkillInfoFull): boolean {
+function isGlobalOrCompat(skill: SkillInfo): boolean {
   const t = skill.source?.type || 'Global';
   return t === 'Global' || t === 'Compat';
 }
 
 function SkillRow({ skill, projectName, onClick }: {
-  skill: SkillInfoFull;
+  skill: SkillInfo;
   projectName?: string;
-  onClick?: (skill: SkillInfoFull) => void;
+  onClick?: (skill: SkillInfo) => void;
 }) {
   const sourceType = skill.source?.type || 'Global';
   const sourceLabel = sourceType === 'Compat'
@@ -71,11 +71,11 @@ function SkillRow({ skill, projectName, onClick }: {
 }
 
 export const SkillsCard: React.FC<{
-  skills: SkillInfoFull[];
+  skills: SkillInfo[];
   /** The skill list has arrived — until then a shimmer, not "No skills loaded". */
   loaded: boolean;
   projectRoot?: string;
-  onClickSkill?: (skill: SkillInfoFull) => void;
+  onClickSkill?: (skill: SkillInfo) => void;
 }> = ({ skills, loaded, projectRoot, onClickSkill }) => {
   const projectSkills = useMemo(() => sortByUsage(skills.filter((s) => !isGlobalOrCompat(s))), [skills]);
   const globalSkills = useMemo(() => sortByUsage(skills.filter(isGlobalOrCompat)), [skills]);

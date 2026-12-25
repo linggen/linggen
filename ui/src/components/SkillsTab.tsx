@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Book, Check, ChevronRight, Download, ExternalLink, FilePlus2, Package, Pencil, RefreshCw, Save, Search, ShieldAlert, Sparkles, Trash2, Wrench, X, Zap } from 'lucide-react';
-import type { BuiltInSkillInfo, MarketplaceSkill, SkillInfoFull, SkillFileInfo } from '../types';
+import type { BuiltInSkillInfo, MarketplaceSkill, SkillInfo, SkillFileInfo } from '../types';
 import { CM6Editor } from './CM6Editor';
 import { useNameSet } from '../hooks/useNameSet';
 import { confirmDialog, promptDialog } from '../lib/confirmDialog';
@@ -44,7 +44,7 @@ const sourceAccentCls: Record<string, string> = {
 };
 
 /** Get a short subfolder badge label for a skill based on its source. */
-function skillSubfolderLabel(skill: SkillInfoFull): string {
+function skillSubfolderLabel(skill: SkillInfo): string {
   const t = skill.source?.type || 'Global';
   if (t === 'Compat') {
     return (skill.source as { type: string; label?: string })?.label || 'Compat';
@@ -55,7 +55,7 @@ function skillSubfolderLabel(skill: SkillInfoFull): string {
   return 'Project';
 }
 
-function isGlobalOrCompat(skill: SkillInfoFull): boolean {
+function isGlobalOrCompat(skill: SkillInfo): boolean {
   const t = skill.source?.type || 'Global';
   return t === 'Global' || t === 'Compat';
 }
@@ -69,10 +69,68 @@ tools: []
 Skill instructions go here.
 `;
 
+/** The clickable line over one source's skills. */
+const SectionHeader: React.FC<{
+  source: 'Global' | 'Project';
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+}> = ({ source, count, open, onToggle }) => (
+  <button
+    onClick={onToggle}
+    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition-colors"
+  >
+    <div className="text-slate-400 transition-transform duration-200" style={{ transform: open ? 'rotate(90deg)' : 'rotate(0deg)' }}>
+      <ChevronRight size={12} />
+    </div>
+    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${sourceBadgeCls[source]}`}>
+      {source === 'Global' ? 'Global Skills' : 'Project Skills'}
+    </span>
+    <span className="text-[11px] text-slate-400 tabular-nums">{count} skill{count !== 1 ? 's' : ''}</span>
+  </button>
+);
+
+/** An opened skill: what it does, its tools, and the start of its text. */
+const SkillDetails: React.FC<{ skill: SkillInfo }> = ({ skill }) => (
+  <div className="px-4 pb-3 pl-9 space-y-2">
+    <p className="text-[12px] text-slate-500 dark:text-slate-400 leading-relaxed">{skill.description}</p>
+    {skill.tool_defs && skill.tool_defs.length > 0 && (
+      <div className="overflow-x-auto rounded-lg border border-slate-100 dark:border-white/5">
+        <table className="w-full text-[11px]">
+          <thead>
+            <tr className="text-left text-slate-400 bg-slate-50/80 dark:bg-white/[0.02]">
+              <th className="py-1.5 px-2.5 font-bold">Tool</th>
+              <th className="py-1.5 px-2.5 font-bold">Description</th>
+              <th className="py-1.5 px-2.5 font-bold">Cmd</th>
+            </tr>
+          </thead>
+          <tbody>
+            {skill.tool_defs.map((tool) => (
+              <tr key={tool.name} className="border-t border-slate-100/60 dark:border-white/[0.03]">
+                <td className="py-1 px-2.5 font-mono font-semibold text-slate-600 dark:text-slate-300">{tool.name}</td>
+                <td className="py-1 px-2.5 text-slate-500 max-w-40 truncate">{tool.description}</td>
+                <td className="py-1 px-2.5 font-mono text-slate-400 max-w-40 truncate">{tool.cmd}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+    {skill.content && (
+      <details className="text-[11px] group/details">
+        <summary className="text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300 font-medium transition-colors">Content preview</summary>
+        <pre className="mt-1.5 p-2.5 bg-slate-50 dark:bg-black/20 border border-slate-100 dark:border-white/5 rounded-lg text-[10px] overflow-x-auto max-h-32 whitespace-pre-wrap text-slate-600 dark:text-slate-400">
+          {skill.content.slice(0, 400)}{skill.content.length > 400 ? '...' : ''}
+        </pre>
+      </details>
+    )}
+  </div>
+);
+
 export const SkillsTab: React.FC<{
   projectRoot: string;
 }> = ({ projectRoot }) => {
-  const [allSkills, setAllSkills] = useState<SkillInfoFull[]>([]);
+  const [allSkills, setAllSkills] = useState<SkillInfo[]>([]);
   const [skillFiles, setSkillFiles] = useState<SkillFileInfo[]>([]);
   const expandedSkills = useNameSet();
   const collapsedGroups = useNameSet();
@@ -229,7 +287,7 @@ export const SkillsTab: React.FC<{
   const toggleExpanded = expandedSkills.toggle;
   const toggleGroup = collapsedGroups.toggle;
 
-  const startEditing = (skill: SkillInfoFull) => {
+  const startEditing = (skill: SkillInfo) => {
     const file = skillFiles.find((f) => f.name === skill.name);
     if (!file) return;
     loadSkillFile(file.path);
@@ -376,18 +434,7 @@ export const SkillsTab: React.FC<{
           {/* ── Global Skills Section ── */}
           {globalSkills.length > 0 && (
             <div className={`bg-white dark:bg-[#141414] rounded-xl border border-slate-200/80 dark:border-white/5 shadow-sm overflow-hidden border-l-[3px] ${sourceAccentCls.Global}`}>
-              <button
-                onClick={() => toggleGroup('_global')}
-                className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition-colors"
-              >
-                <div className="text-slate-400 transition-transform duration-200" style={{ transform: collapsedGroups.has('_global') ? 'rotate(0deg)' : 'rotate(90deg)' }}>
-                  <ChevronRight size={12} />
-                </div>
-                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${sourceBadgeCls.Global}`}>
-                  Global Skills
-                </span>
-                <span className="text-[11px] text-slate-400 tabular-nums">{globalSkills.length} skill{globalSkills.length !== 1 ? 's' : ''}</span>
-              </button>
+              <SectionHeader source="Global" count={globalSkills.length} open={!collapsedGroups.has('_global')} onToggle={() => toggleGroup('_global')} />
 
               {!collapsedGroups.has('_global') && (
                 <div className="border-t border-slate-100/80 dark:border-white/[0.03]">
@@ -424,41 +471,7 @@ export const SkillsTab: React.FC<{
                           </div>
                         </div>
 
-                        {expanded && (
-                          <div className="px-4 pb-3 pl-9 space-y-2">
-                            <p className="text-[12px] text-slate-500 dark:text-slate-400 leading-relaxed">{skill.description}</p>
-                            {skill.tool_defs && skill.tool_defs.length > 0 && (
-                              <div className="overflow-x-auto rounded-lg border border-slate-100 dark:border-white/5">
-                                <table className="w-full text-[11px]">
-                                  <thead>
-                                    <tr className="text-left text-slate-400 bg-slate-50/80 dark:bg-white/[0.02]">
-                                      <th className="py-1.5 px-2.5 font-bold">Tool</th>
-                                      <th className="py-1.5 px-2.5 font-bold">Description</th>
-                                      <th className="py-1.5 px-2.5 font-bold">Cmd</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {skill.tool_defs.map((tool) => (
-                                      <tr key={tool.name} className="border-t border-slate-100/60 dark:border-white/[0.03]">
-                                        <td className="py-1 px-2.5 font-mono font-semibold text-slate-600 dark:text-slate-300">{tool.name}</td>
-                                        <td className="py-1 px-2.5 text-slate-500 max-w-40 truncate">{tool.description}</td>
-                                        <td className="py-1 px-2.5 font-mono text-slate-400 max-w-40 truncate">{tool.cmd}</td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
-                            {skill.content && (
-                              <details className="text-[11px] group/details">
-                                <summary className="text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300 font-medium transition-colors">Content preview</summary>
-                                <pre className="mt-1.5 p-2.5 bg-slate-50 dark:bg-black/20 border border-slate-100 dark:border-white/5 rounded-lg text-[10px] overflow-x-auto max-h-32 whitespace-pre-wrap text-slate-600 dark:text-slate-400">
-                                  {skill.content.slice(0, 400)}{skill.content.length > 400 ? '...' : ''}
-                                </pre>
-                              </details>
-                            )}
-                          </div>
-                        )}
+                        {expanded && <SkillDetails skill={skill} />}
                       </div>
                     );
                   })}
@@ -470,18 +483,7 @@ export const SkillsTab: React.FC<{
           {/* ── Project Skills Section ── */}
           {projectSkills.length > 0 && (
             <div className={`bg-white dark:bg-[#141414] rounded-xl border border-slate-200/80 dark:border-white/5 shadow-sm overflow-hidden border-l-[3px] ${sourceAccentCls.Project}`}>
-              <button
-                onClick={() => toggleGroup('_project')}
-                className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition-colors"
-              >
-                <div className="text-slate-400 transition-transform duration-200" style={{ transform: collapsedGroups.has('_project') ? 'rotate(0deg)' : 'rotate(90deg)' }}>
-                  <ChevronRight size={12} />
-                </div>
-                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${sourceBadgeCls.Project}`}>
-                  Project Skills
-                </span>
-                <span className="text-[11px] text-slate-400 tabular-nums">{projectSkills.length} skill{projectSkills.length !== 1 ? 's' : ''}</span>
-              </button>
+              <SectionHeader source="Project" count={projectSkills.length} open={!collapsedGroups.has('_project')} onToggle={() => toggleGroup('_project')} />
 
               {!collapsedGroups.has('_project') && (
                 <div className="border-t border-slate-100/80 dark:border-white/[0.03]">
@@ -528,41 +530,7 @@ export const SkillsTab: React.FC<{
                           </div>
                         </div>
 
-                        {expanded && (
-                          <div className="px-4 pb-3 pl-9 space-y-2">
-                            <p className="text-[12px] text-slate-500 dark:text-slate-400 leading-relaxed">{skill.description}</p>
-                            {skill.tool_defs && skill.tool_defs.length > 0 && (
-                              <div className="overflow-x-auto rounded-lg border border-slate-100 dark:border-white/5">
-                                <table className="w-full text-[11px]">
-                                  <thead>
-                                    <tr className="text-left text-slate-400 bg-slate-50/80 dark:bg-white/[0.02]">
-                                      <th className="py-1.5 px-2.5 font-bold">Tool</th>
-                                      <th className="py-1.5 px-2.5 font-bold">Description</th>
-                                      <th className="py-1.5 px-2.5 font-bold">Cmd</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {skill.tool_defs.map((tool) => (
-                                      <tr key={tool.name} className="border-t border-slate-100/60 dark:border-white/[0.03]">
-                                        <td className="py-1 px-2.5 font-mono font-semibold text-slate-600 dark:text-slate-300">{tool.name}</td>
-                                        <td className="py-1 px-2.5 text-slate-500 max-w-40 truncate">{tool.description}</td>
-                                        <td className="py-1 px-2.5 font-mono text-slate-400 max-w-40 truncate">{tool.cmd}</td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
-                            {skill.content && (
-                              <details className="text-[11px] group/details">
-                                <summary className="text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300 font-medium transition-colors">Content preview</summary>
-                                <pre className="mt-1.5 p-2.5 bg-slate-50 dark:bg-black/20 border border-slate-100 dark:border-white/5 rounded-lg text-[10px] overflow-x-auto max-h-32 whitespace-pre-wrap text-slate-600 dark:text-slate-400">
-                                  {skill.content.slice(0, 400)}{skill.content.length > 400 ? '...' : ''}
-                                </pre>
-                              </details>
-                            )}
-                          </div>
-                        )}
+                        {expanded && <SkillDetails skill={skill} />}
                       </div>
                     );
                   })}

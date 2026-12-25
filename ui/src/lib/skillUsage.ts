@@ -1,4 +1,4 @@
-import type { SkillInfoFull } from '../types';
+import type { SkillInfo } from '../types';
 
 // ── Skill usage tracking (localStorage) ──
 
@@ -26,7 +26,7 @@ export function recordSkillUsage(skillName: string): void {
 }
 
 /** Sort skills: most recently used first, then by usage count, then alphabetical. */
-export function sortByUsage(skills: SkillInfoFull[]): SkillInfoFull[] {
+export function sortByUsage(skills: SkillInfo[]): SkillInfo[] {
   const usage = getSkillUsage();
   return [...skills].sort((a, b) => {
     const ua = usage[a.name];

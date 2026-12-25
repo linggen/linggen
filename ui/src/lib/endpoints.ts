@@ -4,7 +4,7 @@
  * proxy, JSON encoding and error handling are the same everywhere.
  */
 import type { StatusResponse } from '../types/generated/StatusResponse';
-import type { AgentFileInfo, AppConfig, BuiltInSkillInfo, SkillInfoFull } from '../types';
+import type { AgentFileInfo, AppConfig, BuiltInSkillInfo, SkillInfo } from '../types';
 import type { PeopleReply, PersonPatch, PersonSettings, Role, RolePatch } from './people.mts';
 import type { OutsideAppsReply } from './outsideApps.mts';
 import type { OpenLanReply } from './openLan.mts';
@@ -266,7 +266,7 @@ export const skillFiles = specFiles('/api/skill-files', '/api/skill-file');
 
 export const skillsApi = {
   /** The full list, content included (page_state strips content). */
-  list: () => apiGet<SkillInfoFull[]>('/api/skills'),
+  list: () => apiGet<SkillInfo[]>('/api/skills'),
   reload: (projectRoot?: string) => apiPost<void>('/api/skills/reload', { project_root: projectRoot }),
   builtIn: (refresh = false) => apiGet<BuiltInSkillInfo[]>(`/api/builtin-skills${refresh ? '?refresh=true' : ''}`),
   installBuiltIn: (name: string) => apiPost<void>('/api/builtin-skills/install', { name }),
