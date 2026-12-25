@@ -60,7 +60,6 @@ interface SessionState {
   setActiveSkillName: (name: string | null) => void;
 
   // No-ops — data arrives via page_state push. Kept for call-site compat.
-  fetchAllSessions: () => Promise<void>;
 
   createSession: () => Promise<void>;
   /** Go on from an old Claude session in a new Linggen session, and open it (lib/oldClaude.mts). */
@@ -117,9 +116,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   setActiveMissionId: (id) => set({ activeMissionId: id }),
   setIsSkillSession: (val) => set({ isSkillSession: val }),
   setActiveSkillName: (name) => set({ activeSkillName: name }),
-
-  // Data arrives via page_state push — no HTTP fetch needed
-  fetchAllSessions: async () => {},
 
   newChat: null,
 

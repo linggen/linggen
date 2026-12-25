@@ -442,7 +442,8 @@ pub fn snap_text(name: &str, w: &World, text: &str) {
         r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})",
         "[TIME]",
     );
-    settings.add_filter(r"\b\d{4}-\d{2}-\d{2}\b", "[DATE]");
+    // With its weekday, where one is said.
+    settings.add_filter(r"\b(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, )?\d{4}-\d{2}-\d{2}\b", "[DATE]");
     settings.add_filter(r"\b\d{1,2}:\d{2}(:\d{2})?\b", "[CLOCK]");
     settings.add_filter(r"call_[A-Za-z0-9_-]+", "[CALL_ID]");
     // The machine the test runs on.
