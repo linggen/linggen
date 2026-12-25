@@ -378,93 +378,58 @@ impl ServerState {
         run_id: Option<String>,
         parent_run_id: Option<String>,
     ) {
-        let mut done_event: Option<ServerEvent> = None;
-        let mut status_id: Option<String> = None;
-        let mut lifecycle: Option<String> = None;
-
+        let event = |status: AgentStatusKind, detail, status_id: Option<String>, phase: &str| {
+            ServerEvent::AgentStatus {
+                agent_id: agent_id.clone(),
+                status: status.as_str().to_string(),
+                detail,
+                lifecycle: status_id.is_some().then(|| phase.to_string()),
+                status_id,
+                parent_agent_id: parent_agent_id.clone(),
+                session_id: session_id.clone(),
+                run_id: run_id.clone(),
+                parent_run_id: parent_run_id.clone(),
+            }
+        };
         // Key by session_id|agent_id so concurrent sessions don't clobber each other.
         let status_key = match &session_id {
             Some(sid) => format!("{}|{}", sid, agent_id),
             None => agent_id.clone(),
         };
 
-        {
+        // A status goes on under its id while it stays the same; another one,
+        // or Idle, ends it. Idle itself is no status with an id.
+        let (ended, status_id) = {
             let mut active = self.active_statuses.lock().await;
-            if status == AgentStatusKind::Idle {
-                if let Some(prev) = active.remove(&status_key) {
-                    done_event = Some(ServerEvent::AgentStatus {
-                        agent_id: agent_id.clone(),
-                        status: prev.status.as_str().to_string(),
-                        detail: prev.detail,
-                        status_id: Some(prev.status_id),
-                        lifecycle: Some(UI_PHASE_DONE.to_string()),
-                        parent_agent_id: parent_agent_id.clone(),
-                        session_id: session_id.clone(),
-                        run_id: run_id.clone(),
-                        parent_run_id: parent_run_id.clone(),
-                    });
-                }
-            } else {
-                if let Some(prev) = active.get(&status_key).cloned() {
-                    if prev.status != status {
-                        done_event = Some(ServerEvent::AgentStatus {
-                            agent_id: agent_id.clone(),
-                            status: prev.status.as_str().to_string(),
-                            detail: prev.detail,
-                            status_id: Some(prev.status_id),
-                            lifecycle: Some(UI_PHASE_DONE.to_string()),
-                            parent_agent_id: parent_agent_id.clone(),
-                            session_id: session_id.clone(),
-                            run_id: run_id.clone(),
-                            parent_run_id: parent_run_id.clone(),
-                        });
-                        active.remove(&status_key);
-                    } else {
-                        status_id = Some(prev.status_id.clone());
-                        lifecycle = Some(UI_PHASE_DOING.to_string());
-                        active.insert(
-                            status_key.clone(),
-                            ActiveStatusRecord {
-                                status_id: prev.status_id,
-                                status,
-                                detail: detail.clone(),
-                            },
-                        );
-                    }
-                }
-
-                if status_id.is_none() {
-                    let next_id =
-                        format!("status-{}", self.status_seq.fetch_add(1, Ordering::Relaxed));
-                    status_id = Some(next_id.clone());
-                    lifecycle = Some(UI_PHASE_DOING.to_string());
-                    active.insert(
-                        status_key.clone(),
-                        ActiveStatusRecord {
-                            status_id: next_id,
-                            status,
-                            detail: detail.clone(),
-                        },
-                    );
+            let prev = active.remove(&status_key);
+            match (status, prev) {
+                (AgentStatusKind::Idle, prev) => (prev, None),
+                (_, prev) => {
+                    let (ended, status_id) = match prev {
+                        Some(prev) if prev.status == status => (None, prev.status_id),
+                        prev => {
+                            let n = self.status_seq.fetch_add(1, Ordering::Relaxed);
+                            (prev, format!("status-{n}"))
+                        }
+                    };
+                    let record = ActiveStatusRecord {
+                        status_id: status_id.clone(),
+                        status,
+                        detail: detail.clone(),
+                    };
+                    active.insert(status_key, record);
+                    (ended, Some(status_id))
                 }
             }
-        }
+        };
 
-        if let Some(done) = done_event {
+        if let Some(prev) = ended {
+            let done = event(prev.status, prev.detail, Some(prev.status_id), UI_PHASE_DONE);
             let _ = self.events_tx.send(done);
         }
-
-        let _ = self.events_tx.send(ServerEvent::AgentStatus {
-            agent_id,
-            status: status.as_str().to_string(),
-            detail,
-            status_id,
-            parent_agent_id,
-            lifecycle,
-            session_id,
-            run_id,
-            parent_run_id,
-        });
+        let _ = self
+            .events_tx
+            .send(event(status, detail, status_id, UI_PHASE_DOING));
     }
 }
 
