@@ -524,7 +524,8 @@ at 0.7 only 14 of 48 questions about life brought the wanted fact. So:
   "forget it": at once, note and fact, and not said again.
 - Used to help, when the subject comes up; after a forgotten class one offer to
   remind, never "you forgot again".
-- The person can correct or remove a fact and a note.
+- The person can correct or remove a fact and a note; on the phone also by telling her
+  (`phone-memory-spec.md` § Settings → Memory).
 
 ### Done means
 

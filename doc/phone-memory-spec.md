@@ -26,9 +26,10 @@ one: the Mac, when present, is a better judge, not a different design.
    (`memory-spec.md` § "By day: what is noted"), said beside each typed turn. A note
    its Mac has made a fact of is said once, by the fact. Making facts on a phone
    with no Mac: decided 2026-12-23, not built.
-4. **The Mac's memory is read-only on the phone.** She never edits, promotes or
-   deletes a Mac row; the person may, from the phone, because the person's
-   actions are never gated.
+4. **A Mac row changes from the phone only by the person's hand.** On the memory page, or
+   by their tap on her card: asked in the chat to correct or forget something, she calls
+   `memory_change`, and the tap makes it their act. By herself she never edits, promotes
+   or deletes one, and never one on a Mac of another account.
 5. **Every row names its person.** The Mac stamps the account from the pairing
    record; the phone never claims one.
 
@@ -166,8 +167,15 @@ link, and *Sync now* always answers in words (Hanli: the person must be able to 
 here). The footer says how many rows she keeps and when they were last tidied.
 
 A delete stays deleted: with the Mac away, a tombstone keeps the pull from bringing the row
-back until the next sync removes it there. An edit is the person's voice: the pass keeps it
-word for word and never merges over it.
+back until the next sync removes it there, and a note still waiting to go up is withdrawn. A
+fact goes with the notes under it. An edit is the person's voice: the pass keeps it word for
+word and never merges over it; a row the Mac has too waits until the Mac has the new words.
+
+**In the chat** (`memory_change`, typed or by voice): she does both the same way. Forgetting
+always shows a card with the rows' own words, five at most, and is done by the tap. A row she
+wrote herself is corrected at once; one in the person's voice, or the Mac's, takes the card.
+What was forgotten is not told again in the talk, not noted again from it, and leaves the lock
+screen. With the Mac away she says its copy goes when the two next meet.
 
 Without a Mac this screen is her memory, not a memory browser: no search, no tiers to pick.
 
