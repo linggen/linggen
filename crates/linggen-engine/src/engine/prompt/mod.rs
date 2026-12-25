@@ -452,6 +452,16 @@ impl AgentEngine {
             && crate::language::is_chinese(task)
     }
 
+    /// The note beside a turn whose words name a companion who is not here yet: her soul says nothing of one
+    /// (`met.rs`), so she is told to read about that one, not to make it up.
+    fn absent_companion_note(&self, task: &str) -> Option<String> {
+        if engine_authored(task) {
+            return None;
+        }
+        let name = self.tools.get_manager()?.met.absent_named_in(task)?;
+        Some(self.prompt_store.render_or_fallback(crate::prompts::keys::SYSTEM_ABSENT_COMPANION, &[("name", &name)]))
+    }
+
     /// The language line for a turn the person did not type (a page's
     /// report, an app's event, any `[HIDDEN]` kickoff): its words are code
     /// or a prompt, never the person's language, so the reply is in the
@@ -1335,6 +1345,9 @@ impl AgentEngine {
             if let Some(world) = self.world_preview() {
                 messages.push(ChatMessage::new("system", world));
             }
+        }
+        if let Some(note) = self.absent_companion_note(task).filter(|_| beside) {
+            messages.push(ChatMessage::new("system", note));
         }
         if beside && self.typed_in_chinese(task) {
             let line = self

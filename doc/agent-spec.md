@@ -228,6 +228,8 @@ The site's build writes each as a short plain text too, `/docs/help/<id>.md` and
 - What she can open or do herself, she does instead of describing it.
 - Pages say which version a thing came with. She knows her own: the Mac's is in
   the environment block, the phone's comes with the tool's answer.
+- A companion not met yet is nowhere in her prompt ([above](#appearing-only-once-met)).
+  A message that names one gets a note beside the turn: read who that is first.
 - Not reachable: she says so, and guesses no button, price or feature.
 - The addresses are in released apps and never move. A test here
   (`server/welcome.rs`) and one on the site hold the list. `/guide.md` stays

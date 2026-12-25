@@ -245,6 +245,11 @@ description = "Language line for an interactive session: replies follow the pers
 vars = ["language"]
 text = "Reply in the language the person writes in. Content you write for pages or reports is in {language}."
 
+[absent_companion]
+description = "Beside a turn whose words name an agent who appears only once met, and is not here (engine/agent/met.rs)"
+vars = ["name"]
+text = "Their message names {name}, someone of Linggen who is not here now. You have been told nothing of {name}, and what your tools say of that name is no answer. Read Linggen's help first (the index, then the page on who lives in it), then say who that is and where to find them."
+
 [language_of_turn]
 description = "The last note of a turn the person typed in Chinese: the notes around their few words are English, and a small model follows those"
 vars = []
