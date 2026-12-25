@@ -183,10 +183,10 @@ pub(crate) fn forget_unkept(engine: &mut AgentEngine, reply: &str) -> bool {
 }
 
 /// Keep the engine's thread near `cap` messages, in chunks
-/// (`handler::trim_live_history_by`), never opening on a tool result whose
+/// ([`trim_live_history`]), never opening on a tool result whose
 /// call was cut away. Kept world blocks are not messages and do not count.
 pub(super) fn trim(engine: &mut AgentEngine, cap: usize) {
-    super::handler::trim_live_history_by(&mut engine.chat_history, cap, |m| {
+    trim_live_history(&mut engine.chat_history, cap, |m| {
         !crate::engine::prompt::world::is_world_note(m)
     });
     restored_tools::drop_leading_results(&mut engine.chat_history);
@@ -634,6 +634,22 @@ fn cut(text: &str, max: usize) -> String {
     let mut s: String = text.chars().take(max).collect();
     s.push('…');
     s
+}
+
+/// Keep a capped session's live history near `cap` of the entries `counts`
+/// names, and whatever lies among them — in chunks. Trimming a message or
+/// two from the front every turn would give each request a new beginning and
+/// the provider's prompt cache nothing to match; letting it grow half a cap
+/// past before cutting back to `cap` keeps the prefix the same for several
+/// turns between cuts.
+fn trim_live_history<T>(history: &mut Vec<T>, cap: usize, counts: impl Fn(&T) -> bool) {
+    let counted: Vec<usize> = (0..history.len())
+        .filter(|&i| counts(&history[i]))
+        .collect();
+    if counted.len() > cap + cap / 2 {
+        let keep_from = counted[counted.len() - cap];
+        history.drain(0..keep_from);
+    }
 }
 
 #[cfg(test)]
@@ -1154,5 +1170,30 @@ mod tests {
             note.contains("exit_code: Some(1)") && note.contains("boom"),
             "{note}"
         );
+    }
+
+    #[test]
+    fn a_capped_history_is_trimmed_in_chunks_so_its_prefix_holds() {
+        let mut h: Vec<u32> = (0..12).collect();
+        trim_live_history(&mut h, 10, |_| true);
+        assert_eq!(h.len(), 12, "within the slack: untouched, the prefix holds");
+        h.extend(12..16);
+        trim_live_history(&mut h, 10, |_| true);
+        assert_eq!(
+            h,
+            (6..16).collect::<Vec<_>>(),
+            "past it: cut back to the cap, newest kept"
+        );
+    }
+
+    /// Kept world blocks are not messages: a capped thread (Yinyue's) keeps
+    /// its count of messages whatever blocks lie among them.
+    #[test]
+    fn kept_world_blocks_do_not_count_toward_the_cap() {
+        let mut h: Vec<(bool, u32)> = (0..16).flat_map(|i| [(false, i), (true, i)]).collect();
+        trim_live_history(&mut h, 10, |(world, _)| !world);
+        let messages: Vec<u32> = h.iter().filter(|(w, _)| !w).map(|(_, i)| *i).collect();
+        assert_eq!(messages, (6..16).collect::<Vec<_>>(), "ten messages kept");
+        assert_eq!(h.len(), 20, "with the blocks among them");
     }
 }

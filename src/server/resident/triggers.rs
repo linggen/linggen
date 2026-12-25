@@ -629,19 +629,9 @@ pub(super) async fn deliver_to_chat_agent(
         tracing::warn!("[agent-chat] session became ineligible at admission");
         return;
     }
-    crate::server::chat::helpers::persist_and_emit_message(
-        &state.manager,
-        &state.events_tx,
-        &root,
-        &to,
-        &from,
-        &to,
-        &message,
-        Some(&session_id),
-        false,
-        None,
-    )
-    .await;
+    let row = crate::state_fs::sessions::ChatMsg::new(&*to, &*from, &*to, &*message);
+    let (manager, events) = (&state.manager, &state.events_tx);
+    crate::server::chat::helpers::show_and_keep(manager, events, Some(&session_id), row).await;
     drop(gate);
 
     {
@@ -682,7 +672,6 @@ pub(super) async fn deliver_to_chat_agent(
         crate::server::chat::run_session_turn(
             &ctx,
             &mut engine,
-            &state.manager,
             None,
             (crate::engine::turn_place::entrance::LiveState::Read, crate::server::chat::ModelBy::TheMembersKeptModel),
         )

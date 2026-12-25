@@ -416,16 +416,23 @@ pub(crate) async fn keep_refusal(state: &ServerState, session: &str, agent: &str
     super::helpers::keep_status_row(state, session, agent, &line).await;
 }
 
-/// Record a post-queue access refusal (revoked device, account switch, or
-/// revoked app grant) on the session so the queued turn closes cleanly.
-pub(super) async fn keep_access_refusal(
-    state: &ServerState,
-    session: &str,
-    agent: &str,
-    reason: &str,
-) {
-    let line = format!("Access refused: {reason}");
-    super::helpers::keep_status_row(state, session, agent, &line).await;
+/// Why a message that had its place in line gets no turn after all.
+pub(super) enum Refused {
+    /// A revoked device, an account switch, a revoked app grant.
+    Access(String),
+    /// What is shared with the person does not cover it.
+    Shared(Refusal),
+}
+
+/// Say on the session why its queued turn closes without running.
+pub(super) async fn keep_refused(state: &ServerState, session: &str, agent: &str, why: Refused) {
+    match why {
+        Refused::Shared(why) => keep_refusal(state, session, agent, why).await,
+        Refused::Access(reason) => {
+            let line = format!("Access refused: {reason}");
+            super::helpers::keep_status_row(state, session, agent, &line).await;
+        }
+    }
 }
 
 /// What the owner's room config lets a consumer use, read when one asks.

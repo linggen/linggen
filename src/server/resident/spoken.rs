@@ -1237,9 +1237,14 @@ mod one_decision {
         let writes = [
             format!("{}{}", "add_chat_", "message("),
             format!("{}{}", "ServerEvent::", "Message"),
-            format!("{}{}", "persist_and_", "emit"),
-            format!("{}{}", "persist_message_", "only"),
+            // `chat::helpers`' writers.
+            format!("{}{}", "shown_", "live("),
+            format!("{}{}", "keep_and_", "show("),
+            format!("{}{}", "show_and_", "keep("),
+            format!("{}{}", "store_", "row("),
+            format!("{}{}", "persist_", "sent("),
             format!("{}{}", "persist_user_", "line("),
+            format!("{}{}", "say(", "ctx"),
         ];
         let hers = ["COMPANION_AGENT_ID", "YINYUE_AGENT", "\"yinyue\"", "is_companion"];
         let mut found = Vec::new();

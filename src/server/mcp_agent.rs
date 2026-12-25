@@ -682,19 +682,13 @@ async fn drive(
                 .err()
                 .and_then(crate::server::chat::helpers::turn_error_row);
             if let Some(shown) = shown {
-                crate::server::chat::helpers::persist_and_emit_message(
-                    &state.manager,
-                    &state.events_tx,
-                    &root,
-                    &agent_id,
-                    &agent_id,
-                    "user",
-                    &shown,
-                    Some(&session_id),
-                    false,
-                    Some(&run_id),
-                )
-                .await;
+                let row = crate::state_fs::sessions::ChatMsg {
+                    run_id: Some(run_id.clone()),
+                    ..crate::state_fs::sessions::ChatMsg::new(&*agent_id, &*agent_id, "user", shown)
+                };
+                let (manager, events) = (&state.manager, &state.events_tx);
+                crate::server::chat::helpers::show_and_keep(manager, events, Some(&session_id), row)
+                    .await;
             }
             let _ = state.manager.finish_agent_run(&run_id, status, error).await;
             result

@@ -377,7 +377,7 @@ async fn hold(
         },
     };
     let by = (LiveState::Read, ModelBy::TheMembersKeptModel);
-    chat::run_session_turn(&ctx, engine, &state.manager, None, by).await;
+    chat::run_session_turn(&ctx, engine, None, by).await;
     let run = engine.last_run_id.clone();
     chat::close_voice_turn(state, stood.agent_id, stood.sid, run).await;
 }

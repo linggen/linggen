@@ -1,4 +1,3 @@
-use crate::engine::agent::AgentManager;
 use crate::engine::session_spec::{preset_of, Driver, Preset};
 use crate::engine::skill::QueueMode;
 use crate::engine::turn_place::entrance::{
@@ -6,20 +5,23 @@ use crate::engine::turn_place::entrance::{
 };
 use crate::engine::turn_place::running::Meets;
 use crate::server::chat::helpers::{
-    emit_queue_updated, persist_and_emit_with_images, queue_key, queue_preview, shown_live,
-    take_turn_place, take_turn_place_beside_the_talk,
+    persist_sent, shown_live, take_turn_place, take_turn_place_beside_the_talk, Sent,
 };
+use crate::server::people::Refusal;
 use crate::server::resident::GivesWay;
-use crate::server::{AgentStatusKind, QueuedChatItem, ServerEvent, ServerState};
+use crate::server::{AgentStatusKind, ServerEvent, ServerState};
 use crate::state_fs::sessions::ChatMsg;
 use crate::util::is_cjk;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use super::member_model::{choose_members_model, resolve_effective_model, turn_model};
+use super::policy::Refused;
+use super::queue::queue_key;
 use super::skill_dispatch::{run_skill_dispatch, run_trigger_dispatch};
 use super::structured::run_structured_loop;
+use super::title::auto_session_title;
 use super::types::ChatRequest;
 use super::ChatRunCtx;
 
@@ -63,124 +65,6 @@ fn opens_with_name(rest: &str, name: &str) -> bool {
         || MENTION_ENDS.contains(&next)
         || is_cjk(next)
         || name.chars().last().is_some_and(is_cjk)
-}
-
-/// Lead-in filler the auto-titler strips before picking words. Matched
-/// case-insensitively at a word boundary so "hide" is never read as
-/// "hi" + "de". Longest match wins so "i want to" beats bare "i".
-const TITLE_FILLER: &[&str] = &[
-    // greetings / interjections
-    "hi",
-    "hello",
-    "hey",
-    "yo",
-    "hiya",
-    "sup",
-    "greetings",
-    // politeness / acks
-    "ok",
-    "okay",
-    "please",
-    "pls",
-    "plz",
-    "thanks",
-    "thx",
-    "btw",
-    "anyway",
-    "so",
-    "well",
-    "just",
-    // soft asks (longer phrases first so they take precedence over shorter prefixes)
-    "i would like to",
-    "i'd like to",
-    "i want to",
-    "i need to",
-    "could you please",
-    "would you please",
-    "can you please",
-    "do you know",
-    "do you",
-    "did you",
-    "can you",
-    "could you",
-    "would you",
-    "will you",
-    "should you",
-    "are you",
-    "is it",
-    "is there",
-    "is the",
-    "let's",
-    "lets",
-    "let me",
-];
-
-/// Skip leading filler tokens + punctuation so the title reflects the
-/// substantive part of the message instead of "hi, do you …".
-fn strip_leading_filler(message: &str) -> String {
-    let mut s = message.trim().to_string();
-    loop {
-        let trimmed = s
-            .trim_start_matches(|c: char| {
-                c.is_whitespace() || matches!(c, ',' | '.' | '!' | '?' | ';' | ':' | '—' | '-')
-            })
-            .to_string();
-        s = trimmed;
-        let lower = s.to_lowercase();
-        let mut matched_len = 0usize;
-        for phrase in TITLE_FILLER {
-            if !lower.starts_with(phrase) {
-                continue;
-            }
-            // Require a word boundary after the match so "hide" doesn't
-            // get stripped to "de".
-            let after = lower[phrase.len()..].chars().next();
-            let boundary = after.is_none_or(|c| !c.is_alphanumeric() && c != '\'');
-            if boundary && phrase.len() > matched_len {
-                matched_len = phrase.len();
-            }
-        }
-        if matched_len == 0 {
-            break;
-        }
-        s = s[matched_len..].to_string();
-    }
-    s
-}
-
-/// Generate a session title from the first ~3 substantive words of the
-/// user's message, after stripping greetings / soft-ask leads (`hi,`,
-/// `can you`, `i want to`, …) and leading punctuation. Falls back to
-/// the raw message when stripping leaves nothing.
-fn auto_session_title(message: &str) -> String {
-    const MAX_WORDS: usize = 3;
-    const MAX_CHARS: usize = 30;
-
-    let stripped = strip_leading_filler(message);
-    let source = if stripped.split_whitespace().next().is_some() {
-        stripped
-    } else {
-        message.trim().to_string()
-    };
-
-    let words: Vec<&str> = source.split_whitespace().collect();
-    if words.is_empty() {
-        return "New Chat".to_string();
-    }
-    let first: String = words
-        .iter()
-        .take(MAX_WORDS)
-        .copied()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if first.chars().count() > MAX_CHARS {
-        let s: String = first.chars().take(MAX_CHARS - 3).collect();
-        format!("{}...", s.trim_end())
-    } else if words.len() > MAX_WORDS {
-        format!("{first}...")
-    } else {
-        first
-    }
 }
 
 /// Expand the request's `project_root` (handles `~`, `~/...`, empty) into an
@@ -234,31 +118,28 @@ fn new_session_id() -> String {
     format!("sess-{}-{}", now, &uuid::Uuid::new_v4().to_string()[..8])
 }
 
-/// Ensure a session exists for this request. Creates `new_id` (from
-/// [`new_session_id`]) when none was sent; otherwise inserts the requested id
-/// into the session store if it isn't there yet so the Web UI can list it.
-/// Returns the resolved session id. `words` is the message without the
-/// `@name` that addressed it — what a title is made from.
+/// Make `sid`'s session when it is not kept yet — an id the request sent, or
+/// a fresh one ([`new_session_id`]), which is announced. `words` is the
+/// message without the `@name` that addressed it — what a title is made from.
 async fn ensure_session(
     state: &Arc<ServerState>,
     req: &ChatRequest,
     project_root_str: &str,
     (session_creator, members): (&str, &[crate::state_fs::sessions::SessionMember]),
     words: &str,
-    new_id: String,
-) -> Option<String> {
+    sid: &str,
+) {
     let global_sessions = &state.manager.global_sessions;
-    let now = crate::util::now_ts_secs();
+    if req.session_id.is_some() && matches!(global_sessions.get_session_meta(sid), Ok(Some(_))) {
+        maybe_auto_rename(state, sid, words).await;
+        return;
+    }
     let title = auto_session_title(words);
-
     let (project, project_name) = crate::state_fs::sessions::project_of(project_root_str);
-    let make_meta = |id: String| crate::state_fs::sessions::SessionMeta {
-        runtime: Default::default(),
-        parent_session_id: None,
-        id,
+    let _ = global_sessions.add_session(&crate::state_fs::sessions::SessionMeta {
+        id: sid.to_string(),
         title: title.clone(),
-        created_at: now,
-        updated_at: 0,
+        created_at: crate::util::now_ts_secs(),
         skill: req.skill_name.clone(),
         creator: session_creator.into(),
         cwd: project_root_str.to_string(),
@@ -266,43 +147,23 @@ async fn ensure_session(
         project_name: project_name.clone(),
         mission_id: req.mission_id.clone(),
         agents: members.to_vec(),
-        legacy: Default::default(),
         user_id: req.user_id.clone(),
-        // Stamped by the store as the session is made.
-        mac_account: None,
-        compact_threshold: None,
-        compact_focus: None,
         // The title here is already derived from the user message via
         // `auto_session_title`, so it's a real title — lock it.
         title_locked: true,
-        withheld_tools: Vec::new(),
-        model_fallback: None,
-        effort: None,
-        talk_mode: None,
-        params: Default::default(),
-    };
-
-    if let Some(sid) = req.session_id.clone() {
-        let exists = matches!(global_sessions.get_session_meta(&sid), Ok(Some(_)));
-        if !exists {
-            let _ = global_sessions.add_session(&make_meta(sid.clone()));
-        } else {
-            maybe_auto_rename(state, &sid, words).await;
-        }
-        return Some(sid);
-    }
-
-    let _ = global_sessions.add_session(&make_meta(new_id.clone()));
-    let _ = state.events_tx.send(ServerEvent::SessionCreated {
-        session_id: new_id.clone(),
-        title,
-        creator: session_creator.into(),
-        project: project.clone(),
-        project_name: project_name.clone(),
-        skill: req.skill_name.clone(),
-        mission_id: req.mission_id.clone(),
+        ..Default::default()
     });
-    Some(new_id)
+    if req.session_id.is_none() {
+        let _ = state.events_tx.send(ServerEvent::SessionCreated {
+            session_id: sid.to_string(),
+            title,
+            creator: session_creator.into(),
+            project,
+            project_name,
+            skill: req.skill_name.clone(),
+            mission_id: req.mission_id.clone(),
+        });
+    }
 }
 
 /// If the session was created with a placeholder title (UI's time-based
@@ -416,348 +277,6 @@ fn end_held_turn(state: &Arc<ServerState>, session: &str) {
     });
 }
 
-/// How a message sent while the agent is busy meets the running turn.
-#[derive(Debug, PartialEq, Eq)]
-enum BusyMessage {
-    /// The running turn takes it in at its next step (`fold.rs`).
-    JoinTurn,
-    /// Leave the turn alone; the message runs once the run is over, unless
-    /// the person steers it in.
-    WaitForRun,
-    /// Leave the turn alone; the message runs once the run is over, and no
-    /// Steer takes it in.
-    WaitForEnd,
-}
-
-/// A message never cancels an open question: the turn stands still on it,
-/// so the message joins at the step after it is answered, as in Claude Code.
-/// A skill declaring `queue: after-turn` has every message wait for the
-/// whole turn.
-/// A message from another app's page than the running turn's waits for the
-/// run, and cannot be steered into it.
-fn busy_message(meets: Meets) -> BusyMessage {
-    match meets {
-        Meets::Rule(QueueMode::Steer) => BusyMessage::JoinTurn,
-        Meets::Rule(QueueMode::AfterTurn) => BusyMessage::WaitForRun,
-        Meets::AfterRun => BusyMessage::WaitForEnd,
-    }
-}
-
-/// When the agent is busy, enqueue this turn and broadcast the queue update.
-/// Returns the queued item (if any), and whether the running turn may take
-/// it in at its next step (see [`busy_message`]); otherwise the spawned task
-/// dequeues it once the turn lock is its. `sent`: the message as sent, its
-/// pictures, and the place it was sent from as a page is told it
-/// (`turn_place::told_place`; `None` outside a day).
-pub(crate) async fn enqueue_if_busy(
-    state: &Arc<ServerState>,
-    was_busy: bool,
-    effective_session_id: &str,
-    target_id: &str,
-    clean_msg: &str,
-    sent: (&str, &[String], Option<String>),
-    heard: bool,
-    queue: Meets,
-) -> Option<(QueuedChatItem, bool)> {
-    if !was_busy {
-        return None;
-    }
-    let busy = busy_message(queue);
-    let joins = busy == BusyMessage::JoinTurn;
-    let item = QueuedChatItem {
-        id: format!(
-            "{}-{}",
-            crate::util::now_ts_ms(),
-            state.queue_seq.fetch_add(1, Ordering::Relaxed)
-        ),
-        agent_id: target_id.to_string(),
-        session_id: effective_session_id.to_string(),
-        preview: queue_preview(clean_msg),
-        timestamp: crate::util::now_ts_secs(),
-        // Steer means now (`fold.rs`); the chat hides it while a question
-        // is open, and the engine refuses it then.
-        steerable: busy != BusyMessage::WaitForEnd,
-        place: sent.2,
-        text: sent.0.to_string(),
-        images: sent.1.to_vec(),
-        heard,
-    };
-
-    let key = queue_key(effective_session_id, target_id);
-    {
-        let mut guard = state.queued_chats.lock().await;
-        guard.entry(key.clone()).or_default().push(item.clone());
-    }
-    emit_queue_updated(state, effective_session_id, target_id).await;
-    Some((item, joins))
-}
-
-/// The session queued message `queued_id` waits in, while it waits.
-pub(crate) async fn queued_session(state: &Arc<ServerState>, queued_id: &str) -> Option<String> {
-    let guard = state.queued_chats.lock().await;
-    let item = guard.values().flatten().find(|item| item.id == queued_id)?;
-    Some(item.session_id.clone())
-}
-
-/// Whether the session a queued message waits in has a question open
-/// (AskUser or a permission prompt, its subagents' too): Steer then waits.
-pub(crate) async fn question_open_for_queued(state: &Arc<ServerState>, queued_id: &str) -> bool {
-    let session = {
-        let guard = state.queued_chats.lock().await;
-        let item = guard.values().flatten().find(|item| item.id == queued_id);
-        let Some(item) = item else {
-            return false;
-        };
-        item.session_id.clone()
-    };
-    let pending = state.pending_ask_user.lock().await;
-    question_open(
-        pending.values().map(|entry| entry.session_id.as_deref()),
-        &session,
-    )
-}
-
-fn question_open<'a>(mut asks: impl Iterator<Item = Option<&'a str>>, session: &str) -> bool {
-    asks.any(|asked| asked == Some(session))
-}
-
-/// A steered native message goes in now: Steer no longer changes anything
-/// for it.
-pub(crate) async fn mark_steered(state: &Arc<ServerState>, queued_id: &str) {
-    let found = {
-        let mut guard = state.queued_chats.lock().await;
-        guard
-            .values_mut()
-            .flatten()
-            .find(|item| item.id == queued_id)
-            .map(|item| {
-                item.steerable = false;
-                (item.session_id.clone(), item.agent_id.clone())
-            })
-    };
-    if let Some((session_id, agent_id)) = found {
-        emit_queue_updated(state, &session_id, &agent_id).await;
-    }
-}
-
-/// Show the queued item in the chat (now that the engine lock is held) and
-/// take it off the chat queue, in that order, under the queue's lock: a
-/// restart's snapshot of the queue finds the message queued or kept, never
-/// neither. `client_id` is the row's mark, if any.
-///
-/// The queue map is the authority on whether the message should still run:
-/// a remove (`/api/queue/remove`) or a run-cancel drains it while this
-/// message's task is parked on the engine lock. Returns false when the item
-/// is gone by the time the lock is held — the caller must drop the turn,
-/// not run a message the user watched disappear.
-pub(crate) async fn dequeue_and_emit(
-    state: &Arc<ServerState>,
-    events_tx: &crate::engine::event_bus::EventBus,
-    queued_id: &str,
-    session_id: &str,
-    target_id: &str,
-    (from_id, client_id): (&str, Option<&str>),
-    clean_msg: &str,
-    response_session_id: Option<&str>,
-    via: Option<&str>,
-    via_note: Option<&str>,
-    images: &[String],
-) -> bool {
-    let key = queue_key(session_id, target_id);
-    let shown = persist_then_dequeue(&state.queued_chats, &key, queued_id, |heard| {
-        persist_and_emit_with_images(
-            &state.manager.global_sessions,
-            events_tx,
-            target_id,
-            (from_id, target_id, clean_msg),
-            response_session_id,
-            false,
-            client_id,
-            (via, via_note),
-            images,
-            heard,
-        )
-    })
-    .await;
-    if shown {
-        emit_queue_updated(state, session_id, target_id).await;
-    }
-    shown
-}
-
-/// Keep `queued_id` (`persist`, told whether the line was spoken aloud: the
-/// item carries it), then take it off the queue `key`, the queue locked
-/// throughout. False, and nothing kept, when it is gone; false, and still
-/// queued, when it could not be kept.
-async fn persist_then_dequeue<F: std::future::Future<Output = bool>>(
-    queue: &tokio::sync::Mutex<std::collections::HashMap<String, Vec<QueuedChatItem>>>,
-    key: &str,
-    queued_id: &str,
-    persist: impl FnOnce(bool) -> F,
-) -> bool {
-    let mut guard = queue.lock().await;
-    let queued = guard
-        .get(key)
-        .and_then(|items| items.iter().find(|item| item.id == queued_id));
-    let Some(queued) = queued else {
-        return false;
-    };
-    if !persist(queued.heard).await {
-        return false; // not kept: it stays queued, and nothing runs on it
-    }
-    if let Some(items) = guard.get_mut(key) {
-        items.retain(|item| item.id != queued_id);
-        if items.is_empty() {
-            guard.remove(key);
-        }
-    }
-    true
-}
-
-/// Where the model a turn asks for comes from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum TurnModel {
-    /// The surface's picker — kept as the member's model once it runs.
-    Request(String),
-    /// The model the session keeps for the member.
-    Member(String),
-    /// The companion's own setting (`pet.model`).
-    Pet(String),
-    /// Nothing asked: the agent's own default.
-    Default,
-}
-
-impl TurnModel {
-    fn id(&self) -> Option<&str> {
-        match self {
-            TurnModel::Request(m) | TurnModel::Member(m) | TurnModel::Pet(m) => Some(m),
-            TurnModel::Default => None,
-        }
-    }
-}
-
-/// The model `target`'s turn asks for. The request's model is the picker's,
-/// which shows the member the surface answers with by default — a message
-/// addressed to another member runs on that member's own model.
-pub(super) fn turn_model(
-    req_model: Option<&str>,
-    target: &str,
-    members: &[crate::state_fs::sessions::SessionMember],
-    pet_model: Option<String>,
-) -> TurnModel {
-    let req_model = req_model.map(str::trim).filter(|m| !m.is_empty());
-    if let Some(m) = req_model {
-        if target == super::members::default_responder(members) {
-            return TurnModel::Request(m.to_string());
-        }
-    }
-    if let Some(m) = members
-        .iter()
-        .find(|m| m.id == target)
-        .and_then(|m| m.model.clone())
-    {
-        return TurnModel::Member(m);
-    }
-    if super::members::is_companion(target) {
-        if let Some(m) = pet_model {
-            return TurnModel::Pet(m);
-        }
-    }
-    TurnModel::Default
-}
-
-/// Set the engine's model for this turn by the one rule
-/// (`model_choice::resolve`), against the agent's own default. `asker` is
-/// the turn's policy's (`SessionPolicy::asker`): a room's guest runs only
-/// the room's `shared_models`, a household person only the models they were
-/// given. The picker's model is
-/// kept as the member's once it runs — in the day's session it is for the
-/// turn alone ([`turn_only`]); a kept or picked model that is replaced is
-/// cleared, so the member stops asking for it.
-///
-/// The app's standing model occupies the frontmatter slot in `AgentManager`;
-/// explicit request and session picks still win. A blocked app supplies none.
-pub(super) async fn resolve_effective_model(
-    engine: &mut crate::engine::AgentEngine,
-    asker: crate::engine::model_choice::Asker<'_>,
-    asked: &TurnModel,
-    (session_id, member): (Option<&str>, &str),
-    manager: &Arc<AgentManager>,
-    app: Option<&str>,
-) {
-    use crate::engine::model_choice::{self, Rule};
-    let may_switch = engine.switching(session_id).session_allows();
-    let standing = super::members::app_standing_model(manager, app, member, may_switch).await;
-    let choice = model_choice::resolve(
-        &engine.model_manager,
-        asked.id(),
-        standing.as_deref().unwrap_or(&engine.default_model_id),
-        Rule { asker, may_switch },
-    );
-    let place = format!("session '{}', {member}", session_id.unwrap_or("?"));
-    engine.run_on(&choice, &place).await;
-    let Some(sid) = session_id else {
-        return;
-    };
-    if matches!(asked, TurnModel::Request(_)) && turn_only(manager, sid) {
-        return;
-    }
-    match asked {
-        TurnModel::Request(_) if choice.is_asked() => {
-            let live = Some(choice.model().to_string());
-            super::members::set_model(manager, sid, member, live).await;
-        }
-        TurnModel::Request(_) | TurnModel::Member(_) if choice.clears_pin() => {
-            super::members::set_model(manager, sid, member, None).await;
-        }
-        _ => {}
-    }
-}
-
-/// The member's own model for a turn nobody asked a model for — the kept
-/// one (the picker's), else the companion's Pet one, else the agent's
-/// default — by [`resolve_effective_model`], with the asker the engine's
-/// policy names. What a chat turn without a picked model does; a light reply
-/// and an approved plan's run do the same.
-pub(super) async fn choose_members_model(
-    engine: &mut crate::engine::AgentEngine,
-    ctx: &ChatRunCtx,
-) {
-    let sid = ctx.session_id.as_deref().unwrap_or("default");
-    let members = super::members::of_session(&ctx.manager, sid).await;
-    let pet = ctx.manager.get_config_snapshot().await.pet;
-    let asked = turn_model(
-        None,
-        &ctx.agent_id,
-        &members,
-        crate::server::resident::resolve_pet_model(&pet.model),
-    );
-    // A guest's session keeps to the models the room shares here too.
-    let by = engine.asked_by();
-    let app = ctx
-        .place
-        .skill
-        .as_deref()
-        .filter(|name| ctx.policy.is_skill_allowed(name));
-    resolve_effective_model(
-        engine,
-        by.asker(),
-        &asked,
-        (Some(sid), &ctx.agent_id),
-        &ctx.manager,
-        app,
-    )
-    .await;
-}
-
-/// In the day's session (setting on) a model sent with a message is for
-/// that turn alone: the member keeps one model for the day, set only by the
-/// picker (`PATCH /api/sessions`), so a page opened earlier, or one that
-/// pins its app's model, never moves the other pages onto its own.
-fn turn_only(manager: &AgentManager, session_id: &str) -> bool {
-    manager.daily_session() && crate::server::day_session::is_day(session_id)
-}
-
 /// The spec of a turn a person typed into `session_id` (its meta read after
 /// it changed hands, `hands::take_over`): the session's preset, typed by `policy`, its memory that
 /// of who the turn belongs to (`turn_place::turn_creator`), at no more than
@@ -789,9 +308,8 @@ pub(crate) fn typed_spec(
 async fn dispatch_turn(
     ctx: &ChatRunCtx,
     engine: &mut crate::engine::AgentEngine,
-    manager: &Arc<AgentManager>,
-    clean_msg: &str,
 ) {
+    let (manager, clean_msg) = (&ctx.manager, ctx.clean_msg.as_str());
     // Her voice is hers to switch: before she is met there is none to switch.
     let voice = crate::server::api::yinyue::voice_command(clean_msg)
         .filter(|_| manager.agent_present(crate::engine::agent::COMPANION_AGENT_ID));
@@ -814,21 +332,6 @@ async fn dispatch_turn(
     run_structured_loop(ctx, engine).await;
 }
 
-/// The shared turn-core: rehydrate history after a restart, activate any
-/// session-bound skill, then dispatch. Both the Web-UI `chat_handler` and
-/// Yinyue's reaction/avatar path call this, so they get identical persistence,
-/// auto-recall, capture, and compaction. Everything that differs between Ling
-/// and Yinyue lives in the `ChatRunCtx` (agent, session id, policy) and in how
-/// the caller sources the message and consumes the reply.
-///
-/// `max_live_msgs` caps how many recent messages stay in the live prompt before
-/// the turn runs (`None` = no cap, the normal case for user sessions). Yinyue
-/// passes a small cap: her one rolling session would otherwise carry a whole
-/// day of accumulated turns + stale recall blocks into every quick reply, making
-/// each turn re-process a huge, ever-growing context. Her older context lives on
-/// disk and in recalled memory, so trimming the prompt costs nothing she can't
-/// recall — and keeps every turn fast. The cap is kept in chunks (up to half
-/// again over it between cuts, [`trim_live_history`]) so the prompt cache holds.
 /// Re-bind the session's mission context (session meta `mission_id`) so a
 /// turn nobody typed, told in a mission's own session, sees what the mission
 /// run saw: the mission body via `active_mission`, its allowed-tools, and the
@@ -887,10 +390,24 @@ pub(crate) enum ModelBy {
     TheMembersKeptModel,
 }
 
+/// The shared turn-core: rehydrate history after a restart, activate any
+/// session-bound skill, then dispatch. Both the Web-UI `chat_handler` and
+/// Yinyue's reaction/avatar path call this, so they get identical persistence,
+/// auto-recall, capture, and compaction. Everything that differs between Ling
+/// and Yinyue lives in the `ChatRunCtx` (agent, session id, policy) and in how
+/// the caller sources the message and consumes the reply.
+///
+/// `max_live_msgs` caps how many recent messages stay in the live prompt before
+/// the turn runs (`None` = no cap, the normal case for user sessions). Yinyue
+/// passes a small cap: her one rolling session would otherwise carry a whole
+/// day of accumulated turns + stale recall blocks into every quick reply, making
+/// each turn re-process a huge, ever-growing context. Her older context lives on
+/// disk and in recalled memory, so trimming the prompt costs nothing she can't
+/// recall — and keeps every turn fast. The cap is kept in chunks (up to half
+/// again over it between cuts, `thread::trim`) so the prompt cache holds.
 pub(crate) async fn run_session_turn(
     ctx: &ChatRunCtx,
     engine: &mut crate::engine::AgentEngine,
-    manager: &Arc<AgentManager>,
     max_live_msgs: Option<usize>,
     (live_state, model_by): (LiveState, ModelBy),
 ) {
@@ -898,7 +415,7 @@ pub(crate) async fn run_session_turn(
     // Its place is the running one while it runs, unless whoever took the
     // turn lock for it kept it already.
     let _mark = match ctx.session_id.as_deref() {
-        Some(sid) => super::turn_place::mark_turn(manager, sid, ctx.start.side(), &ctx.place),
+        Some(sid) => super::turn_place::mark_turn(&ctx.manager, sid, ctx.start.side(), &ctx.place),
         None => None,
     };
     // A person's turn of the text side is recorded here, for a restart's
@@ -915,7 +432,7 @@ pub(crate) async fn run_session_turn(
     // names this turn's run, never the last one's.
     engine
         .open_session_turn(SessionTurn {
-            manager,
+            manager: &ctx.manager,
             session: ctx.session_id.as_deref(),
             settings: ctx.start.settings(ctx.turn.clone()),
             session_on_tools: SessionOnTools::Bound,
@@ -931,7 +448,7 @@ pub(crate) async fn run_session_turn(
         choose_members_model(engine, ctx).await;
     }
     match ctx.start.driver() {
-        Driver::Typed => run_typed(ctx, engine, manager, max_live_msgs).await,
+        Driver::Typed => run_typed(ctx, engine, max_live_msgs).await,
         // Its service keeps the talk, on the voice's own engine: no thread
         // to bring up to date or make room in before the first word. What
         // was said is on file as the voice's rows, which the text side's next
@@ -950,7 +467,6 @@ pub(crate) async fn run_session_turn(
 async fn run_typed(
     ctx: &ChatRunCtx,
     engine: &mut crate::engine::AgentEngine,
-    manager: &Arc<AgentManager>,
     max_live_msgs: Option<usize>,
 ) {
     super::thread::sync(engine, ctx).await;
@@ -965,7 +481,7 @@ async fn run_typed(
     if super::compact_rows::compact_if_due(engine, ctx).await {
         trim_capped(engine, max_live_msgs);
     }
-    dispatch_turn(ctx, engine, manager, &ctx.clean_msg).await;
+    dispatch_turn(ctx, engine).await;
 }
 
 /// Her words at a table that isn't her own thread go to her stage too —
@@ -994,7 +510,7 @@ fn hear_her_at_table(
     }
 }
 
-/// Keep a capped session's live thread near its cap (`trim_live_history`),
+/// Keep a capped session's live thread near its cap (`thread::trim`),
 /// never opening on a tool result whose call was cut away. Kept world
 /// blocks are not messages and do not count toward the cap.
 fn trim_capped(engine: &mut crate::engine::AgentEngine, cap: Option<usize>) {
@@ -1029,32 +545,6 @@ pub(super) async fn turn_seat(ctx: &ChatRunCtx) -> Seat {
         )
         .await,
     )
-}
-
-/// Keep a capped session's live history near `cap` messages — in chunks.
-/// Trimming a message or two from the front every turn would give each
-/// request a new beginning and the provider's prompt cache nothing to match;
-/// letting it grow half a cap past before cutting back to `cap` keeps the
-/// prefix the same for several turns between cuts.
-#[cfg(test)]
-fn trim_live_history<T>(history: &mut Vec<T>, cap: usize) {
-    trim_live_history_by(history, cap, |_| true);
-}
-
-/// [`trim_live_history`], counting only the entries `counts` names: the cut
-/// leaves `cap` of them, and whatever lies among them.
-pub(super) fn trim_live_history_by<T>(
-    history: &mut Vec<T>,
-    cap: usize,
-    counts: impl Fn(&T) -> bool,
-) {
-    let counted: Vec<usize> = (0..history.len())
-        .filter(|&i| counts(&history[i]))
-        .collect();
-    if counted.len() > cap + cap / 2 {
-        let keep_from = counted[counted.len() - cap];
-        history.drain(0..keep_from);
-    }
 }
 
 /// Where a chat turn comes from.
@@ -1461,22 +951,19 @@ pub(crate) async fn start_turn(
         takes_over,
         ..
     } = stood;
-    let project_root_str = root.to_string_lossy().to_string();
     let members = super::members::seated(&members, &target_id).unwrap_or(members);
-    let session_id = ensure_session(
+    ensure_session(
         &state,
         &req,
-        &project_root_str,
+        &root.to_string_lossy(),
         (session_creator, &members),
         &clean_msg,
-        sid,
+        &sid,
     )
     .await;
-    let effective_session_id = session_id.clone().unwrap_or_else(|| "default".to_string());
-    let events_tx = state.events_tx.clone();
     // Addressed and not seated yet: a member for good from now on.
-    if addressed && super::members::seat(&state.manager, &effective_session_id, &target_id).await {
-        let _ = events_tx.send(ServerEvent::StateUpdated);
+    if addressed && super::members::seat(&state.manager, &sid, &target_id).await {
+        let _ = state.events_tx.send(ServerEvent::StateUpdated);
     }
 
     // A relayed message names its speaker (an agent id like "yinyue"); the
@@ -1505,16 +992,33 @@ pub(crate) async fn start_turn(
                 && !crate::state_fs::RowAuthor::of(s).is_person()
                 && *s != target_id
         });
-    let from_id = sender.clone().unwrap_or_else(|| "user".to_string());
-    let client_id = req.client_id.as_deref().and_then(client_id_of);
+    let sent = Sent {
+        agent_id: target_id.clone(),
+        from: sender.clone().unwrap_or_else(|| "user".to_string()),
+        words: clean_msg,
+        client_id: req.client_id.as_deref().and_then(client_id_of),
+        via,
+        via_note,
+        images: req.images.clone(),
+    };
 
     let agent = match state
         .manager
-        .get_or_create_session_agent(&effective_session_id, &root, &target_id)
+        .get_or_create_session_agent(&sid, &root, &target_id)
         .await
     {
         Ok(a) => a,
         Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    };
+    // `agent_id`: who the turn went to — a leading `@name` may have
+    // addressed someone other than the agent the surface sent it to.
+    let accepted = |status: &str| {
+        Json(serde_json::json!({
+            "status": status,
+            "session_id": sid,
+            "agent_id": target_id,
+        }))
+        .into_response()
     };
 
     // One turn of the text side runs at a time in a session: a turn already
@@ -1523,39 +1027,32 @@ pub(crate) async fn start_turn(
     // Past a restart's snapshot the message waits in its plan instead, with
     // the place it was sent from (in a day).
     let day_on = state.manager.daily_session();
-    let told = crate::engine::turn_place::told_place(&turn_place, &effective_session_id, day_on);
+    let told = crate::engine::turn_place::told_place(&turn_place, &sid, day_on);
     let incoming = crate::server::admission::Incoming {
-        session: &effective_session_id,
+        session: &sid,
         agent: &target_id,
         text: &req.message,
         images: &req.images,
         sender: None,
         place: told.as_deref(),
     };
-    let again = || resend_chat(state.clone(), &req, &effective_session_id, &target_id);
+    let again = || resend_chat(state.clone(), &req, &sid, &target_id);
     let gate = match crate::server::admission::admit(&state.admission, incoming, again).await {
         Ok(Some(gate)) => gate,
-        Ok(None) => {
-            return Json(serde_json::json!({
-                "status": "queued",
-                "session_id": session_id,
-                "agent_id": target_id,
-            }))
-            .into_response()
-        }
+        Ok(None) => return accepted("queued"),
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, error).into_response(),
     };
     // A person's own typed words: what a live talk goes on beside, and what
     // ends a held turn of hers.
     let typed = sender.is_none()
         && origin != TurnOrigin::Resumed
-        && !crate::server::resident::is_engine_prompt(&from_id, &clean_msg);
+        && !crate::server::resident::is_engine_prompt(&sent.from, &sent.words);
     // They take the turn lock alone, talk or no talk (`turn_line`): a talk
     // goes on beside them and may open beside them while they run. Anything
     // else sent to the session waits for a talk's end. A held turn of hers
     // that came first stood in the turn lock's line first, so it still takes
     // the lock first and is ended there (`RunningOrigin::at_lock`).
-    let turn = state.manager.session_turn(&effective_session_id);
+    let turn = state.manager.session_turn(&sid);
     let (was_busy, place) = match typed {
         true => take_turn_place_beside_the_talk(turn),
         false => take_turn_place(turn),
@@ -1575,7 +1072,7 @@ pub(crate) async fn start_turn(
     // The running turn's place meets this one: another app's never folds
     // in or steers a message from this page.
     let running = was_busy
-        .then(|| running_places.of(&effective_session_id, crate::engine::side::Side::Text))
+        .then(|| running_places.of(&sid, crate::engine::side::Side::Text))
         .flatten();
     let queue =
         crate::engine::turn_place::running::meets_running(running.as_ref(), &turn_place, rule);
@@ -1588,9 +1085,9 @@ pub(crate) async fn start_turn(
     // of it is ended on arrival (`RunningOrigin::at_lock`).
     // A live talk goes on and takes nothing in (`gives_way`).
     // A person's own line in a chat of theirs moves Ling's welcome (`server::welcome`).
-    crate::server::welcome::heard(&state, &effective_session_id, &req, typed).await;
+    crate::server::welcome::heard(&state, &sid, &req, typed).await;
     let gives_way = match was_busy {
-        true => crate::server::resident::gives_way(&effective_session_id, typed),
+        true => crate::server::resident::gives_way(&sid, typed),
         false => GivesWay::No,
     };
     // The run that goes on is not the person's turn: their line waits for its
@@ -1599,109 +1096,65 @@ pub(crate) async fn start_turn(
     let mut waiting = None;
     let queue = match gives_way {
         GivesWay::Ends => {
-            waiting = Some(crate::server::resident::PersonWaiting::new(
-                &effective_session_id,
-            ));
-            end_held_turn(&state, &effective_session_id);
+            waiting = Some(crate::server::resident::PersonWaiting::new(&sid));
+            end_held_turn(&state, &sid);
             Meets::AfterRun
         }
         GivesWay::Waits => Meets::AfterRun,
         GivesWay::No => queue,
     };
+    let side = crate::engine::side::Side::Text;
     // Not queued: this turn holds the lock now, and its place is kept
     // before its message is.
     let mark = match was_busy {
-        false => super::turn_place::mark_turn(
-            &state.manager,
-            &effective_session_id,
-            crate::engine::side::Side::Text,
-            &turn_place,
-        ),
+        false => super::turn_place::mark_turn(&state.manager, &sid, side, &turn_place),
         true => None,
     };
-    let queued_item = enqueue_if_busy(
-        &state,
-        was_busy,
-        &effective_session_id,
-        &target_id,
-        &clean_msg,
-        (&req.message, &req.images, told),
-        req.heard,
-        queue,
-    )
-    .await;
-
-    if !was_busy {
-        // Persist + emit. The pictures ride the turn inline (base64) and a
-        // copy is kept beside the transcript for the chat to draw again.
-        let kept = persist_and_emit_with_images(
-            &state.manager.global_sessions,
-            &events_tx,
-            &target_id,
-            (&from_id, &target_id, &clean_msg),
-            session_id.as_deref(),
-            false,
-            client_id.as_deref(),
-            (via.as_deref(), via_note.as_deref()),
-            &req.images,
-            req.heard,
-        )
-        .await;
-        // Not saved: refused to its sender, and no turn runs on it.
-        if !kept {
-            let error = "the message could not be saved to the session's history";
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": error })),
-            )
-                .into_response();
+    let queued = match was_busy {
+        true => {
+            let words = (&*req.message, told, req.heard);
+            Some(super::queue::enqueue(&state, &sid, &sent, words, queue).await)
         }
-    }
-    // Queued messages are persisted when dequeued so they don't appear in
-    // chat before the agent picks them up.
+        // A queued message is persisted when dequeued, so it doesn't appear
+        // in the chat before the agent picks it up; any other is kept now.
+        false => {
+            let store = &state.manager.global_sessions;
+            if !persist_sent(store, &state.events_tx, Some(&sid), &sent, req.heard) {
+                // Not saved: refused to its sender, and no turn runs on it.
+                let error = "the message could not be saved to the session's history";
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": error })),
+                )
+                    .into_response();
+            }
+            None
+        }
+    };
     drop(gate);
     // A talk open beside typed words is told, so its voice can say the
     // answer comes in the chat.
     if let Some(talk) = typed
-        .then(|| crate::server::resident::running_talk(&effective_session_id))
+        .then(|| crate::server::resident::running_talk(&sid))
         .flatten()
     {
-        talk.typed(&clean_msg);
+        talk.typed(&sent.words);
     }
-
-    let session_id_response = session_id.clone();
-    let target_id_response = target_id.clone();
-    let events_tx_clone = events_tx.clone();
-    let target_id_clone = target_id.clone();
-    let clean_msg_clone = clean_msg.clone();
-    let root_clone = root.clone();
-    let manager = state.manager.clone();
-    let state_clone = state.clone();
-    let queued_item_id = queued_item.as_ref().map(|(q, _)| q.id.clone());
     // A queued message waits for its own turn, or for a step of the running
     // one to take it in (`fold.rs`) — never one it may not steer.
-    let fold_call = queued_item
+    let fold_call = queued
         .as_ref()
-        .filter(|(q, _)| q.steerable)
-        .map(|(q, joins)| {
-            state.fold.wait(
-                &super::helpers::fold_key(session_id.as_deref(), &target_id),
-                &q.id,
-                *joins,
-            )
-        });
-    let session_id_for_queue = effective_session_id.clone();
-    let req_user_type = req.user_type;
-    let req_user_id = req.user_id.clone();
-    let req_level = req.level;
-    let requested_approval = req.approval_mode;
-    let approval_device = req.approval_device.clone();
-    let req_model_id = req.model_id.clone();
-    let req_images = req.images.clone();
-    let req_followups = req.followups;
-    let (req_heard, req_unheard) = (req.heard, req.unheard.clone());
+        .filter(|q| q.item.steerable)
+        .map(|q| state.fold.wait(&queue_key(&sid, &target_id), &q.item.id, q.joins));
+    let queued_id = queued.map(|q| q.item.id);
+    let answer = accepted(if was_busy { "queued" } else { "started" });
 
     tokio::spawn(async move {
+        // It gets no turn after all: said in the chat, and closed.
+        let refuse = async |why: Refused| {
+            super::policy::keep_refused(&state, &sid, &target_id, why).await;
+            super::runtime::close_turn(&state, target_id.clone(), Some(sid.clone()), None).await;
+        };
         let mut place = place;
         // Shown in the chat already: a step took it off the queue.
         let mut shown = false;
@@ -1712,20 +1165,8 @@ pub(crate) async fn start_turn(
                 asked = call => match asked {
                     // The running turn takes it in: show it, hand it the words.
                     Ok(reply) => {
-                        shown = dequeue_and_emit(
-                            &state_clone,
-                            &events_tx_clone,
-                            queued_item_id.as_deref().unwrap_or_default(),
-                            &session_id_for_queue,
-                            &target_id_clone,
-                            (&from_id, client_id.as_deref()),
-                            &clean_msg_clone,
-                            session_id.as_deref(),
-                            via.as_deref(),
-                            via_note.as_deref(),
-                            &req_images,
-                        )
-                        .await;
+                        let id = queued_id.as_deref().unwrap_or_default();
+                        shown = super::queue::dequeue(&state, id, &sid, &sent).await;
                         if !shown {
                             let _ = reply.send(None);
                             return;
@@ -1734,13 +1175,13 @@ pub(crate) async fn start_turn(
                         // Said aloud while a talk reads replies aloud: the run
                         // is listened to from the step that takes it in.
                         let start = super::TurnStart::of_chat(origin, sender.is_some(), false);
-                        let floor = crate::server::live_talk::mode::on_the_floor(&session_id_for_queue);
-                        let aloud = crate::server::live_talk::mode::answers_aloud(start, req_heard, floor);
+                        let floor = crate::server::live_talk::mode::on_the_floor(&sid);
+                        let aloud = crate::server::live_talk::mode::answers_aloud(start, req.heard, floor);
                         let words = crate::engine::InboxMessage {
-                            text: clean_msg_clone.clone(),
-                            images: req_images.clone(),
+                            text: sent.words.clone(),
+                            images: sent.images.clone(),
                             aloud,
-                            unheard: req_unheard.clone().filter(|_| aloud),
+                            unheard: req.unheard.clone().filter(|_| aloud),
                             taken,
                         };
                         if reply.send(Some(words)).is_ok() && accepted.await.is_ok() {
@@ -1756,31 +1197,27 @@ pub(crate) async fn start_turn(
         };
         // It has the session: no held turn is ahead of it any more.
         drop(waiting);
-        if let Some(queued_id) = queued_item_id.as_deref() {
-            state_clone.fold.forget(queued_id);
+        if let Some(id) = queued_id.as_deref() {
+            state.fold.forget(id);
         }
         // Its own turn now: its place is the running one until it ends.
         let _mark = match mark {
             Some(mark) => Some(mark),
-            None => super::turn_place::mark_turn(
-                &state_clone.manager,
-                &session_id_for_queue,
-                crate::engine::side::Side::Text,
-                &turn_place,
-            ),
+            None => super::turn_place::mark_turn(&state.manager, &sid, side, &turn_place),
         };
-        let queued_item_id = queued_item_id.filter(|_| !shown);
         let agent = match takes_over {
             false => agent,
-            true => match super::hands::engine_of_theirs(&manager, (&session_id_for_queue, &root_clone), &target_id_clone, agent).await {
-                Ok(agent) => agent,
-                Err(why) => {
-                    tracing::warn!("{session_id_for_queue} could not be taken over: {why:#}");
-                    super::policy::keep_access_refusal(&state_clone, &session_id_for_queue, &target_id_clone, &why.to_string()).await;
-                    super::runtime::close_turn(&state_clone, target_id_clone, session_id, None).await;
-                    return;
+            true => {
+                let theirs = (&*sid, &root);
+                match super::hands::engine_of_theirs(&state.manager, theirs, &target_id, agent).await {
+                    Ok(agent) => agent,
+                    Err(why) => {
+                        tracing::warn!("{sid} could not be taken over: {why:#}");
+                        refuse(Refused::Access(why.to_string())).await;
+                        return;
+                    }
                 }
-            },
+            }
         };
         let mut engine = agent.lock().await;
 
@@ -1789,88 +1226,54 @@ pub(crate) async fn start_turn(
         // models added when the user joins a room mid-session.
         engine.read_live_state(&state.manager).await;
 
-        if let Some(queued_id) = queued_item_id.as_deref() {
-            let still_wanted = dequeue_and_emit(
-                &state_clone,
-                &events_tx_clone,
-                queued_id,
-                &session_id_for_queue,
-                &target_id_clone,
-                (&from_id, client_id.as_deref()),
-                &clean_msg_clone,
-                session_id.as_deref(),
-                via.as_deref(),
-                via_note.as_deref(),
-                &req_images,
-            )
-            .await;
+        if let Some(id) = queued_id.as_deref().filter(|_| !shown) {
+            let still_wanted = super::queue::dequeue(&state, id, &sid, &sent).await;
             if !still_wanted {
                 return;
             }
         }
 
         use super::policy::{person_turn, turn_policy, TurnBy};
-        let is_consumer = req_user_type == "consumer";
+        let is_consumer = req.user_type == "consumer";
         // Judge again at the turn lock: the paired device, person's role/level,
         // app/model grants, or budget may have changed in line.
         let household =
-            crate::server::people::household_person(&req_user_type, req_user_id.as_deref());
+            crate::server::people::household_person(&req.user_type, req.user_id.as_deref());
         let expected_person = household
             .clone()
             .unwrap_or_else(crate::server::person::owner);
         // The owner's starting mode when the page or device names none
         // (`policy::owner_default_approval`, the one place that reads it).
         let owner_default = super::policy::owner_default_approval(
-            &state_clone.manager.get_config_snapshot().await.agent,
+            &state.manager.get_config_snapshot().await.agent,
         );
         let (effective_device_level, paired_approval) = if !is_consumer {
-            if let Some(device) = approval_device.as_deref() {
+            if let Some(device) = req.approval_device.as_deref() {
                 match super::policy::revalidate_paired_device(
                     device,
                     &expected_person,
-                    req_level,
-                    requested_approval,
+                    req.level,
+                    req.approval_mode,
                     owner_default,
                 ) {
                     Ok((dev_level, choice)) => (Some(dev_level), Some(choice)),
                     Err(why) => {
                         tracing::warn!("Paired device authority refused after queue: {why}");
-                        super::policy::keep_access_refusal(
-                            &state_clone,
-                            &session_id_for_queue,
-                            &target_id_clone,
-                            &why,
-                        )
-                        .await;
-                        super::runtime::close_turn(
-                            &state_clone,
-                            target_id_clone,
-                            session_id,
-                            None,
-                        )
-                        .await;
+                        refuse(Refused::Access(why)).await;
                         return;
                     }
                 }
             } else {
-                (req_level, None)
+                (req.level, None)
             }
         } else {
-            (req_level, None)
+            (req.level, None)
         };
         let judged = if let Some(person) = household {
-            match person_turn(&state_clone, person, effective_device_level).await {
+            match person_turn(&state, person, effective_device_level).await {
                 Ok(judged) => Some(judged),
                 Err(why) => {
-                    super::policy::keep_refusal(
-                        &state_clone,
-                        &session_id_for_queue,
-                        &target_id_clone,
-                        why,
-                    )
-                    .await;
-                    super::runtime::close_turn(&state_clone, target_id_clone, session_id, None)
-                        .await;
+                    refuse(Refused::Shared(why)).await;
                     return;
                 }
             }
@@ -1886,41 +1289,26 @@ pub(crate) async fn start_turn(
             if !policy.is_skill_allowed(skill) {
                 let why = format!("App '{skill}' is no longer allowed");
                 tracing::warn!("Turn app grant revoked while queued: {why}");
-                super::policy::keep_access_refusal(
-                    &state_clone,
-                    &session_id_for_queue,
-                    &target_id_clone,
-                    &why,
-                )
-                .await;
-                super::runtime::close_turn(&state_clone, target_id_clone, session_id, None).await;
+                refuse(Refused::Access(why)).await;
                 return;
             }
         }
-        if let Some(asked_id) = req_model_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        if let Some(asked_id) = req.model_id.as_deref().filter(|s| !s.trim().is_empty()) {
             if let Some(allowed) = policy.allowed_models.as_ref() {
                 if !allowed.iter().any(|m| m == asked_id) {
                     tracing::warn!(
                         "Requested model '{asked_id}' is no longer allowed after queue"
                     );
-                    super::policy::keep_refusal(
-                        &state_clone,
-                        &session_id_for_queue,
-                        &target_id_clone,
-                        crate::server::people::Refusal::NoModel,
-                    )
-                    .await;
-                    super::runtime::close_turn(&state_clone, target_id_clone, session_id, None)
-                        .await;
+                    refuse(Refused::Shared(Refusal::NoModel)).await;
                     return;
                 }
             }
         }
         let pet = state.manager.get_config_snapshot().await.pet;
-        let members = super::members::of_session(&state.manager, &session_id_for_queue).await;
+        let members = super::members::of_session(&state.manager, &sid).await;
         let asked = turn_model(
-            req_model_id.as_deref(),
-            &target_id_clone,
+            req.model_id.as_deref(),
+            &target_id,
             &members,
             crate::server::resident::resolve_pet_model(&pet.model),
         );
@@ -1928,7 +1316,7 @@ pub(crate) async fn start_turn(
             &mut engine,
             policy.asker(),
             &asked,
-            (session_id.as_deref(), &target_id_clone),
+            (Some(&*sid), &target_id),
             &state.manager,
             turn_place
                 .skill
@@ -1942,28 +1330,21 @@ pub(crate) async fn start_turn(
                     "Resolved model '{}' is no longer allowed after queue",
                     engine.model_id
                 );
-                super::policy::keep_refusal(
-                    &state_clone,
-                    &session_id_for_queue,
-                    &target_id_clone,
-                    crate::server::people::Refusal::NoModel,
-                )
-                .await;
-                super::runtime::close_turn(&state_clone, target_id_clone, session_id, None).await;
+                refuse(Refused::Shared(Refusal::NoModel)).await;
                 return;
             }
         }
-        if super::members::is_companion(&target_id_clone) {
+        if super::members::is_companion(&target_id) {
             crate::server::resident::tune_companion(&mut engine, &pet);
         }
-        engine.tools.builtins.set_session_id(session_id.clone());
+        engine.tools.builtins.set_session_id(Some(sid.clone()));
 
         // A person's turn: the session's spec typed by this policy — the
         // lead's tools, verbatim, its memory the turn's (an app's or a
         // mission's keeps less of the biography).
         let mut spec = typed_spec(
-            &state_clone,
-            &session_id_for_queue,
+            &state,
+            &sid,
             &engine,
             &policy,
             (session_creator, level),
@@ -1973,7 +1354,7 @@ pub(crate) async fn start_turn(
             && spec.preset.takes_approval(session_creator);
         let start = super::TurnStart::of_chat(origin, sender.is_some(), owners_own_chat);
         if start.accepts_approval() && spec.ceiling.is_none() && policy.is_unlimited() {
-            spec.approval = Some(requested_approval.unwrap_or(owner_default));
+            spec.approval = Some(req.approval_mode.unwrap_or(owner_default));
         } else if !is_consumer && sender.is_none() && turn_place.skill.is_none() && session_creator == "user"
             && matches!(origin, TurnOrigin::Person) {
             if let Some(choice) = paired_approval {
@@ -1984,7 +1365,7 @@ pub(crate) async fn start_turn(
         // by anything the turn's sender typed: the set reviewer goes first
         // in `ModelManager::reviewer_chain`, which says the rest.
         if spec.approval == Some(crate::engine::session_spec::Approval::Auto) {
-            spec.reviewer_model = state_clone
+            spec.reviewer_model = state
                 .manager
                 .get_config_snapshot()
                 .await
@@ -1993,13 +1374,13 @@ pub(crate) async fn start_turn(
                 .clone();
         }
         spec.apply(&mut engine);
-        let live_authority = if !is_consumer && (approval_device.is_some() || judged.is_some()) {
+        let live_authority = if !is_consumer && (req.approval_device.is_some() || judged.is_some()) {
             Some(super::policy::live_authority_check(
-                state_clone.clone(),
-                approval_device.clone(),
+                state.clone(),
+                req.approval_device.clone(),
                 expected_person,
                 level,
-                requested_approval,
+                req.approval_mode,
                 turn_place.skill.clone(),
             ))
         } else {
@@ -2009,10 +1390,10 @@ pub(crate) async fn start_turn(
         // A chat turn withholds nothing and names no language of its own
         // (its message may: `(lang en)`); its surface may show the hint.
         // Said aloud while a talk reads replies aloud: answered for the ear.
-        let floor = crate::server::live_talk::mode::on_the_floor(&session_id_for_queue);
-        let aloud = crate::server::live_talk::mode::answers_aloud(start, req_heard, floor);
+        let floor = crate::server::live_talk::mode::on_the_floor(&sid);
+        let aloud = crate::server::live_talk::mode::answers_aloud(start, req.heard, floor);
         let turn = crate::engine::turn_place::TurnSettings {
-            followups: req_followups
+            followups: req.followups
                 && !is_consumer
                 && state
                     .manager
@@ -2021,33 +1402,33 @@ pub(crate) async fn start_turn(
                     .agent
                     .suggest_followups,
             aloud,
-            unheard: req_unheard.filter(|_| aloud),
+            unheard: req.unheard.filter(|_| aloud),
             at_this_mac: matches!(origin, TurnOrigin::LocalPerson),
             ..Default::default()
         };
 
         let model_label = engine.model_id.clone();
-        state_clone
+        state
             .send_agent_status(
-                target_id_clone.clone(),
+                target_id.clone(),
                 AgentStatusKind::ModelLoading,
                 Some(format!("Loading model: {model_label}")),
                 None,
-                session_id.clone(),
+                Some(sid.clone()),
             )
             .await;
         let ctx = ChatRunCtx {
-            state: state_clone.clone(),
-            manager: manager.clone(),
-            events_tx: events_tx_clone.clone(),
-            root: root_clone,
-            agent_id: target_id_clone.clone(),
-            session_id: session_id.clone(),
-            clean_msg: clean_msg_clone.clone(),
-            images: req_images,
+            state: state.clone(),
+            manager: state.manager.clone(),
+            events_tx: state.events_tx.clone(),
+            root,
+            agent_id: target_id.clone(),
+            session_id: Some(sid.clone()),
+            clean_msg: sent.words,
+            images: sent.images,
             policy,
             sender,
-            via: via.clone(),
+            via: sent.via,
             start,
             place: turn_place,
             turn,
@@ -2056,31 +1437,22 @@ pub(crate) async fn start_turn(
         run_session_turn(
             &ctx,
             &mut engine,
-            &manager,
             None,
             (LiveState::ReadAtTheDoor, ModelBy::TheDoorBeforeTheTurn),
         )
         .await;
         engine.set_live_authority(None);
         if let Some(judged) = judged {
-            judged.count(&state_clone, &mut engine).await;
+            judged.count(&state, &mut engine).await;
         }
-        hear_her_at_table(&state_clone, &engine, &ctx, &session_id_for_queue);
+        hear_her_at_table(&state, &engine, &ctx, &sid);
 
         // TurnComplete gives the Web UI a single finalizer.
         let run_id = engine.last_run_id.clone();
-        super::runtime::close_turn(&state_clone, target_id_clone, session_id.clone(), run_id).await;
+        super::runtime::close_turn(&state, target_id, Some(sid.clone()), run_id).await;
     });
 
-    let status = if was_busy { "queued" } else { "started" };
-    // `agent_id`: who the turn went to — a leading `@name` may have
-    // addressed someone other than the agent the surface sent it to.
-    Json(serde_json::json!({
-        "status": status,
-        "session_id": session_id_response,
-        "agent_id": target_id_response,
-    }))
-    .into_response()
+    answer
 }
 
 #[cfg(test)]
@@ -2114,287 +1486,6 @@ mod tests {
         );
     }
 
-    /// A door asks `model_choice::Switching::session_allows`: an asked model
-    /// this machine lacks gives way to the standing one, and the pick is
-    /// cleared, unless the SESSION's switch is off — then it is kept and the
-    /// turn fails on it. The routing config's switch is the mid-call
-    /// fallback's, and changes nothing here.
-    #[tokio::test]
-    async fn a_door_gives_way_to_the_standing_model_unless_the_sessions_switch_is_off() {
-        use super::{resolve_effective_model, TurnModel};
-        use crate::engine::agent::AgentManager;
-        use crate::engine::model_choice::Asker;
-        use crate::engine::{AgentEngine, AgentRole, EngineConfig, InterfaceMode};
-        use std::sync::Arc;
-        let root = tempfile::tempdir().unwrap();
-        let (spec, body) = crate::extensions::agents::parse_agent_markdown(include_str!(
-            "../../../agents/ling.md"
-        ))
-        .unwrap();
-        for (config_on, session_switch, kept) in [
-            (true, None, false),
-            (true, Some(true), false),
-            (false, None, false),
-            (false, Some(true), false),
-            (true, Some(false), true),
-            (false, Some(false), true),
-        ] {
-            let session = format!("s-door-{config_on}-{session_switch:?}");
-            // The routing config's switch reaches the engine as it does in
-            // a turn: its settings are read as the turn starts.
-            let mut config = crate::config::Config::default();
-            config.routing.model_fallback = config_on;
-            let (mut manager, _events) = AgentManager::new(
-                config.clone(),
-                None,
-                Arc::new(crate::engine::test_registries::Empty),
-                Arc::new(crate::engine::test_registries::Empty),
-                Arc::new(crate::engine::test_registries::Empty),
-                InterfaceMode::Web,
-            );
-            Arc::get_mut(&mut manager)
-                .expect("a fresh manager")
-                .global_sessions = crate::state_fs::SessionStore::leaked(
-                root.path().join(format!("sessions-{session}")),
-            );
-            manager
-                .global_sessions
-                .add_session(&crate::state_fs::sessions::SessionMeta {
-                    id: session.clone(),
-                    model_fallback: session_switch,
-                    effort: None,
-                    agents: vec![crate::state_fs::sessions::SessionMember {
-                        id: "ling".into(),
-                        model: Some("ghost-model".into()),
-                    }],
-                    ..Default::default()
-                })
-                .unwrap();
-            let models = Arc::new(crate::provider::models::ModelManager::new_with_credentials(
-                vec![],
-                &crate::credentials::Credentials::default(),
-            ));
-            let cfg =
-                EngineConfig::from_app_config(&config, root.path().into(), InterfaceMode::Web);
-            let mut engine =
-                AgentEngine::new(cfg, models, "gpt-6-luna".into(), AgentRole::Lead).unwrap();
-            engine.set_spec("ling".into(), spec.clone(), body.clone());
-            engine.set_manager_context(manager.clone());
-            engine.read_changes_if_any(&manager).await;
-            let standing = engine.default_model_id.clone();
-            resolve_effective_model(
-                &mut engine,
-                Asker::Owner,
-                &TurnModel::Member("ghost-model".into()),
-                (Some(&session), "ling"),
-                &manager,
-                None,
-            )
-            .await;
-            let want = if kept {
-                "ghost-model"
-            } else {
-                standing.as_str()
-            };
-            assert_eq!(
-                engine.model_id, want,
-                "config {config_on}, session {session_switch:?}"
-            );
-            let meta = manager
-                .global_sessions
-                .get_session_meta(&session)
-                .unwrap()
-                .unwrap();
-            let pick = meta.member("ling").and_then(|m| m.model.as_deref());
-            let want_pick = kept.then_some("ghost-model");
-            assert_eq!(
-                pick, want_pick,
-                "the pick: config {config_on}, session {session_switch:?}"
-            );
-        }
-    }
-
-    /// The picker's "Default" names the model the session's turn runs on
-    /// with nothing picked — the one rule, not the routing list's first
-    /// entry. Here the first routing default has no key (so the turn passes
-    /// over it), and an app's SKILL.md declares a model of its own: the
-    /// label and the turn must agree in a plain chat and at the app.
-    #[tokio::test]
-    async fn the_default_label_names_the_model_the_turn_runs_on() {
-        use super::{resolve_effective_model, TurnModel};
-        use crate::engine::agent::AgentManager;
-        use crate::engine::model_choice::Asker;
-        use crate::engine::{AgentEngine, AgentRole, EngineConfig, InterfaceMode};
-        use std::sync::Arc;
-        let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(root.path().join("agents")).unwrap();
-        let ling = "---\nname: ling\ndescription: d\ntools: []\n---\nYou are ling.\n";
-        std::fs::write(root.path().join("agents/ling.md"), ling).unwrap();
-        let (spec, body) = crate::extensions::agents::parse_agent_markdown(ling).unwrap();
-        let model = |id: &str, key: Option<&str>| -> crate::config::ModelConfig {
-            serde_json::from_value(serde_json::json!({
-                "id": id, "provider": "openai", "url": "https://api.example.com/v1",
-                "model": id, "api_key": key,
-                // A ChatGPT sign-in this scratch home does not have: the
-                // first routing default cannot run now.
-                "auth_mode": if key.is_some() { "api_key" } else { "chatgpt_oauth" },
-            }))
-            .unwrap()
-        };
-        let mut config = crate::config::Config::default();
-        config.models = vec![
-            model("m-route", None),
-            model("m-other", Some("sk-x")),
-            model("m-app", Some("sk-x")),
-        ];
-        config.routing.default_models = vec!["m-route".into(), "m-other".into()];
-        config.routing.model_fallback = true;
-        let app = crate::extensions::skills::parse_skill_text(
-            "---\nname: cfo\ndescription: d\nmodel: m-app\n---\nBody.",
-            crate::engine::skill::SkillSource::Global,
-        )
-        .unwrap();
-        let (mut manager, _events) = AgentManager::new(
-            config.clone(),
-            None,
-            Arc::new(crate::engine::test_registries::Installed(vec![app])),
-            Arc::new(crate::extensions::agents::AgentLoader::new()),
-            Arc::new(crate::engine::test_registries::Empty),
-            InterfaceMode::Web,
-        );
-        Arc::get_mut(&mut manager)
-            .expect("a fresh manager")
-            .global_sessions = crate::state_fs::SessionStore::leaked(root.path().join("sessions"));
-        let models = Arc::new(crate::provider::models::ModelManager::new_with_credentials(
-            vec![],
-            &crate::credentials::Credentials::default(),
-        ));
-        for (session, skill, want) in [
-            ("s-plain", None, "m-other"),
-            ("s-app", Some("cfo"), "m-app"),
-        ] {
-            manager
-                .global_sessions
-                .add_session(&crate::state_fs::sessions::SessionMeta {
-                    id: session.into(),
-                    skill: skill.map(Into::into),
-                    cwd: root.path().to_string_lossy().into_owned(),
-                    ..Default::default()
-                })
-                .unwrap();
-            let named =
-                crate::server::chat::members::default_model_of(&manager, session, Asker::Owner)
-                    .await
-                    .map(|c| c.model().to_string());
-            let cfg =
-                EngineConfig::from_app_config(&config, root.path().into(), InterfaceMode::Web);
-            let mut engine =
-                AgentEngine::new(cfg, models.clone(), "m-route".into(), AgentRole::Lead).unwrap();
-            engine.set_spec("ling".into(), spec.clone(), body.clone());
-            engine.set_manager_context(manager.clone());
-            engine.read_changes_if_any(&manager).await;
-            resolve_effective_model(
-                &mut engine,
-                Asker::Owner,
-                &TurnModel::Default,
-                (Some(session), "ling"),
-                &manager,
-                skill,
-            )
-            .await;
-            assert_eq!(engine.model_id, want, "the turn of {session}");
-            assert_eq!(named.as_deref(), Some(want), "the label of {session}");
-        }
-    }
-
-    /// A queued message is kept before it leaves the queue, the queue locked
-    /// throughout: a restart's snapshot (which takes the same lock) never
-    /// finds it neither queued nor kept. A message removed meanwhile is not
-    /// kept at all.
-    #[tokio::test]
-    async fn a_queued_message_is_kept_before_it_leaves_the_queue() {
-        use super::{persist_then_dequeue, QueuedChatItem};
-        use std::collections::HashMap;
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::Arc;
-        let item = QueuedChatItem {
-            id: "1-1".into(),
-            agent_id: "ling".into(),
-            session_id: "s".into(),
-            preview: "hi".into(),
-            timestamp: 0,
-            steerable: true,
-            place: None,
-            text: "hi".into(),
-            images: Vec::new(),
-            heard: false,
-        };
-        let queue = Arc::new(tokio::sync::Mutex::new(HashMap::from([(
-            "s|ling".to_string(),
-            vec![item],
-        )])));
-        let kept = Arc::new(AtomicBool::new(false));
-        let snapshot = {
-            let (queue, kept) = (queue.clone(), kept.clone());
-            move || {
-                let (queue, kept) = (queue.clone(), kept.clone());
-                tokio::spawn(async move {
-                    let queued = queue.lock().await.contains_key("s|ling");
-                    queued || kept.load(Ordering::SeqCst)
-                })
-            }
-        };
-        let during = std::sync::Mutex::new(None);
-        let shown = persist_then_dequeue(&queue, "s|ling", "1-1", |_| async {
-            // A snapshot asked for while the message is being kept.
-            *during.lock().unwrap() = Some(snapshot());
-            tokio::task::yield_now().await;
-            kept.store(true, Ordering::SeqCst);
-            true
-        })
-        .await;
-        assert!(shown);
-        let during = during.lock().unwrap().take().unwrap();
-        assert!(
-            during.await.unwrap(),
-            "the snapshot found the message nowhere"
-        );
-        assert!(queue.lock().await.is_empty());
-        let again = persist_then_dequeue(&queue, "s|ling", "1-1", |_| async {
-            panic!("a message gone from the queue is not kept again")
-        })
-        .await;
-        assert!(!again);
-    }
-
-    /// A queued message that could not be kept stays in the queue and does
-    /// not run: nothing is removed on a failed save.
-    #[tokio::test]
-    async fn a_queued_message_not_kept_stays_queued_and_does_not_run() {
-        use super::{persist_then_dequeue, QueuedChatItem};
-        use std::collections::HashMap;
-        let item = QueuedChatItem {
-            id: "1-1".into(),
-            agent_id: "ling".into(),
-            session_id: "s".into(),
-            preview: "hi".into(),
-            timestamp: 0,
-            steerable: true,
-            place: None,
-            text: "hi".into(),
-            images: Vec::new(),
-            heard: false,
-        };
-        let queue = tokio::sync::Mutex::new(HashMap::from([("s|ling".to_string(), vec![item])]));
-        let runs = persist_then_dequeue(&queue, "s|ling", "1-1", |_| async { false }).await;
-        assert!(!runs, "a message that was not kept ran");
-        assert_eq!(
-            queue.lock().await["s|ling"].len(),
-            1,
-            "a message that was not kept left the queue"
-        );
-    }
-
     #[test]
     fn a_client_id_is_kept_only_as_a_short_token() {
         use super::client_id_of;
@@ -2409,62 +1500,7 @@ mod tests {
         assert_eq!(client_id_of(&"x".repeat(65)), None);
     }
 
-    use super::{
-        auto_session_title, leading_mention, trim_live_history, trim_live_history_by, turn_model,
-        TurnModel,
-    };
-    use super::{busy_message, BusyMessage};
-    use crate::engine::skill::QueueMode;
-    use crate::engine::turn_place::running::Meets;
-    use crate::state_fs::sessions::SessionMember;
-
-    #[test]
-    fn a_busy_message_steers_unless_a_question_is_open_or_the_skill_waits() {
-        assert_eq!(
-            busy_message(Meets::Rule(QueueMode::Steer)),
-            BusyMessage::JoinTurn
-        );
-        assert_eq!(
-            busy_message(Meets::Rule(QueueMode::AfterTurn)),
-            BusyMessage::WaitForRun
-        );
-        assert_eq!(busy_message(Meets::AfterRun), BusyMessage::WaitForEnd);
-    }
-
-    /// Steer waits while a question is open anywhere in the message's
-    /// session — a subagent's permission prompt too — and only there.
-    #[test]
-    fn steer_waits_while_the_sessions_question_is_open() {
-        use super::question_open;
-        assert!(question_open([None, Some("s")].into_iter(), "s"));
-        assert!(!question_open([Some("t"), None].into_iter(), "s"));
-        assert!(!question_open(std::iter::empty(), "s"));
-    }
-
-    #[test]
-    fn a_capped_history_is_trimmed_in_chunks_so_its_prefix_holds() {
-        let mut h: Vec<u32> = (0..12).collect();
-        trim_live_history(&mut h, 10);
-        assert_eq!(h.len(), 12, "within the slack: untouched, the prefix holds");
-        h.extend(12..16);
-        trim_live_history(&mut h, 10);
-        assert_eq!(
-            h,
-            (6..16).collect::<Vec<_>>(),
-            "past it: cut back to the cap, newest kept"
-        );
-    }
-
-    /// Kept world blocks are not messages: a capped thread (Yinyue's) keeps
-    /// its count of messages whatever blocks lie among them.
-    #[test]
-    fn kept_world_blocks_do_not_count_toward_the_cap() {
-        let mut h: Vec<(bool, u32)> = (0..16).flat_map(|i| [(false, i), (true, i)]).collect();
-        trim_live_history_by(&mut h, 10, |(world, _)| !world);
-        let messages: Vec<u32> = h.iter().filter(|(w, _)| !w).map(|(_, i)| *i).collect();
-        assert_eq!(messages, (6..16).collect::<Vec<_>>(), "ten messages kept");
-        assert_eq!(h.len(), 20, "with the blocks among them");
-    }
+    use super::{auto_session_title, leading_mention};
 
     fn names() -> Vec<(String, String)> {
         [
@@ -2524,39 +1560,6 @@ mod tests {
         );
     }
 
-    /// The picker's model is the default responder's: a message to Ling
-    /// in a session where he answers runs on it; one addressed to her runs
-    /// on her session model, else her pet setting, never the picker's.
-    #[test]
-    fn each_member_runs_on_its_own_model() {
-        let members = vec![
-            SessionMember::new("ling"),
-            SessionMember {
-                id: "yinyue".into(),
-                model: Some("luna".into()),
-            },
-        ];
-        let pet = || Some("pet-model".to_string());
-        assert_eq!(
-            turn_model(Some("sol"), "ling", &members, pet()),
-            TurnModel::Request("sol".into())
-        );
-        assert_eq!(
-            turn_model(Some("sol"), "yinyue", &members, pet()),
-            TurnModel::Member("luna".into())
-        );
-        let plain = vec![SessionMember::new("ling"), SessionMember::new("yinyue")];
-        assert_eq!(
-            turn_model(Some("sol"), "yinyue", &plain, pet()),
-            TurnModel::Pet("pet-model".into())
-        );
-        assert_eq!(turn_model(None, "ling", &plain, pet()), TurnModel::Default);
-        assert_eq!(
-            turn_model(Some("  "), "yinyue", &plain, None),
-            TurnModel::Default
-        );
-    }
-
     /// The turn holds the session's turn lock before its engine's, and a
     /// message is busy whenever anyone's turn runs in the session.
     #[test]
@@ -2607,58 +1610,5 @@ mod tests {
             .unwrap();
         let session = body.find(concat!("ensure_session", "(")).unwrap();
         assert!(refusal < engine && refusal < session);
-    }
-
-    #[test]
-    fn auto_title_three_word_short_kept_whole() {
-        assert_eq!(auto_session_title("fix login bug"), "fix login bug");
-    }
-
-    #[test]
-    fn auto_title_truncates_long_run_to_three_words() {
-        let t = auto_session_title("one two three four five six");
-        assert_eq!(t, "one two three...");
-    }
-
-    #[test]
-    fn auto_title_strips_leading_greeting() {
-        // "hi, do you know my cat" → drop "hi,", drop "do you know" → "my cat"
-        assert_eq!(auto_session_title("hi, do you know my cat"), "my cat");
-    }
-
-    #[test]
-    fn auto_title_strips_polite_lead() {
-        assert_eq!(
-            auto_session_title("please add a button to the toolbar"),
-            "add a button..."
-        );
-    }
-
-    #[test]
-    fn auto_title_strips_soft_ask() {
-        assert_eq!(
-            auto_session_title("i want to debug a stack overflow"),
-            "debug a stack..."
-        );
-    }
-
-    #[test]
-    fn auto_title_word_boundary_keeps_real_words() {
-        // "hide" must not get its "hi" prefix stripped.
-        assert_eq!(
-            auto_session_title("hide the sidebar on mobile"),
-            "hide the sidebar..."
-        );
-    }
-
-    #[test]
-    fn auto_title_falls_back_when_strip_empties() {
-        // Pure filler — fall back to the raw message instead of "New Chat".
-        assert_eq!(auto_session_title("hi"), "hi");
-    }
-
-    #[test]
-    fn auto_title_empty_returns_placeholder() {
-        assert_eq!(auto_session_title("   "), "New Chat");
     }
 }

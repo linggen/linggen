@@ -514,7 +514,6 @@ async fn look(
     chat::run_session_turn(
         &ctx,
         &mut engine,
-        &state.manager,
         None,
         (LiveState::Read, ModelBy::TheMembersKeptModel),
     )
@@ -575,21 +574,7 @@ async fn keep_the_reply(
         }
         return;
     }
-    let session = ctx.session_id.as_deref();
-    let (manager, events) = (&ctx.manager, &ctx.events_tx);
-    chat::helpers::persist_and_emit_message(
-        manager,
-        events,
-        &ctx.root,
-        &ctx.agent_id,
-        &ctx.agent_id,
-        "user",
-        &reply,
-        session,
-        false,
-        run,
-    )
-    .await;
+    chat::helpers::say(ctx, &reply, run).await;
 }
 
 /// What of a look's held reply is kept in the chat: nothing of a look while

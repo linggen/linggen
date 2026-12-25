@@ -182,7 +182,7 @@ pub(crate) fn usable_models(models: &crate::provider::models::ModelManager) -> V
 /// member's model, its seat, and its place.
 async fn ready(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
     engine.read_live_state(&ctx.manager).await;
-    super::handler::choose_members_model(engine, ctx).await;
+    super::member_model::choose_members_model(engine, ctx).await;
     super::handler::seat_member(engine, ctx).await;
     super::turn_place::bind_turn_place(engine, ctx).await;
 }
