@@ -22,6 +22,7 @@ use serde_json::{json, Map, Value};
 use std::future::Future;
 use std::net::SocketAddr;
 
+use super::memory::error_envelope;
 use crate::memory_host::caller::{self, Caller};
 
 const PATH: &str = "/api/config";
@@ -78,7 +79,7 @@ async fn write(who: &Caller, body: Value, call: &impl MemoryCall) -> Response {
     }
     let sent = match checked_fields(&body) {
         Ok(sent) => sent,
-        Err(why) => return error(StatusCode::BAD_REQUEST, why, "BAD_REQUEST"),
+        Err(why) => return error_envelope(StatusCode::BAD_REQUEST, why, "BAD_REQUEST"),
     };
     // Memory takes the whole record, so a field left out keeps its stored value.
     let (status, current) = call(Method::GET, PATH, None).await;
@@ -95,7 +96,7 @@ fn owner_only(who: &Caller) -> Result<(), Response> {
     if who.is_owner() {
         return Ok(());
     }
-    Err(error(
+    Err(error_envelope(
         StatusCode::FORBIDDEN,
         "Only this Mac's owner can change these.".into(),
         "FORBIDDEN",
@@ -146,14 +147,6 @@ fn answer(status: StatusCode, mut envelope: Value) -> Response {
         envelope["data"] = Value::Object(settings_of(&envelope["data"]));
     }
     (status, Json(envelope)).into_response()
-}
-
-fn error(status: StatusCode, message: String, code: &str) -> Response {
-    (
-        status,
-        Json(json!({ "ok": false, "error": message, "code": code })),
-    )
-        .into_response()
 }
 
 #[cfg(test)]

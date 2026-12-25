@@ -79,7 +79,7 @@ pub(crate) const VERB_TIMEOUT: std::time::Duration =
 /// The door's answer to `asker` for `verb` with `args`.
 async fn answer(asker: &Asker, verb: &str, mut args: Value) -> Response {
     if !is_safe_verb(verb) {
-        return unreachable_envelope(
+        return error_envelope(
             StatusCode::BAD_REQUEST,
             format!("invalid memory verb: {verb}"),
             "BAD_REQUEST",
@@ -87,7 +87,7 @@ async fn answer(asker: &Asker, verb: &str, mut args: Value) -> Response {
     }
     let who = match fit(asker, verb, &mut args) {
         Ok(who) => who,
-        Err((status, message, code)) => return unreachable_envelope(status, message, code),
+        Err((status, message, code)) => return error_envelope(status, message, code),
     };
 
     // The engine logs its own memory calls (`call_memory_http`); this path
@@ -121,7 +121,7 @@ async fn answer(asker: &Asker, verb: &str, mut args: Value) -> Response {
         // its own — in the same envelope shape, so a caller parses one thing.
         Err(e) => {
             tracing::warn!("memory passthrough: {verb} failed: {e:#}");
-            unreachable_envelope(StatusCode::BAD_GATEWAY, format!("{e:#}"), "UNREACHABLE")
+            error_envelope(StatusCode::BAD_GATEWAY, format!("{e:#}"), "UNREACHABLE")
         }
     }
 }
@@ -156,7 +156,7 @@ pub(crate) fn fit_for_caller(
     args: &mut Value,
 ) -> Result<Who, Response> {
     let who = fit(&asker_of(caller), verb, args)
-        .map_err(|(status, message, code)| unreachable_envelope(status, message, code))?;
+        .map_err(|(status, message, code)| error_envelope(status, message, code))?;
     crate::memory_host::fit(&who, verb, args).map_err(refused)?;
     Ok(Who::Fitted)
 }
@@ -225,7 +225,7 @@ fn owners_rows(
 /// (memory's own envelope).
 fn refused(e: ling_mem::MemError) -> Response {
     let status = StatusCode::from_u16(e.code.http_status()).unwrap_or(StatusCode::FORBIDDEN);
-    unreachable_envelope(status, e.message, e.code.code())
+    error_envelope(status, e.message, e.code.code())
 }
 
 /// Whose name labels a caller's own messages.
@@ -323,7 +323,7 @@ pub async fn restamp_device(device_id: &str, gained: &crate::server::api::pair::
 
 /// ling-mem's own error shape, for the failures that never reach it. One shape
 /// on this route in every case, so the phone has a single thing to read.
-fn unreachable_envelope(status: StatusCode, message: String, code: &str) -> Response {
+pub(super) fn error_envelope(status: StatusCode, message: String, code: &str) -> Response {
     (
         status,
         Json(json!({ "ok": false, "error": message, "code": code })),

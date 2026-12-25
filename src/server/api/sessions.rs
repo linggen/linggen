@@ -347,16 +347,15 @@ pub(crate) async fn remove_skill_session_api(
     if !is_the_apps_own(&state, &req) {
         return StatusCode::FORBIDDEN;
     }
-    state.manager.remove_session_engine(&req.session_id).await;
-    match state
-        .manager
-        .global_sessions
-        .remove_session(&req.session_id)
-    {
+    remove_session(&state, &req.session_id).await
+}
+
+/// Take the session out of memory and the store, and tell the pages.
+async fn remove_session(state: &ServerState, session: &str) -> StatusCode {
+    state.manager.remove_session_engine(session).await;
+    match state.manager.global_sessions.remove_session(session) {
         Ok(_) => {
-            let _ = state
-                .events_tx
-                .send(crate::server::ServerEvent::StateUpdated);
+            let _ = state.events_tx.send(crate::server::ServerEvent::StateUpdated);
             StatusCode::OK
         }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -594,20 +593,7 @@ pub(crate) async fn delete_unified_session(
 ) -> impl IntoResponse {
     end_native_work(&state, &req.session_id).await;
     state.tasks.forget(&req.session_id);
-    state.manager.remove_session_engine(&req.session_id).await;
-    match state
-        .manager
-        .global_sessions
-        .remove_session(&req.session_id)
-    {
-        Ok(_) => {
-            let _ = state
-                .events_tx
-                .send(crate::server::ServerEvent::StateUpdated);
-            StatusCode::OK.into_response()
-        }
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    remove_session(&state, &req.session_id).await
 }
 
 /// A native session is being deleted: its turns are cancelled and its

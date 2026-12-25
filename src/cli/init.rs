@@ -13,7 +13,7 @@ const RESET: &str = "\x1b[0m";
 #[folder = "agents/"]
 struct AgentAssets;
 
-pub async fn run(_global: bool, _root: Option<PathBuf>) -> Result<()> {
+pub async fn run() -> Result<()> {
     println!("ling init — setting up Linggen environment\n");
 
     // 1. Create ~/.linggen/ directory tree

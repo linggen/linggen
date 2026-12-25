@@ -221,7 +221,7 @@ async fn run() -> Result<()> {
             return cli::status::run(&config, config_path.as_deref()).await;
         }
         Some(Command::Init) => {
-            return cli::init::run(true, None).await;
+            return cli::init::run().await;
         }
         Some(Command::Install) => {
             let engine = (config.server.host(), config.server.port());
