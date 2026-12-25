@@ -60,7 +60,6 @@ interface SessionState {
   setActiveSkillName: (name: string | null) => void;
 
   // No-ops — data arrives via page_state push. Kept for call-site compat.
-  fetchSessions: () => Promise<void>;
   fetchAllSessions: () => Promise<void>;
 
   createSession: () => Promise<void>;
@@ -73,6 +72,17 @@ interface SessionState {
   removeSessions: (ids: string[]) => Promise<void>;
   renameSession: (id: string, title: string) => Promise<void>;
 }
+
+/** The lists without the removed sessions; an open one gives way to the newest left. */
+const withoutSessions = (s: SessionState, removed: ReadonlySet<string>): Partial<SessionState> => {
+  const allSessions = s.allSessions.filter((sess) => !removed.has(sess.id));
+  const sessions = s.sessions.filter((sess) => !removed.has(sess.id));
+  if (!s.activeSessionId || !removed.has(s.activeSessionId)) return { allSessions, sessions };
+  const activeSessionId = allSessions[0]?.id ?? null;
+  if (activeSessionId) window.localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, activeSessionId);
+  else window.localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+  return { allSessions, sessions, activeSessionId };
+};
 
 export const useSessionStore = create<SessionState>((set, get) => ({
   selectedProjectRoot: '',
@@ -109,7 +119,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   setActiveSkillName: (name) => set({ activeSkillName: name }),
 
   // Data arrives via page_state push — no HTTP fetch needed
-  fetchSessions: async () => {},
   fetchAllSessions: async () => {},
 
   newChat: null,
@@ -141,20 +150,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         skill: session?.skill || null,
       });
       // Optimistically remove from local state (no refetch needed — page_state will confirm)
-      set((s) => {
-        const newAll = s.allSessions.filter(sess => sess.id !== id);
-        const newSessions = s.sessions.filter(sess => sess.id !== id);
-        const patch: Partial<SessionState> = { allSessions: newAll, sessions: newSessions };
-        if (s.activeSessionId === id) {
-          patch.activeSessionId = newAll.length > 0 ? newAll[0].id : null;
-          if (patch.activeSessionId) {
-            window.localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, patch.activeSessionId);
-          } else {
-            window.localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
-          }
-        }
-        return patch;
-      });
+      set((s) => withoutSessions(s, new Set([id])));
     } catch (e) {
       console.error('Error removing session:', e);
     }
@@ -178,20 +174,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     // Only what the engine deleted leaves the list.
     const idSet = removedIds(targets.map((t) => t.id), results);
     results.forEach((r, i) => { if (r.status === 'rejected') console.error(`Error removing session ${targets[i].id}:`, r.reason); });
-    set((s) => {
-      const newAll = s.allSessions.filter(sess => !idSet.has(sess.id));
-      const newSessions = s.sessions.filter(sess => !idSet.has(sess.id));
-      const patch: Partial<SessionState> = { allSessions: newAll, sessions: newSessions };
-      if (s.activeSessionId && idSet.has(s.activeSessionId)) {
-        patch.activeSessionId = newAll.length > 0 ? newAll[0].id : null;
-        if (patch.activeSessionId) {
-          window.localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, patch.activeSessionId);
-        } else {
-          window.localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
-        }
-      }
-      return patch;
-    });
+    set((s) => withoutSessions(s, idSet));
   },
 
   // Sessions are global: the id names one, no project root is needed.
