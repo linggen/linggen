@@ -321,13 +321,13 @@ async fn dispatch_turn(
             .send(shown_live(line, ctx.session_id.as_deref(), Vec::new()));
         return;
     }
-    if clean_msg.trim_start().starts_with('/') {
-        run_skill_dispatch(ctx, engine).await;
+    if clean_msg.trim_start().starts_with('/') && run_skill_dispatch(ctx, engine).await {
         return;
     }
     if let Some((skill_name, remaining)) = manager.skills.match_trigger(clean_msg).await {
-        run_trigger_dispatch(ctx, engine, &skill_name, &remaining).await;
-        return;
+        if run_trigger_dispatch(ctx, engine, &skill_name, &remaining).await {
+            return;
+        }
     }
     run_structured_loop(ctx, engine).await;
 }

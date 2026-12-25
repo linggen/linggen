@@ -34,6 +34,22 @@ async fn skill_edit_tool_runs_under_its_own_grant() {
     w.assert_all_scripted();
 }
 
+/// A `/` that names no skill starts none: the whole message, its first word
+/// too, goes to her as any other.
+#[tokio::test]
+async fn a_slash_that_names_no_skill_is_an_ordinary_message() {
+    let ling = vec![text("Here is some help."), text("A log file.")];
+    let w = World::start(Setup::default().setting_off().script(Agent::Ling, ling)).await;
+    let sid = w.api.create_session(json!({"title": "chat"})).await;
+    for said in ["/help", "/var/log/today.log what is this?"] {
+        w.turn(&sid, &w.work(), said, Agent::Ling).await;
+        let sent = w.model.calls_of(Agent::Ling).pop().expect("her call").text();
+        assert!(sent.contains(said), "{said:?} did not reach her whole");
+        assert!(!sent.contains("Initialize this workspace"));
+    }
+    w.assert_all_scripted();
+}
+
 /// A skill written, deleted or uninstalled through the API reaches a chat
 /// already under way: its next turn lists exactly the skills on disk. Every
 /// "skills changed" path ends in one follow-up (`api/skills.rs`

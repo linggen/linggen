@@ -9,23 +9,19 @@ use super::runtime::{
 };
 use super::ChatRunCtx;
 
-/// Dispatch a skill (slash command) invocation.
-pub(super) async fn run_skill_dispatch(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
+/// Run the skill a `/name` message names. False when it names none ("/help",
+/// a path): the message is then an ordinary one, the caller's to run.
+pub(super) async fn run_skill_dispatch(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) -> bool {
     let (cmd, user_args) = slash_command(&ctx.clean_msg);
     let user_args = user_args.map(str::to_string);
 
-    // Resolve the skill, run policy/user_invocable checks, and handle
-    // app-launcher (`--web`) flows that short-circuit before the agent
-    // loop. Returns the resolved skill ready for activation, or `None`
-    // when no skill matched the command (the loop still runs against
-    // whatever `engine.active_skill` was previously set to).
-    let resolved_skill = match resolve_slash_skill(ctx, engine, cmd, user_args.as_deref()).await {
-        SlashResolution::Skill(skill) => Some(skill),
-        SlashResolution::HandledOrBlocked => return,
-        SlashResolution::NoMatch => None,
+    let skill = match resolve_slash_skill(ctx, engine, cmd, user_args.as_deref()).await {
+        SlashResolution::Skill(skill) => skill,
+        SlashResolution::HandledOrBlocked => return true,
+        SlashResolution::NoMatch => return false,
     };
 
-    engine.begin_run(run_of(user_args, resolved_skill.as_ref()));
+    engine.begin_run(run_of(user_args, &skill));
 
     // Hydrate session_permissions from permission.json BEFORE activate_skill
     // so the prompt's grant-comparison sees the trusted-policy state already
@@ -41,37 +37,35 @@ pub(super) async fn run_skill_dispatch(ctx: &ChatRunCtx, engine: &mut crate::eng
     // which needs the AskUser bridge in place.
     wire(ctx, engine);
 
-    if let Some(skill) = resolved_skill {
-        // Declared permission.paths apply silently on activation (the
-        // SKILL.md declaration is the approval); undeclared runtime access
-        // still prompts via the per-operation ceiling check. So no grant
-        // prompt fires here regardless of mode.
-        let name = skill.name.clone();
-        match engine.activate_skill(skill, ActivationMode::SlashCommand).await {
-            ActivationOutcome::Activated { grants_changed: true } => {
-                let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
-            }
-            ActivationOutcome::Activated { .. } => {}
-            ActivationOutcome::NotReached => {
-                unwire_inbox(ctx, engine);
-                say(ctx, &crate::account::data::not_your_app(&name), None).await;
-                return;
-            }
+    // Declared permission.paths apply silently on activation (the
+    // SKILL.md declaration is the approval); undeclared runtime access
+    // still prompts via the per-operation ceiling check. So no grant
+    // prompt fires here regardless of mode.
+    let name = skill.name.clone();
+    match engine.activate_skill(skill, ActivationMode::SlashCommand).await {
+        ActivationOutcome::Activated { grants_changed: true } => {
+            let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
+        }
+        ActivationOutcome::Activated { .. } => {}
+        ActivationOutcome::NotReached => {
+            unwire_inbox(ctx, engine);
+            say(ctx, &crate::account::data::not_your_app(&name), None).await;
+            return true;
         }
     }
 
     let said = format!("Running skill: {cmd}");
     run_skill(ctx, engine, cmd, (&said, "chat:skill")).await;
+    true
 }
 
 /// The run a started skill makes: the words said with it, else its own work.
 fn run_of(
     words: Option<String>,
-    skill: Option<&crate::extensions::skills::Skill>,
+    skill: &crate::extensions::skills::Skill,
 ) -> crate::engine::turn_place::RunSetup {
-    let task = words
-        .or_else(|| skill.map(|s| format!("Run the '{}' skill: {}", s.name, s.description)))
-        .unwrap_or_else(|| "Initialize this workspace and summarize status.".to_string());
+    let task =
+        words.unwrap_or_else(|| format!("Run the '{}' skill: {}", skill.name, skill.description));
     crate::engine::turn_place::RunSetup::task(task)
 }
 
@@ -159,8 +153,7 @@ enum SlashResolution {
     /// loop), or the skill was blocked by user_invocable / policy checks
     /// (caller emitted the error and should `return`).
     HandledOrBlocked,
-    /// No skill matched this command — the loop continues against whatever
-    /// `engine.active_skill` was previously set to.
+    /// No skill has this name.
     NoMatch,
 }
 
@@ -266,37 +259,39 @@ async fn launch_skill_app(
     let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
 }
 
-/// Dispatch a user-defined trigger activation.
-/// As [`run_skill_dispatch`], with the skill named and what followed the prefix.
+/// As [`run_skill_dispatch`], for a trigger prefix the person set up: the
+/// skill named, and what followed the prefix.
 pub(super) async fn run_trigger_dispatch(
     ctx: &ChatRunCtx,
     engine: &mut crate::engine::AgentEngine,
     skill_name: &str,
     remaining: &str,
-) {
-    let words = (!remaining.is_empty()).then(|| remaining.to_string());
-    let mut run = None;
-    if let Some(manager) = engine.tools.get_manager() {
-        if let Some(skill) = manager.skills.reload_one(skill_name).await {
-            if let Err(line) = user_may_start(&skill, &ctx.policy, UserStart::Trigger) {
-                say(ctx, &line, None).await;
-                return;
-            }
-            run = Some(run_of(words.clone(), Some(&skill)));
-            // Trigger mode is implicit-approval: prefix opt-in stands in for
-            // the prompt.
-            let name = skill.name.clone();
-            let outcome = engine.activate_skill(skill, ActivationMode::Trigger).await;
-            if matches!(outcome, ActivationOutcome::NotReached) {
-                say(ctx, &crate::account::data::not_your_app(&name), None).await;
-                return;
-            }
-        }
+) -> bool {
+    let Some(manager) = engine.tools.get_manager() else {
+        return false;
+    };
+    let Some(skill) = manager.skills.reload_one(skill_name).await else {
+        return false; // gone from the disk since it was listed
+    };
+    if let Err(line) = user_may_start(&skill, &ctx.policy, UserStart::Trigger) {
+        say(ctx, &line, None).await;
+        return true;
     }
-    engine.begin_run(run.unwrap_or_else(|| run_of(words, None)));
+    let words = (!remaining.is_empty()).then(|| remaining.to_string());
+    let run = run_of(words, &skill);
+    // Trigger mode is implicit-approval: prefix opt-in stands in for
+    // the prompt.
+    let name = skill.name.clone();
+    let outcome = engine.activate_skill(skill, ActivationMode::Trigger).await;
+    if matches!(outcome, ActivationOutcome::NotReached) {
+        say(ctx, &crate::account::data::not_your_app(&name), None).await;
+        return true;
+    }
+    engine.begin_run(run);
     wire(ctx, engine);
     let said = format!("Running skill via trigger: {skill_name}");
     run_skill(ctx, engine, skill_name, (&said, "chat:trigger")).await;
+    true
 }
 
 #[cfg(test)]

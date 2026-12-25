@@ -224,7 +224,6 @@ export const ZH: Record<string, string> = {
   'Who this chat speaks with — the session\'s members': '这个对话和谁说话 — 会话成员',
   'No missions.': '没有任务。',
   'Create one': '新建一个',
-  'Refresh sessions': '刷新会话',
   'Search sessions': '搜索会话',
   'Search sessions...': '搜索会话…',
   'Delete selected sessions': '删除选中的会话',
