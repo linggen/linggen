@@ -355,7 +355,6 @@ export interface SkillInfoFull {
   argument_hint?: string | null;
   model?: string | null;
   trigger?: string | null;
-  agent?: string | null;
   app?: SkillAppConfig | null;
   permission?: SkillPermission | null;
   /** Starter prompts shown as buttons above the skill's chat. */

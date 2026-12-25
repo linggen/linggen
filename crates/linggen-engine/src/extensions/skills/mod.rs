@@ -338,16 +338,12 @@ struct SkillFrontmatter {
     renamed_from: Option<Vec<String>>,
     #[serde(default)]
     model: Option<String>,
-    #[serde(default)]
-    context: Option<String>,
     #[serde(default, rename = "memory-context")]
     memory_context: Option<String>,
     #[serde(default, rename = "memory-recall-min-score")]
     memory_recall_min_score: Option<f32>,
     #[serde(default, rename = "memory-recall-count")]
     memory_recall_count: Option<usize>,
-    #[serde(default)]
-    agent: Option<String>,
     #[serde(default)]
     trigger: Option<String>,
     #[serde(default)]
@@ -830,11 +826,9 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
         allowed_tools: frontmatter.allowed_tools,
         allow_skills: frontmatter.allow_skills,
         model: frontmatter.model,
-        context: frontmatter.context,
         memory_context: frontmatter.memory_context,
         memory_recall_min_score: frontmatter.memory_recall_min_score,
         memory_recall_count: frontmatter.memory_recall_count,
-        agent: frontmatter.agent,
         trigger: frontmatter.trigger,
         app: frontmatter.app,
         permission: frontmatter.permission,
@@ -1573,6 +1567,7 @@ Help commit."#;
         assert!(plain.place.is_none());
     }
 
+    /// `context` and `agent` are Claude Code's: read past, never refused.
     #[test]
     fn test_parse_skill_with_all_optional_fields() {
         let text = r#"---
@@ -1596,8 +1591,6 @@ Content."#;
             Some(vec!["Read".to_string(), "Write".to_string()])
         );
         assert_eq!(skill.model.as_deref(), Some("gpt-4"));
-        assert_eq!(skill.context.as_deref(), Some("my-context"));
-        assert_eq!(skill.agent.as_deref(), Some("coder"));
     }
 
     #[tokio::test]

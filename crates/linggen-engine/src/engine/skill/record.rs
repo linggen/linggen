@@ -536,8 +536,6 @@ pub struct Skill {
     pub allow_skills: Option<Vec<String>>,
     #[serde(default)]
     pub model: Option<String>,
-    #[serde(default)]
-    pub context: Option<String>,
     /// The skill uses memory. When set, a session bound to this skill stands
     /// in its own dir (`~/.linggen/skills/<name>`) for every memory call
     /// (`engine/tools/memory_mcp.rs::memory_place`): its writes are filed
@@ -557,8 +555,6 @@ pub struct Skill {
     pub memory_recall_min_score: Option<f32>,
     #[serde(default)]
     pub memory_recall_count: Option<usize>,
-    #[serde(default)]
-    pub agent: Option<String>,
     #[serde(default)]
     pub trigger: Option<String>,
     #[serde(default)]
