@@ -371,6 +371,21 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   );
   // Without a project root (a skill page's chat) there are no files to find:
   // the `@` dropdown is agents only, and closed when none match.
+  /** A picked row of the `@` list: a folder is opened, a file completes the mention. */
+  const chooseFileEntry = (entry: (typeof filteredFileEntries)[number]) => {
+    const path = fileSearchMode ? entry.path : fileBrowsePath + entry.name;
+    setChatInput(completeFileMention(chatInput, entry.isDir ? `${path}/` : path, !entry.isDir));
+    setFileFilter('');
+    setFileSearchMode(false);
+    if (entry.isDir) {
+      setFileBrowsePath(`${path}/`);
+      setSelectedSuggestionIndex(0);
+      fetchFileEntries(`${path}/`);
+    } else {
+      setShowFileDropdown(false);
+      setFileBrowsePath('');
+    }
+  };
   const fileRows = projectRoot && !mentionAtStart ? filteredFileEntries : [];
   const mentionRowCount = leadAgents.length + fileRows.length;
   const fileDropdownVisible = showFileDropdown && (mentionAtStart ? leadAgents.length > 0 : !!projectRoot);
@@ -721,26 +736,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 filteredFileEntries.map((entry) => (
                   <button
                     key={entry.path}
-                    onClick={() => {
-                      if (entry.isDir) {
-                        // Navigate into directory
-                        const newPath = fileSearchMode ? entry.path + '/' : fileBrowsePath + entry.name + '/';
-                        setChatInput(completeFileMention(chatInput, newPath, false));
-                        setFileBrowsePath(newPath);
-                        setFileFilter('');
-                        setFileSearchMode(false);
-                        setSelectedSuggestionIndex(0);
-                        fetchFileEntries(newPath);
-                      } else {
-                        // Complete file mention
-                        const fullPath = fileSearchMode ? entry.path : fileBrowsePath + entry.name;
-                        setChatInput(completeFileMention(chatInput, fullPath, true));
-                        setShowFileDropdown(false);
-                        setFileFilter('');
-                        setFileBrowsePath('');
-                        setFileSearchMode(false);
-                      }
-                    }}
+                    onClick={() => chooseFileEntry(entry)}
                     className={cn(
                       'w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-white/5 text-xs border-b border-slate-200 dark:border-white/5 last:border-none flex items-center gap-2',
                       leadAgents.length + filteredFileEntries.indexOf(entry) === selectedSuggestionIndex && 'bg-blue-500/10'
@@ -937,22 +933,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 if (e.key === 'Enter' || (e.key === 'Tab' && entry?.isDir)) {
                   e.preventDefault();
                   if (!entry) return;
-                  if (entry.isDir) {
-                    const newPath = fileSearchMode ? entry.path + '/' : fileBrowsePath + entry.name + '/';
-                    setChatInput(completeFileMention(chatInput, newPath, false));
-                    setFileBrowsePath(newPath);
-                    setFileFilter('');
-                    setFileSearchMode(false);
-                    setSelectedSuggestionIndex(0);
-                    fetchFileEntries(newPath);
-                  } else {
-                    const fullPath = fileSearchMode ? entry.path : fileBrowsePath + entry.name;
-                    setChatInput(completeFileMention(chatInput, fullPath, true));
-                    setShowFileDropdown(false);
-                    setFileFilter('');
-                    setFileBrowsePath('');
-                    setFileSearchMode(false);
-                  }
+                  chooseFileEntry(entry);
                   return;
                 }
               }
