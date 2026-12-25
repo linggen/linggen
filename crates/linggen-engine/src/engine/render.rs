@@ -330,42 +330,22 @@ pub fn normalize_tool_path_arg(ws_root: &Path, args: &serde_json::Value) -> Opti
     Some(rel.to_string_lossy().to_string())
 }
 
+/// A call's arguments as they are shown: the text a `Write` or an `Edit`
+/// carries is told by its size.
 pub fn sanitize_tool_args_for_display(tool: &str, args: &serde_json::Value) -> serde_json::Value {
+    let texts: &[&str] = match tool {
+        "Write" => &["content"],
+        "Edit" => &[
+            "old_string", "new_string", "old", "new", "old_text", "new_text", "oldText", "newText",
+            "search", "replace", "from", "to",
+        ],
+        _ => &[],
+    };
     let mut safe = args.clone();
-    if let Some(obj) = safe.as_object_mut() {
-        if matches!(tool, "Write") {
-            if let Some(content) = obj.get("content").and_then(|v| v.as_str()) {
-                let bytes = content.len();
-                let lines = content.lines().count();
-                obj.insert(
-                    "content".to_string(),
-                    serde_json::json!(format!("<omitted:{} bytes, {} lines>", bytes, lines)),
-                );
-            }
-        } else if matches!(tool, "Edit") {
-            for key in [
-                "old_string",
-                "new_string",
-                "old",
-                "new",
-                "old_text",
-                "new_text",
-                "oldText",
-                "newText",
-                "search",
-                "replace",
-                "from",
-                "to",
-            ] {
-                if let Some(content) = obj.get(key).and_then(|v| v.as_str()) {
-                    let bytes = content.len();
-                    let lines = content.lines().count();
-                    obj.insert(
-                        key.to_string(),
-                        serde_json::json!(format!("<omitted:{} bytes, {} lines>", bytes, lines)),
-                    );
-                }
-            }
+    for key in texts {
+        if let Some(text) = args.get(key).and_then(|v| v.as_str()) {
+            let (bytes, lines) = (text.len(), text.lines().count());
+            safe[*key] = serde_json::json!(format!("<omitted:{bytes} bytes, {lines} lines>"));
         }
     }
     safe

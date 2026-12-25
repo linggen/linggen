@@ -64,70 +64,13 @@ pub(super) fn to_rel_string(root: &Path, path: &Path) -> Result<String> {
     Ok(rel.to_string_lossy().to_string())
 }
 
+/// A call's arguments for the log: as they are shown, a long command cut.
 pub(crate) fn summarize_tool_args(tool: &str, args: &Value) -> String {
-    let mut safe_args = args.clone();
-    if let Some(obj) = safe_args.as_object_mut() {
-        match tool {
-            "Write" => {
-                if let Some(content) = obj.get("content").and_then(|v| v.as_str()) {
-                    let byte_len = content.len();
-                    let line_count = content.lines().count();
-                    obj.insert(
-                        "content".to_string(),
-                        serde_json::json!(format!(
-                            "<omitted:{} bytes, {} lines>",
-                            byte_len, line_count
-                        )),
-                    );
-                }
-            }
-            "Edit" => {
-                for key in [
-                    "old_string",
-                    "new_string",
-                    "old",
-                    "new",
-                    "old_text",
-                    "new_text",
-                    "oldText",
-                    "newText",
-                    "search",
-                    "replace",
-                    "from",
-                    "to",
-                ] {
-                    if let Some(content) = obj.get(key).and_then(|v| v.as_str()) {
-                        let byte_len = content.len();
-                        let line_count = content.lines().count();
-                        obj.insert(
-                            key.to_string(),
-                            serde_json::json!(format!(
-                                "<omitted:{} bytes, {} lines>",
-                                byte_len, line_count
-                            )),
-                        );
-                    }
-                }
-            }
-            "Bash" => {
-                if let Some(cmd) = obj.get("cmd").and_then(|v| v.as_str()) {
-                    let preview = if cmd.len() > 160 {
-                        // Find a char boundary at or before 160 to avoid UTF-8 panic.
-                        let end = cmd
-                            .char_indices()
-                            .map(|(i, _)| i)
-                            .take_while(|&i| i <= 160)
-                            .last()
-                            .unwrap_or(0);
-                        format!("{}... (truncated, {} chars)", &cmd[..end], cmd.len())
-                    } else {
-                        cmd.to_string()
-                    };
-                    obj.insert("cmd".to_string(), serde_json::json!(preview));
-                }
-            }
-            _ => {}
-        }
+    let mut safe_args = crate::engine::render::sanitize_tool_args_for_display(tool, args);
+    let long = |cmd: &&str| tool == "Bash" && cmd.len() > 160;
+    if let Some(cmd) = args.get("cmd").and_then(|v| v.as_str()).filter(long) {
+        let head = &cmd[..cmd.floor_char_boundary(160)];
+        safe_args["cmd"] = serde_json::json!(format!("{head}... (truncated, {} chars)", cmd.len()));
     }
     safe_args.to_string()
 }

@@ -122,6 +122,23 @@ pub(super) enum OaiContent {
     Parts(Vec<OaiContentPart>),
 }
 
+impl OaiContent {
+    /// What `msg` says: its text, and its pictures after it.
+    fn of(msg: &crate::message::ChatMessage) -> Self {
+        if msg.images.is_empty() {
+            return Self::Text(msg.content.clone());
+        }
+        let picture = |img: &String| {
+            let kind = crate::pictures::kind::media_type_of_base64(img);
+            OaiContentPart::ImageUrl {
+                image_url: OaiImageUrl { url: format!("data:{kind};base64,{img}") },
+            }
+        };
+        let text = OaiContentPart::Text { text: msg.content.clone() };
+        Self::Parts(std::iter::once(text).chain(msg.images.iter().map(picture)).collect())
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(tag = "type")]
 pub(super) enum OaiContentPart {
@@ -169,25 +186,7 @@ impl OaiMessage {
         } else {
             msg.role.clone()
         };
-        let content = if msg.images.is_empty() {
-            OaiContent::Text(msg.content.clone())
-        } else {
-            let mut parts = vec![OaiContentPart::Text {
-                text: msg.content.clone(),
-            }];
-            for img in &msg.images {
-                parts.push(OaiContentPart::ImageUrl {
-                    image_url: OaiImageUrl {
-                        url: format!(
-                            "data:{};base64,{}",
-                            crate::pictures::kind::media_type_of_base64(img),
-                            img
-                        ),
-                    },
-                });
-            }
-            OaiContent::Parts(parts)
-        };
+        let content = OaiContent::of(msg);
         Self { role, content }
     }
 }
@@ -276,25 +275,7 @@ impl OaiMessageWithTools {
         }
 
         // Regular messages
-        let content = if msg.images.is_empty() {
-            OaiContent::Text(msg.content.clone())
-        } else {
-            let mut parts = vec![OaiContentPart::Text {
-                text: msg.content.clone(),
-            }];
-            for img in &msg.images {
-                parts.push(OaiContentPart::ImageUrl {
-                    image_url: OaiImageUrl {
-                        url: format!(
-                            "data:{};base64,{}",
-                            crate::pictures::kind::media_type_of_base64(img),
-                            img
-                        ),
-                    },
-                });
-            }
-            OaiContent::Parts(parts)
-        };
+        let content = OaiContent::of(msg);
         Self {
             role: msg.role.clone(),
             content: Some(content),

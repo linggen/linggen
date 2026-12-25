@@ -344,7 +344,8 @@ impl AgentEngine {
         self.system_prompt_for(self.allowed_tool_names().as_ref())
     }
 
-    fn system_prompt_for(&self, allowed: Option<&HashSet<String>>) -> String {
+    /// Who the running agent is, as its spec and its own additions say.
+    fn soul(&self) -> Soul {
         let personality = self
             .spec
             .as_ref()
@@ -357,6 +358,11 @@ impl AgentEngine {
             .unwrap_or("");
         let mut soul = Soul::of(personality, spec_body);
         soul.addition = self.soul_addition();
+        soul
+    }
+
+    fn system_prompt_for(&self, allowed: Option<&HashSet<String>>) -> String {
+        let mut soul = self.soul();
         if self.prompt_profile.spoken {
             return self.spoken_persona(soul);
         }
@@ -402,18 +408,7 @@ impl AgentEngine {
     /// listing, no SKILL.md body, no environment, memory or tools, and none
     /// of the soul's manuals for them.
     pub(crate) fn light_system_prompt(&self) -> String {
-        let personality = self
-            .spec
-            .as_ref()
-            .and_then(|s| s.personality.as_deref())
-            .unwrap_or("");
-        let spec_body = self
-            .spec_system_prompt
-            .as_deref()
-            .map(str::trim)
-            .unwrap_or("");
-        let mut soul = Soul::of(personality, spec_body);
-        soul.addition = self.soul_addition();
+        let mut soul = self.soul();
         // No tool is offered: the manuals of the tools are left out, as for a voice.
         soul.body = spoken::without_manuals(&soul.body);
         with_care(join_sections([
