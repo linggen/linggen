@@ -25,46 +25,46 @@ When a skill needs something the engine can't do, the fix is a **general primiti
 
 Test before adding engine code: *would a second, unrelated skill use this?* If no, it's the skill's job.
 
-For background on why an AI app engine is needed, plus landscape and roadmap, see [`insight.md`](insight.md).
+For why an AI app engine is needed and where it sits, see [`insight.md`](insight.md).
 
 ### OS analogy
 
 | OS Concept | Linggen Equivalent |
 |:-----------|:-------------------|
 | Process | Agentic loop — one running agent |
-| Interrupt | User message queue — checked each iteration, model decides |
+| Interrupt | User message queue — read at each step, model decides |
 | Thread/Fork | Subagent delegation — concurrent child execution |
 | Syscall | Tool call — built-in tools are the kernel API |
 | Dynamic library | Skill — loaded at runtime, no code changes |
 | Shell/scripting | Bash tool — model runs shell commands |
-| Signal | Cancel, pause — delivered via message queue |
+| Signal | Stop — cancels a run and its children |
 | IPC | Event bus + delegation for inter-agent communication |
-| Cron job | Mission — scheduled agent / app / script (multiple per project) |
-| Driver | Model provider — Ollama, OpenAI, Claude, Bedrock |
-| Filesystem | Memory store — core markdown + LanceDB RAG via `ling-mem` |
-| Process privilege | Permission modes (chat / read / edit / admin) + path scoping |
-| User account | `UserContext` — every peer has `user_id`; state filtered per-user |
-| Network share | Rooms — share models with peers over P2P WebRTC |
+| Cron job | Mission — a scheduled agent run |
+| Driver | Model provider — Linggen Cloud, a sign-in, a key, or Ollama |
+| Filesystem | Memory store — one store inside the engine, searched by meaning |
+| Process privilege | Permission modes + path scoping |
+| User account | linggen.dev account — data kept apart per account |
+| Network share | Rooms — share models with peers over WebRTC (off by default) |
 
 ### Related docs
 
 | Doc | OS Layer |
 |:----|:---------|
 | `agentic-loop.md` | Kernel — loop, interrupts, cancellation |
-| `agent-spec.md` | Agents and syscalls — responders, delegation, scheduling, tools and safety |
-| `session.md` | Session and chat — turn context, shared threads, events and messages |
-| `skill-spec.md` | Dynamic extensions — format, discovery, triggers, install hooks |
-| `mission-spec.md` | Cron jobs — agent / app / script, scope, scheduling |
-| `permission-spec.md` | Privilege model — modes, layers, deny floor, remote trust |
-| `plan-spec.md` | Plan mode — research-then-execute |
-| `memory-spec.md` | Memory — extraction, storage, two-tier loading |
+| `agent-spec.md` | Agents and syscalls — who answers, tools, who speaks first |
+| `session.md` | Session and chat — turns, shared threads, live talk |
+| `skill-spec.md` | Dynamic extensions — what a skill declares |
+| `mission-spec.md` | Cron jobs — scheduled runs |
+| `permission-spec.md` | Privilege model |
+| `plan-spec.md` | Plan mode — research, then execute |
+| `memory-spec.md` | Memory |
 | `models.md` | Hardware abstraction — providers, routing |
-| `webrtc-spec.md` | Transport — P2P, signaling, data channels |
-| `room-spec.md` | Sharing — rooms, shared models, token budgets |
-| `storage-spec.md` | Filesystem layout — `~/.linggen/` |
-| `log-spec.md` | Logging levels, throttling, output targets |
+| `webrtc-spec.md` | Transport |
+| `room-spec.md` | Rooms — off by default |
+| `storage-spec.md` | Filesystem layout |
+| `log-spec.md` | Logging |
 | `cli.md` | Shell — CLI reference |
-| `insight.md` | Vision, landscape, roadmap |
+| `insight.md` | Why the engine exists |
 
 ---
 
@@ -127,8 +127,8 @@ Skills are the primary extension mechanism. Built-in tools only for core operati
 
 - Framework ships with default agents; users create more by dropping `agents/*.md` files.
 - Each session has its own context, effective tools, model, and optional bound skill.
-- One default agent: `ling` (versatile, adapts to any context via skills). Missions are cron-scheduled tasks, not a separate agent.
-- Switch via `/agent <name>` or tab views in web UI.
+- One default agent: `ling` (versatile, adapts to any context via skills). Yinyue is the companion. Missions are cron-scheduled tasks, not a separate agent.
+- Address one with `@name` in the chat.
 
 ### 3. Unified CLI and shared sessions
 
@@ -141,12 +141,12 @@ Skills are the primary extension mechanism. Built-in tools only for core operati
 Parsed from user input only (not model output):
 
 - `/` — built-in commands and skill invocation.
-- `@` — mentions, routed to skills for the named target.
+- `@` — addresses an agent or mentions a file.
 - User-defined triggers via skill frontmatter.
 
 ### 5. Multi-model routing
 
-Users configure multiple providers (Ollama, OpenAI, Claude, Bedrock). An ordered list of default models picks which model handles each request, with auto-fallback on transient errors. See `models.md`.
+Users configure multiple providers (Linggen Cloud, ChatGPT, OpenAI, Claude, Gemini, Ollama and more). An ordered list of default models picks which model handles each request, with auto-fallback on transient errors. See `models.md`.
 
 ### 6. Cross-tool skill ecosystem
 
@@ -155,11 +155,11 @@ Users configure multiple providers (Ollama, OpenAI, Claude, Bedrock). An ordered
 
 ### 7. Durable memory
 
-The agent remembers who the user is and how to work with them across sessions. Shipped as a skill (`ling-mem`) so the same store is reachable from any AI tool. See `memory-spec.md`.
+The agent remembers who the user is and how to work with them across sessions. It lives in the engine and is served over MCP, so the same store is reachable from any AI tool. See `memory-spec.md`.
 
 ### 8. Sharing without the cloud
 
-Owners can open rooms to share their models with others. Inference flows P2P over WebRTC — no cloud middleman. See `room-spec.md`.
+Owners can open rooms to share their models with others. Inference flows P2P over WebRTC — no cloud middleman. Rooms are built and off by default. See `room-spec.md`.
 
 ### 9. All data follows the account
 
@@ -182,43 +182,16 @@ A global constraint, every app included (the builder, 2026-12-04: "一个ling是
 - What limits her is permission, privacy and the account (principle 9), never which app is open.
 - A new app answers in its design: what can Ling do here, what can she do with it from elsewhere, and how is she still herself?
 
-Where the code still narrows her to an app's `allowed-tools` (`skill-spec.md`), that is how it works today, not the aim.
+At an app, in the owner's own talk, she has her own tools beside the app's (`session.md` § The app's tools and hers). Where the code still narrows her to an app's set, that is how it works today, not the aim.
 
 ---
 
-## Product Goals
-
-- **Root system** — robust core runtime (agentic loop, message queue, agent lifecycle, event bus).
-- **Skills-first** — add capabilities by dropping a `SKILL.md`. Built-in tools only for core ops.
-- **User interrupt** — users can message a running agent; model sees it and adapts.
-- **Multi-agent concurrency** — multiple agents running simultaneously.
-- **Unified CLI** — `ling` starts the server and opens the Web UI.
-- **Multi-model routing** — ordered default models with auto-fallback.
-- **Cross-tool compatibility** — Agent Skills standard.
-- **Durable memory** — persistent identity, preferences, and trajectory across sessions.
-- **Own-your-models sharing** — proxy rooms over P2P WebRTC, no cloud middleman.
-
-## Mission System
-
-Schedule-driven work — a crontab with multiple entries. Each mission runs as an agent, an app launch, or a shell script, with its own permission scope and tool/skill allowlist. See [`mission-spec.md`](mission-spec.md).
-
-## Rooms
-
-Owners open private or public rooms to share their models with others. Inference flows over the same P2P WebRTC link as remote access — the relay never sees request bodies. Per-room and per-consumer daily token budgets. See [`room-spec.md`](room-spec.md).
-
-## UX Surface
-
-- **CLI**: `ling` starts backend server + opens Web UI.
-- **Web UI**: agent/skill management, session chat, missions, room sharing, settings, memory.
-- **Remote access**: P2P WebRTC from anywhere via `linggen.dev`. See `webrtc-spec.md`.
-- **Sharing**: open a room; friends connect from `linggen.dev/app`. See `room-spec.md`.
-
 ## Safety Requirements
 
-- Workspace-scoped file operations.
-- Permission modes (chat / read / edit / admin) with path scoping and a hardcoded deny floor. See `permission-spec.md`.
-- Per-user filtering on remote peers.
-- Persisted chat/run records; cancellation cascades through run trees.
+- A person can write to a running agent, and stop it.
+- Every tool call is judged by path and permission mode, over a hardcoded deny floor. See `permission-spec.md`.
+- Another person's device sees only its own data (principle 9).
+- Chats and runs are kept on record; a stop reaches a run's children.
 
 ## Non-goals (early stage)
 
