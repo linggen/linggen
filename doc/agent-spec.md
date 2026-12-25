@@ -491,6 +491,8 @@ here and keeps only its mechanism.
 - **Ling** speaks for **the app and the account**: install, update, sign-in
   and out, the Mac link, trial, plan, refusals. She needs no meeting. Her line
   answers something that just happened, so she always speaks (never `SILENT`).
+  Until Yinyue is met, Ling also keeps the person's life in mind and asks after
+  it (Hanli, 2026-12-23): a new person is never without someone who remembers.
 - **Yinyue**, once met, speaks for **the person's life**: health, money,
   灵境 and 灵田, lessons, music, the Mac's condition, Ling's work while they
   are away. She may stay silent; her budgets and quiet hours hold.
