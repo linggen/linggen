@@ -6,7 +6,7 @@ use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use tokio_util::codec::{FramedRead, LinesCodec};
+use tokio_util::codec::{FramedRead, LinesCodec, LinesCodecError};
 
 /// Convert a canonical tool def into Ollama's wire shape. Ollama
 /// natively accepts the OpenAI-nested form (`{type:"function",
@@ -34,6 +34,37 @@ fn summarize_messages(messages: &[ChatMessage]) -> String {
         .join(", ")
 }
 
+/// At most `max` bytes of a body for a log or an error, saying its full size.
+fn clipped(text: String, max: usize) -> String {
+    if text.len() <= max {
+        return text;
+    }
+    format!("{}… ({} chars)", &text[..text.floor_char_boundary(max)], text.len())
+}
+
+/// The lines of a streamed answer: Ollama sends one JSON object per line.
+fn lines_of(resp: reqwest::Response) -> impl Stream<Item = Result<String, LinesCodecError>> + Send {
+    let stream = resp.bytes_stream().map(|item| item.map_err(std::io::Error::other));
+    FramedRead::new(tokio_util::io::StreamReader::new(stream), LinesCodec::new())
+}
+
+/// One line of a streamed answer: `None` for an empty one.
+fn read_line<T: serde::de::DeserializeOwned>(line: Result<String, LinesCodecError>) -> Option<Result<T>> {
+    let line = match line {
+        Ok(l) => l,
+        Err(e) => return Some(Err(crate::provider::stream_read_error(e))),
+    };
+    if line.trim().is_empty() {
+        return None;
+    }
+    if let Some(err) = stream_error_line(&line) {
+        return Some(Err(err));
+    }
+    Some(serde_json::from_str(&line).map_err(|e| {
+        anyhow::anyhow!("json parse error: {} (line: {})", e, clipped(line, 300))
+    }))
+}
+
 #[derive(Clone)]
 pub struct OllamaClient {
     http: Client,
@@ -51,6 +82,64 @@ impl OllamaClient {
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key,
         }
+    }
+
+    fn post(&self, path: &str, body: &impl Serialize) -> reqwest::RequestBuilder {
+        let rb = self.http.post(format!("{}{path}", self.base_url)).json(body);
+        match &self.api_key {
+            Some(key) => rb.header("Authorization", format!("Bearer {}", key)),
+            None => rb,
+        }
+    }
+
+    /// Send a chat request: the answer, or the refusal as a `ProviderError`,
+    /// logged under the name `what`.
+    async fn send_chat(&self, what: &str, messages: &[ChatMessage], req: &ChatRequest) -> Result<reqwest::Response> {
+        let resp = self.post("/api/chat", req).send().await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(resp);
+        }
+        let text = resp.text().await.unwrap_or_default();
+        tracing::error!(
+            "Ollama {what} error ({}): {} | model={} tools={} msgs=[{}]",
+            status,
+            text,
+            req.model,
+            req.tools.as_ref().map_or(0, |t| t.len()),
+            summarize_messages(messages)
+        );
+        if let Ok(body) = serde_json::to_string(req) {
+            tracing::debug!("Ollama failed request body: {}", clipped(body, 500));
+        }
+        let text = clipped(text, 500);
+        Err(crate::provider::error::ProviderError::http(
+            status,
+            &text,
+            format!("ollama error ({}): {}", status, text),
+        )
+        .into())
+    }
+
+    /// What `/api/show` says of a model.
+    async fn show(&self, model: &str) -> Result<OllamaShowResponse> {
+        let resp = self.post("/api/show", &serde_json::json!({ "name": model })).send().await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(resp.json().await?);
+        }
+        let text = resp.text().await.unwrap_or_default();
+        let truncated = if text.len() > 500 {
+            format!("{}…", &text[..text.floor_char_boundary(500)])
+        } else {
+            text
+        };
+        Err(crate::provider::error::ProviderError::http(
+            status,
+            &truncated,
+            format!("ollama error ({}): {}", status, truncated),
+        )
+        .into())
     }
 
     pub async fn chat_text_with_keep_alive(
@@ -88,7 +177,6 @@ impl OllamaClient {
             total_len
         );
 
-        let url = format!("{}/api/chat", self.base_url);
         let req = ChatRequest {
             model: model.to_string(),
             messages: messages.iter().map(|m| m.sanitize_for_ollama()).collect(),
@@ -99,50 +187,7 @@ impl OllamaClient {
             tools: None,
         };
 
-        let mut rb = self.http.post(url).json(&req);
-        if let Some(key) = &self.api_key {
-            rb = rb.header("Authorization", format!("Bearer {}", key));
-        }
-        let resp = rb.send().await?;
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            tracing::error!(
-                "Ollama chat_text error ({}): {} | model={} msgs=[{}]",
-                status,
-                text,
-                model,
-                summarize_messages(messages)
-            );
-            if let Ok(body) = serde_json::to_string(&req) {
-                let truncated_body = if body.len() > 500 {
-                    format!(
-                        "{}… ({} chars)",
-                        &body[..body.floor_char_boundary(500)],
-                        body.len()
-                    )
-                } else {
-                    body
-                };
-                tracing::debug!("Ollama failed request body: {}", truncated_body);
-            }
-            let truncated_err = if text.len() > 500 {
-                format!(
-                    "{}… ({} chars)",
-                    &text[..text.floor_char_boundary(500)],
-                    text.len()
-                )
-            } else {
-                text
-            };
-            return Err(crate::provider::error::ProviderError::http(
-                status,
-                &truncated_err,
-                format!("ollama error ({}): {}", status, truncated_err),
-            )
-            .into());
-        }
-
+        let resp = self.send_chat("chat_text", messages, &req).await?;
         let payload: ChatResponse = resp.json().await?;
         // Concat thinking + content so the engine's stream_with_thinking
         // can split them naturally via looks_like_json_action_start.
@@ -196,7 +241,6 @@ impl OllamaClient {
             tracing::debug!("Last msg ({}): {:.200}", last.role, last.content);
         }
 
-        let url = format!("{}/api/chat", self.base_url);
         let req = ChatRequest {
             model: model.to_string(),
             messages: messages.iter().map(|m| m.sanitize_for_ollama()).collect(),
@@ -207,86 +251,11 @@ impl OllamaClient {
             tools: None,
         };
 
-        let mut rb = self.http.post(url).json(&req);
-        if let Some(key) = &self.api_key {
-            rb = rb.header("Authorization", format!("Bearer {}", key));
-        }
-        let resp = rb.send().await?;
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            tracing::error!(
-                "Ollama chat_text_stream error ({}): {} | model={} msgs=[{}]",
-                status,
-                text,
-                model,
-                summarize_messages(messages)
-            );
-            if let Ok(body) = serde_json::to_string(&req) {
-                let truncated_body = if body.len() > 500 {
-                    format!(
-                        "{}… ({} chars)",
-                        &body[..body.floor_char_boundary(500)],
-                        body.len()
-                    )
-                } else {
-                    body
-                };
-                tracing::debug!("Ollama failed request body: {}", truncated_body);
-            }
-            let truncated_err = if text.len() > 500 {
-                format!(
-                    "{}… ({} chars)",
-                    &text[..text.floor_char_boundary(500)],
-                    text.len()
-                )
-            } else {
-                text
-            };
-            return Err(crate::provider::error::ProviderError::http(
-                status,
-                &truncated_err,
-                format!("ollama error ({}): {}", status, truncated_err),
-            )
-            .into());
-        }
-
-        let stream = resp
-            .bytes_stream()
-            .map(|item| item.map_err(std::io::Error::other));
-        let reader = tokio_util::io::StreamReader::new(stream);
-        let lines = FramedRead::new(reader, LinesCodec::new());
-
-        let token_stream = lines.filter_map(|line_result| async move {
-            let line = match line_result {
-                Ok(l) => l,
-                Err(e) => return Some(Err(crate::provider::stream_read_error(e))),
-            };
-            if line.trim().is_empty() {
-                return None;
-            }
-            if let Some(err) = stream_error_line(&line) {
-                return Some(Err(err));
-            }
-            // Ollama sends one JSON object per line
-            let payload: ChatStreamResponse = match serde_json::from_str(&line) {
+        let resp = self.send_chat("chat_text_stream", messages, &req).await?;
+        let token_stream = lines_of(resp).filter_map(|line| async move {
+            let payload: ChatStreamResponse = match read_line(line)? {
                 Ok(p) => p,
-                Err(e) => {
-                    let truncated = if line.len() > 300 {
-                        format!(
-                            "{}… ({} chars)",
-                            &line[..line.floor_char_boundary(300)],
-                            line.len()
-                        )
-                    } else {
-                        line.clone()
-                    };
-                    return Some(Err(anyhow::anyhow!(
-                        "json parse error: {} (line: {})",
-                        e,
-                        truncated
-                    )));
-                }
+                Err(e) => return Some(Err(e)),
             };
 
             // When done==true, Ollama includes token usage stats.
@@ -333,7 +302,6 @@ impl OllamaClient {
             tools.len()
         );
 
-        let url = format!("{}/api/chat", self.base_url);
         let req = ChatRequest {
             model: model.to_string(),
             messages: messages.iter().map(|m| m.sanitize_for_ollama()).collect(),
@@ -344,56 +312,7 @@ impl OllamaClient {
             tools: Some(tools),
         };
 
-        let mut rb = self.http.post(url).json(&req);
-        if let Some(key) = &self.api_key {
-            rb = rb.header("Authorization", format!("Bearer {}", key));
-        }
-        let resp = rb.send().await?;
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            tracing::error!(
-                "Ollama chat_tool_stream error ({}): {} | model={} tools={} msgs=[{}]",
-                status,
-                text,
-                model,
-                req.tools.as_ref().map_or(0, |t| t.len()),
-                summarize_messages(messages)
-            );
-            if let Ok(body) = serde_json::to_string(&req) {
-                let truncated_body = if body.len() > 500 {
-                    format!(
-                        "{}… ({} chars)",
-                        &body[..body.floor_char_boundary(500)],
-                        body.len()
-                    )
-                } else {
-                    body
-                };
-                tracing::debug!("Ollama failed request body: {}", truncated_body);
-            }
-            let truncated_err = if text.len() > 500 {
-                format!(
-                    "{}… ({} chars)",
-                    &text[..text.floor_char_boundary(500)],
-                    text.len()
-                )
-            } else {
-                text
-            };
-            return Err(crate::provider::error::ProviderError::http(
-                status,
-                &truncated_err,
-                format!("ollama error ({}): {}", status, truncated_err),
-            )
-            .into());
-        }
-
-        let stream = resp
-            .bytes_stream()
-            .map(|item| item.map_err(std::io::Error::other));
-        let reader = tokio_util::io::StreamReader::new(stream);
-        let lines = FramedRead::new(reader, LinesCodec::new());
+        let resp = self.send_chat("chat_tool_stream", messages, &req).await?;
 
         // Use map + flat_map instead of filter_map so that a single Ollama
         // response line can yield multiple StreamChunks (e.g. parallel tool calls).
@@ -401,38 +320,13 @@ impl OllamaClient {
         // parallel calls one per line, each array numbered from 0 — numbered
         // per line, they would merge into one call.
         let mut calls_seen = 0usize;
-        let token_stream = lines
-            .map(move |line_result| {
-                let line = match line_result {
-                    Ok(l) => l,
-                    Err(e) => return vec![Err(crate::provider::stream_read_error(e))],
-                };
-                if line.trim().is_empty() {
-                    return vec![];
-                }
-                if let Some(err) = stream_error_line(&line) {
-                    return vec![Err(err)];
-                }
-
+        let token_stream = lines_of(resp)
+            .map(move |line| {
                 // Parse as generic JSON to handle both text tokens and tool_calls.
-                let payload: serde_json::Value = match serde_json::from_str(&line) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        let truncated = if line.len() > 300 {
-                            format!(
-                                "{}… ({} chars)",
-                                &line[..line.floor_char_boundary(300)],
-                                line.len()
-                            )
-                        } else {
-                            line.clone()
-                        };
-                        return vec![Err(anyhow::anyhow!(
-                            "json parse error: {} (line: {})",
-                            e,
-                            truncated
-                        ))];
-                    }
+                let payload: serde_json::Value = match read_line(line) {
+                    None => return vec![],
+                    Some(Ok(p)) => p,
+                    Some(Err(e)) => return vec![Err(e)],
                 };
 
                 let done = payload
@@ -520,30 +414,7 @@ impl OllamaClient {
     /// Metadata max context from /api/show — what the model architecture supports,
     /// not necessarily what's loaded.
     async fn get_model_max_context_window(&self, model: &str) -> Result<Option<usize>> {
-        let url = format!("{}/api/show", self.base_url);
-        let req = serde_json::json!({ "name": model });
-        let mut rb = self.http.post(url).json(&req);
-        if let Some(key) = &self.api_key {
-            rb = rb.header("Authorization", format!("Bearer {}", key));
-        }
-        let resp = rb.send().await?;
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            let truncated = if text.len() > 500 {
-                format!("{}…", &text[..text.floor_char_boundary(500)])
-            } else {
-                text
-            };
-            return Err(crate::provider::error::ProviderError::http(
-                status,
-                &truncated,
-                format!("ollama error ({}): {}", status, truncated),
-            )
-            .into());
-        }
-
-        let payload: OllamaShowResponse = resp.json().await?;
+        let payload = self.show(model).await?;
 
         // 1) parameters object or text
         if let Some(params) = payload.parameters.as_ref() {
@@ -600,29 +471,7 @@ impl OllamaClient {
 
     /// Check if a model supports vision (image input) via /api/show capabilities.
     pub async fn get_model_has_vision(&self, model: &str) -> Result<bool> {
-        let url = format!("{}/api/show", self.base_url);
-        let req = serde_json::json!({ "name": model });
-        let mut rb = self.http.post(url).json(&req);
-        if let Some(key) = &self.api_key {
-            rb = rb.header("Authorization", format!("Bearer {}", key));
-        }
-        let resp = rb.send().await?;
-        let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().await.unwrap_or_default();
-            let truncated = if text.len() > 500 {
-                format!("{}…", &text[..text.floor_char_boundary(500)])
-            } else {
-                text
-            };
-            return Err(crate::provider::error::ProviderError::http(
-                status,
-                &truncated,
-                format!("ollama error ({}): {}", status, truncated),
-            )
-            .into());
-        }
-        let payload: OllamaShowResponse = resp.json().await?;
+        let payload = self.show(model).await?;
         Ok(payload.capabilities.iter().any(|c| c == "vision"))
     }
 }
