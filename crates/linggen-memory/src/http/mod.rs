@@ -2,16 +2,9 @@
 //! handlers are thin adapters: a verb's over `Memory::call` (`verb.rs`), the
 //! others' over `crate::ops`.
 //!
-//! Phase 3 ships the seven `Memory.*` methods at `/api/memory/<method>`
-//! plus the lifecycle probe at `/api/health`. All endpoints return the
-//! standard `{ok, data}` envelope (see `envelope.rs`).
-//!
-//! Per the spec (see `../../linggen/doc/memory-spec.md`), tool name maps
-//! directly to endpoint path — `Memory.search` → `POST /api/memory/search`.
-//! Linggen's dispatcher translates nothing; JSON args pass through.
-//!
-//! The Data Browser UI (`static/`) stayed in the linggen-memory repo when this
-//! code moved into the engine's workspace; it is not served from here.
+//! A verb answers at `/api/memory/<verb>`, the lifecycle probe at
+//! `/api/health`. All endpoints return the standard `{ok, data}` envelope
+//! (see `envelope.rs`).
 
 mod chains;
 mod compact;
