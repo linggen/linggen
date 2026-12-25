@@ -564,11 +564,6 @@ impl StoreRoot {
         Self { kind, dir, home: false }
     }
 
-    /// Which store this is.
-    pub fn kind(&self) -> Store {
-        self.kind
-    }
-
     /// The store's folder for this account. Creates nothing.
     pub fn dir(&self) -> &Path {
         &self.dir
