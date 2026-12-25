@@ -24,7 +24,7 @@ Where everything Linggen keeps lives on disk. No database server: files, and the
 ├── credentials.json                  # Provider API keys
 ├── account.toml                      # The linggen.dev sign-in
 ├── codex_auth.json                   # The ChatGPT sign-in
-├── remote.toml, instance_id          # This machine's registration for remote access (webrtc-spec.md)
+├── instance_id                       # This machine's registration for remote access (webrtc-spec.md)
 ├── account-entitlement.json          # What the account has bought
 ├── paired-devices.json               # Paired phones and approved machines
 ├── people.json                       # What each person of the household may use here
