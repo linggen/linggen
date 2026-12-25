@@ -445,17 +445,24 @@ fn parse_modules(v: &Value) -> Vec<ModuleState> {
         .collect()
 }
 
-/// Only a browser extension (or a non-browser local tool with no Origin) may
-/// attach. A web page's http(s) Origin is rejected so a random site can't reach
-/// the loopback socket. TODO: pin the published extension id once it exists.
+/// Only a browser extension may attach: Chrome names it in every socket it
+/// opens. The extension is not in the Chrome Web Store yet, so it has no id of
+/// its own to ask for here; once it has, this is where it is asked for.
 fn origin_allowed(headers: &HeaderMap) -> bool {
-    match headers.get(ORIGIN) {
-        None => true,
-        Some(value) => value
-            .to_str()
-            .map(|o| o.starts_with("chrome-extension://"))
-            .unwrap_or(false),
-    }
+    headers
+        .get(ORIGIN)
+        .and_then(|o| o.to_str().ok())
+        .is_some_and(|o| o.starts_with("chrome-extension://"))
+}
+
+/// Whether this call may be made by whoever makes it. Posting is for a page
+/// the person presses a button on (doc/browser-bridge-spec.md § Posting): one
+/// a browser vouches for, here or over the person's own channel. A script's
+/// call carries neither.
+fn call_allowed(module: &str, op: &str, headers: &HeaderMap) -> bool {
+    (module, op) != ("x", "post")
+        || headers.contains_key(ORIGIN)
+        || headers.contains_key(crate::server::api::pair::TUNNEL_HEADER)
 }
 
 async fn run_socket(socket: WebSocket, hub: Arc<BridgeHub>) {
@@ -511,8 +518,12 @@ pub(crate) struct CallRequest {
 /// `POST /api/bridge/call` — skills broker one read through the bridge.
 pub(crate) async fn call_handler(
     State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
     Json(req): Json<CallRequest>,
 ) -> impl IntoResponse {
+    if !call_allowed(&req.module, &req.op, &headers) {
+        return Json(ResData::err("not_permitted", "posting takes the person's own press on a page").into_value());
+    }
     // Ceiling fits the slowest legitimate op: the x `targets` roster pull is
     // batched + retried in the extension (two paced searches, one 12s-backoff
     // retry each) and can legitimately run ~2 minutes. A 60s cap silently
@@ -563,6 +574,21 @@ where
 mod tests {
     use super::*;
     use crate::util::LockExt;
+
+    #[test]
+    fn only_an_extension_attaches_and_only_a_page_posts() {
+        let from = |name: &'static str, value: &'static str| HeaderMap::from_iter([(name.parse::<axum::http::HeaderName>().unwrap(), value.parse().unwrap())]);
+        let none = HeaderMap::new();
+        let page = from("origin", "http://127.0.0.1:9527");
+        assert!(origin_allowed(&from("origin", "chrome-extension://abcdef")));
+        assert!(!origin_allowed(&page));
+        assert!(!origin_allowed(&none));
+
+        assert!(call_allowed("x", "post", &page));
+        assert!(call_allowed("x", "post", &from(crate::server::api::pair::TUNNEL_HEADER, "1")));
+        assert!(!call_allowed("x", "post", &none));
+        assert!(call_allowed("x", "search", &none));
+    }
 
     #[tokio::test]
     async fn progress_reaches_its_caller_and_leaves_with_the_call() {

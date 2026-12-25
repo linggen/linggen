@@ -58,7 +58,7 @@ The gate is in the **extension**, so every caller passes the same one. The engin
 
 - **Reading is free**, and so are `scroll`, `wait`, `tab_switch`, `tab_close`, and going back or forward.
 - **Acting asks once for each site.** `navigate`, `tab_open`, `click`, `type` and `key` on a site not yet trusted open a small window: *Always allow this site* (until revoked in the popup), *Allow once* (for this browsing session), *Deny*. No answer in 120 seconds, or closing it, is a deny: `not_permitted`.
-- **Some actions always ask**, on a trusted site too: paying, passwords and security, deleting, and posting or sending as the person. That prompt never offers "Always", and its answer covers one action.
+- **Some actions always ask**, on a trusted site too: paying, passwords and security, deleting, and posting or sending as the person. It is judged by what the action would reach, however it is made: the thing under a clicked point, the field typed into, the button Enter would press. What cannot be seen is asked about. That prompt never offers "Always", and its answer covers one action.
 - The prompt is the extension's own window, so a page cannot draw, press or dismiss it.
 
 ## Distribution

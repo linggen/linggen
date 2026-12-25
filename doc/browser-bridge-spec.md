@@ -89,11 +89,11 @@ ext → engine   { "t": "ping" }
 - **Read back before sending.** If the composer does not hold what was typed, it stops: a post cannot be recalled.
 - **Confirmed by X.** It is reported as sent only when X's own answer gives the new post's id. On a failure the tab stays open, so the person sees the real state.
 
-**No agent may call it.** `post` is no tool, in a session or at the MCP door; a person's press on a skill's page reaches it. That keeps "the agent never posts" true. Giving it to a model is a separate decision, and the prompt for posting must then come back.
+**No agent may call it.** `post` is no tool, in a session or at the MCP door; a person's press on a skill's page reaches it, and a call that comes from no page is answered `not_permitted`. That keeps "the agent never posts" true. Giving it to a model is a separate decision, and the prompt for posting must then come back.
 
 ## Security
 
-- The socket is on this machine only, and a web page's connection is refused.
+- The socket is on this machine only, and only a browser extension may connect.
 - Cookies, tokens and CSRF values stay in the browser.
 
 Out of scope: direct messages, follows, background polling, and any extension page beyond its popup and the permission window.

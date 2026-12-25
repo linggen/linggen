@@ -8,7 +8,9 @@ document.getElementById("summary").textContent = q.get("summary") || "";
 if (floor) {
   const warn = document.getElementById("floorWarn");
   warn.hidden = false;
-  warn.textContent = `Sensitive action (${floor}) — always confirmed, even on trusted sites.`;
+  warn.textContent = floor === "unclear"
+    ? "Linggen can't see what this will press — please check first."
+    : `Sensitive action (${floor}) — always confirmed, even on trusted sites.`;
   // The floor never persists trust; approval covers this single action only.
   document.getElementById("always").hidden = true;
   document.getElementById("once").textContent = "Allow this action";
