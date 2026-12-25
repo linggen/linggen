@@ -5,10 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-mod explicit;
 pub mod providers;
 mod sign_in;
-pub use explicit::Explicit;
 pub use sign_in::{AuthMode, ProviderKind, SignIn};
 
 /// Defaults for uses other than the legacy chat chain. Missing choices keep
@@ -71,9 +69,6 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "Uses::is_empty")]
     #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
     pub uses: Uses,
-    /// Default working folder for new sessions. Defaults to `~` if not set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub home_path: Option<String>,
     /// The language Linggen writes in for the person — a BCP-47 tag ("en",
     /// "zh-Hans"); unset = Auto (the Mac's, then English). Resolved by
     /// [`crate::language::effective`]. Named as Claude Code names it.
@@ -132,9 +127,6 @@ pub struct PetConfig {
     /// but kept: `/api/pair/me` `agent_models` keys her model by it.
     #[serde(default = "default_pet")]
     pub pet: String,
-    /// Show the speech-bubble text alongside her spoken audio.
-    #[serde(default = "default_true")]
-    pub show_text: bool,
     /// Memories injected per pet turn — kept tight for a snappy companion.
     #[serde(default = "default_pet_recall_count")]
     pub recall_count: usize,
@@ -188,7 +180,6 @@ impl Default for PetConfig {
         Self {
             enabled: true,
             pet: default_pet(),
-            show_text: true,
             recall_count: default_pet_recall_count(),
             recall_min_score: default_pet_recall_min_score(),
             model: default_pet_model(),
@@ -440,13 +431,6 @@ pub struct AgentConfig {
     /// `engine/compaction.rs::summary_prompt`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_instructions: Option<String>,
-    /// Episodic-memory retention in days. Episodic rows past this age are
-    /// terminally decided by the user-triggered `dream` mission, then swept
-    /// by the evict backstop. Not read since memory keeps its own setting
-    /// (`ling_mem` `ops/config.rs`; `memory-spec.md` § Expiry).
-    #[serde(default = "default_episodic_ttl_days")]
-    pub episodic_ttl_days: u64,
-
     /// Per-row relevance floor for per-turn auto-recall, as an OVERRIDE of
     /// the ling-mem daemon's store-wide `recall_min_score`. The daemon gates
     /// its HYBRID score (cosine + IDF keyword boost), not the raw cosine.
@@ -532,10 +516,6 @@ impl AgentConfig {
     fn daily_session_with_default(&self, default: bool) -> bool {
         self.daily_session.unwrap_or(default)
     }
-}
-
-fn default_episodic_ttl_days() -> u64 {
-    7
 }
 
 fn default_memory_inject_min_score() -> Option<f32> {
@@ -892,11 +872,6 @@ impl Config {
         if self.agent.max_iters > MAX_ITERS_CEILING {
             anyhow::bail!("Agent max_iters must not exceed {MAX_ITERS_CEILING}");
         }
-        // A 0-day TTL would evict episodic rows immediately on the next
-        // dream pass, before the user has had a chance to inspect them.
-        if self.agent.episodic_ttl_days == 0 {
-            anyhow::bail!("Agent episodic_ttl_days must be greater than 0");
-        }
         if let Some(s) = self.agent.memory_inject_min_score {
             if !(0.0..=1.0).contains(&s) || s.is_nan() {
                 anyhow::bail!(
@@ -1000,7 +975,6 @@ impl Default for Config {
                 max_delegation_depth: default_max_delegation_depth(),
                 compact_threshold: None,
                 compact_instructions: None,
-                episodic_ttl_days: default_episodic_ttl_days(),
                 memory_inject_min_score: default_memory_inject_min_score(),
                 memory_recall_count: default_memory_recall_count(),
                 suggest_followups: true,
@@ -1021,7 +995,6 @@ impl Default for Config {
                 ..Default::default()
             },
             uses: Uses::default(),
-            home_path: None,
             language: None,
             pet: PetConfig::default(),
             mcp_servers: Default::default(),
@@ -1104,7 +1077,7 @@ mod tests {
         );
         assert!(
             found.is_empty(),
-            "a value that equals today's default is still the person's choice; hold it in `Explicit<T>` and skip it with `Explicit::is_unset`:\n{}",
+            "a value that equals today's default is still the person's choice; write it always, or hold it in an `Option` and skip only `None`:\n{}",
             found.join("\n")
         );
     }
@@ -1359,19 +1332,20 @@ mod tests {
         }
     }
 
+    /// Settings no code reads any more: an old file that holds them loads,
+    /// whatever they say, and they are not written back.
     #[test]
-    fn test_validate_episodic_ttl_zero() {
-        let mut cfg = valid_config();
-        cfg.agent.episodic_ttl_days = 0;
-        let err = cfg.validate().unwrap_err();
-        assert!(err.to_string().contains("episodic_ttl_days"));
-    }
-
-    #[test]
-    fn test_default_consolidation_settings() {
-        let cfg = valid_config();
-        assert_eq!(cfg.agent.episodic_ttl_days, 7);
+    fn a_config_with_settings_that_went_still_loads() {
+        let mut file = toml::Value::try_from(Config::default()).unwrap();
+        file["agent"].as_table_mut().unwrap().insert("episodic_ttl_days".into(), 0.into());
+        file["pet"].as_table_mut().unwrap().insert("show_text".into(), false.into());
+        file.as_table_mut().unwrap().insert("home_path".into(), "~/work".into());
+        let cfg = Config::from_toml(&toml::to_string(&file).unwrap()).unwrap();
         cfg.validate().unwrap();
+        let saved = toml::to_string(&cfg).unwrap();
+        for gone in ["episodic_ttl_days", "show_text", "home_path"] {
+            assert!(!saved.contains(gone), "{gone}: {saved}");
+        }
     }
 
     #[test]
