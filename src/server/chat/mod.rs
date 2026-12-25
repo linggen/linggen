@@ -60,7 +60,7 @@ pub(crate) use admin::{
 };
 pub(crate) use handler::{
     client_id_of, person_is_here, stand, Stood, TurnOrigin, TurnedAway,
-    chat_handler, run_session_turn, ModelBy,
+    chat_handler, new_chat, run_session_turn, ModelBy,
     say_in_session, start_turn, typed_spec,
 };
 pub(crate) use helpers::keep_status_row;

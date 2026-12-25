@@ -80,12 +80,15 @@ export function toolFolds(blocks: readonly ContentBlock[], scope: FoldScope, gen
   });
 }
 
+/** A tool's name as a person reads it, on its own line and in a fold:
+ *  `mcp__memory__memory_search` is `memory_search`. */
+export const shownToolName = (tool?: string): string => (tool || 'Tool').split('__').at(-1)!;
+
 /** What a fold holds, most used first: `Bash ×5, Read ×2, Grep`. */
 export function foldKinds(blocks: readonly ContentBlock[], fold: ToolFold): string {
   const counts = new Map<string, number>();
   for (const i of fold.indexes) {
-    // `mcp__memory__memory_search` reads as `memory_search`.
-    const name = (blocks[i].tool || 'Tool').split('__').at(-1)!;
+    const name = shownToolName(blocks[i].tool);
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   return [...counts].sort((a, b) => b[1] - a[1]).map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ');

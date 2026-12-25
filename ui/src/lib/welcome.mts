@@ -20,7 +20,7 @@ export type WelcomeView = {
   can_speak: boolean;
   /** Round two's enrollment key, when this account is enrolled. */
   key?: string;
-  /** The name field stands under her greeting. */
+  /** The name field stands under the thread (the first later day). */
   ask_name?: boolean;
   /** The survey choices stand under her greeting. */
   ask_survey?: boolean;
@@ -71,24 +71,24 @@ export function tipDoorPath(door: TipDoor): { app?: string; settings?: 'phone' |
  *  Mac, no session yet), whether it holds rows yet, and whether a turn runs there. */
 export type WelcomeAt = { home: boolean; empty: boolean; busy: boolean };
 
-/** What the welcome draws here: the card in the empty chat, the questions
- *  under her greeting's thread (never in an empty one), the round-two
- *  controls (name field, survey) under it, or nothing. */
+/** What the welcome draws here: the card in the empty chat — until her
+ *  first words land in it, and for good when none came — the questions under
+ *  her greeting's thread, or nothing. */
 export function welcomeDraws(view: WelcomeView | null | undefined, at: WelcomeAt): 'card' | 'questions' | null {
   if (!view || !at.home) return null;
-  if (view.stage === 'welcome') return at.empty ? 'card' : null;
-  if (view.stage === 'asking' && !at.empty && !at.busy && questionsLeft(view).length > 0) return 'questions';
+  if (view.stage !== 'over' && at.empty) return 'card';
+  if (view.stage === 'asking' && !at.busy && questionsLeft(view).length > 0) return 'questions';
   return null;
 }
 
-/** Whether the round-two controls stand under her greeting: the name field
- *  or the survey while she is asking, or the day's tip — which the engine
- *  (server/welcome.rs `tip_eligible`) gives only once those are done, also
- *  after the welcome is over — once the thread has rows. */
+/** Whether the round-two controls stand under the thread, once it has rows:
+ *  the answers to her first question while she is asking; on a later day the
+ *  name field, or the day's tip. The engine decides the day
+ *  (server/welcome.rs), also after the welcome is over. */
 export function asksUnderGreeting(view: WelcomeView | null | undefined, at: WelcomeAt): boolean {
   if (!view || !at.home || at.empty || at.busy) return false;
-  if (view.tip) return true;
-  return view.stage === 'asking' && (!!view.ask_name || !!view.ask_survey);
+  if (view.tip || view.ask_name) return true;
+  return view.stage === 'asking' && !!view.ask_survey;
 }
 
 /** The questions not asked yet, in order. */

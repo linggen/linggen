@@ -1209,7 +1209,8 @@ export const ZH: Record<string, string> = {
   'What can I do with it?': '我能用它做什么？',
   'Who is Yinyue?': '银月是谁？',
   // Round two of the first meeting (components/chat/WelcomeCard.tsx).
-  'Your name': '怎么称呼你',
+  'What should Ling call you?': '怎么称呼你？',
+  'Your name': '你的名字',
   'Continue': '继续',
   'Everyday help': '日常帮忙',
   'Work and projects': '工作和项目',

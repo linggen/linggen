@@ -415,21 +415,32 @@ by the same rule of the day ([The phone](agent-spec.md#the-phone)).
 Scene L1 of [Speaking first](agent-spec.md#speaking-first). A person new on this
 Mac finds Ling's welcome in the empty home chat: who she is, the apps, where
 Yinyue is, and a sign-in while no model can answer. Once a model can, Ling
-greets them once by a hidden, facts-only kickoff that has her read three of the
-[help pages](agent-spec.md#the-help-she-answers-from), in the chat the page
-shows or the day's. The three questions not yet asked sit under the thread.
+greets them once, in the chat the page shows or the day's: who she is in a
+sentence, and one question about them, as on the phone
+(`linggen-mobile` `doc/ling.md` § The first day). The card stands until her words
+land, and stays when none come. The three questions not yet asked sit under the
+thread; those answers, and any later one about Linggen, she makes from the
+[help pages](agent-spec.md#the-help-she-answers-from).
 `server/welcome.rs` decides it, on a record kept per account:
 
 - **Who is new** is settled at engine start: a Mac signed in, a home account kept,
   a session with rows, or Yinyue met is an existing user. An account first seen
   later is judged by its own history and gets its own welcome once.
+- **The greeting is one light reply** to a hidden, facts-only kickoff: no tool is
+  offered and no page is named, so it cannot fetch, nor ask for a permission. The
+  question's words are shared with the phone through `phone_facts.json`. Somebody
+  who typed before a model could answer is answered instead of asked.
 - **One-way:** welcome → asking → over. *Asking* is claimed before the greeting
   starts, so nothing starts it twice, and a failed greeting is not retried.
+  Nothing is claimed while the account's allowance is unread: a later open greets.
 - **What ends it:** a line of theirs that a model could answer, or all three
   questions asked. A line typed while no model can answer leaves it.
-- **After it**, a new account is asked its name and one survey question, each of
-  which can be skipped. From the next day it may get a starter tip (L15): at most
-  one a day, 24 hours apart, until the person turns tips off.
+- **Under her question**, a new account finds a few answers to tap, and Skip. One
+  tapped is sent as their own line and counted once, anonymously. They go with a
+  line of theirs or with the day.
+- **Later days**: on the first one they come, while no name is known, a field asks
+  what Ling should call them, that day only. Then a starter tip (L15): at most one
+  a day, 24 hours apart, until the person turns tips off.
 
 ### Ling speaks first on the Mac
 
@@ -450,7 +461,7 @@ its account's own queue, and one loop has Ling say it.
   is told only from one this Mac knew.
 - **Her line** is one light reply: her soul, the chat's tail and the facts, no
   tools, on the chat's model or the first of the person's that can answer. A reply
-  that fails leaves nothing. The greeting and the tip are full turns.
+  that fails leaves nothing. The greeting is one too; the tip is a full turn.
 - **The floor:** where no model answered, a sign-out, a low trial, a spent
   allowance and an ended subscription leave one plain status row, which no model
   reads.
@@ -614,7 +625,8 @@ Messages wait behind a busy table. In the same place, the default is to join at 
 next step; `queue: after-turn` waits unless explicitly steered. Steer takes an
 eligible message in now without ending the turn. A message from another place waits
 for its own turn and cannot steer. An open question is never cancelled by a new
-message or Steer. Queued messages can be edited or removed at their own place; a
+message or Steer: words typed while it is open answer it, and stand in the thread
+as a line of theirs. Queued messages can be edited or removed at their own place; a
 restart keeps them.
 
 ### Addressing an agent

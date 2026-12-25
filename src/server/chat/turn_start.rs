@@ -61,7 +61,7 @@ pub(crate) enum TurnStart {
     /// words already rows of the voice. A person's typed message during a
     /// talk is not this: it keeps its own start.
     BesideTheTalk,
-    /// Ling's greeting or starter tip (`server::ling_events::speak`): a
+    /// Ling's starter tip (`server::ling_events::speak`): a
     /// hidden kickoff the engine wrote, whose reply is shown as it comes. No
     /// one asked, so its failure is no line of the chat.
     LingsEvent,

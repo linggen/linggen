@@ -118,6 +118,16 @@ fn new_session_id() -> String {
     format!("sess-{}-{}", now, &uuid::Uuid::new_v4().to_string()[..8])
 }
 
+/// A chat of the owner's own, made and announced, for a line of Ling's that
+/// has no chat to land in (`server::ling_events::speak`: the day is off).
+pub(crate) async fn new_chat(state: &Arc<ServerState>) -> String {
+    let (req, sid) = (ChatRequest::saying(""), new_session_id());
+    let root = turn_root(None, &req, None);
+    let members = super::members::default_members(None);
+    ensure_session(state, &req, &root.to_string_lossy(), ("user", &members), "", &sid).await;
+    sid
+}
+
 /// Make `sid`'s session when it is not kept yet — an id the request sent, or
 /// a fresh one ([`new_session_id`]), which is announced. `words` is the
 /// message without the `@name` that addressed it — what a title is made from.
@@ -558,7 +568,7 @@ pub(crate) enum TurnOrigin {
     Resumed,
     /// An interactive request admitted at this machine.
     LocalPerson,
-    /// Ling speaks first: her greeting or a starter tip
+    /// Ling speaks first: a starter tip
     /// (`server::ling_events::speak` alone). No one typed it, so it stamps no
     /// presence and waits behind the turn running.
     LingsEvent,

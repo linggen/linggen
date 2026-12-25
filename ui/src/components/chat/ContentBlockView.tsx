@@ -4,6 +4,7 @@ import DiffView from '../DiffView';
 import { diffStats } from '../../lib/diffStats.mts';
 import { toolFailed, toolStatusLine } from '../../lib/toolStatus.mts';
 import type { ChatMessage, ContentBlock } from '../../types';
+import { shownToolName } from '../../lib/toolFold.mts';
 import { toolArgsText } from '../../lib/toolArgs.mts';
 import { truncateDetail, contentBlockSummary, contentBlockCommand, buildInlineDiff } from './utils/content-block';
 
@@ -217,7 +218,7 @@ export const ContentBlockView: React.FC<{
         </span>
         <span className="flex text-[12px] min-w-0 whitespace-nowrap">
           <span className={cn('shrink-0 font-semibold', isFailed ? 'text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-200')}>
-            {block.tool || 'Tool'}
+            {shownToolName(block.tool)}
           </span>
           {detail && (
             <span className={cn('flex min-w-0', isFailed ? 'text-red-400 dark:text-red-500' : 'text-slate-400 dark:text-slate-500')}

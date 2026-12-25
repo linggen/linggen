@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ContentBlock } from '../src/types.ts';
-import { foldKinds, liveCall, toolFolds } from '../src/lib/toolFold.mts';
+import { foldKinds, liveCall, shownToolName, toolFolds } from '../src/lib/toolFold.mts';
 import { endedCalls, savedToolBlocks } from '../src/lib/toolStatus.mts';
 
 const call = (tool: string, extra: Partial<ContentBlock> = {}): ContentBlock =>
@@ -74,6 +74,10 @@ test('a reload folds as the live reply did once it ended', () => {
   // Read mid-run, the running call is still running.
   const midRun = savedToolBlocks(live.map((b) => ({ tool: b.tool!, status: b.status })), 'row', true);
   assert.deepEqual(stretch(midRun), stretch(live));
+});
+
+test('a call on its own line is named as in a fold', () => {
+  assert.deepEqual([shownToolName('mcp__memory__memory_add'), shownToolName('Bash'), shownToolName()], ['memory_add', 'Bash', 'Tool']);
 });
 
 test('the kinds, most used first, without a server’s prefix', () => {

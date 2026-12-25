@@ -97,22 +97,23 @@ export const WelcomeQuestions: React.FC<{
   </div>
 );
 
-/** Round two of the first meeting, under her greeting: the optional name
- *  field, the one-tap survey (with skip), and the day's starter tip with its
- *  stop control. Each is an identity/account action, not a chat message —
- *  `welcomeApi.act` carries it; the engine decides whether it is due. */
-export const WelcomeRoundTwo: React.FC<{ view: WelcomeView }> = ({ view }) => {
+/** Round two of the first meeting: the answers to tap under her first
+ *  question (with skip), the optional name field of a later day, and the
+ *  day's starter tip with its stop control. `welcomeApi.act` carries each;
+ *  the engine decides whether it is due. An answer tapped is also sent as the
+ *  person's own line (`onSay`), so she takes it up, as on the phone. */
+export const WelcomeRoundTwo: React.FC<{ view: WelcomeView; onSay: (text: string) => void }> = ({ view, onSay }) => {
   const key = view.key;
   const openSettings = useOpenSettings();
   const [name, setName] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
   const send = React.useCallback(
-    (action: WelcomeAct) => {
+    (action: WelcomeAct, then?: () => void) => {
       if (!key || busy) return;
       setBusy(true);
       setFailed(false);
-      welcomeApi.act(key, action).catch(() => setFailed(true)).finally(() => setBusy(false));
+      welcomeApi.act(key, action).then(then).catch(() => setFailed(true)).finally(() => setBusy(false));
     },
     [key, busy],
   );
@@ -123,6 +124,7 @@ export const WelcomeRoundTwo: React.FC<{ view: WelcomeView }> = ({ view }) => {
     <div data-testid="welcome-round-two" className="flex flex-col gap-2 px-3 py-1">
       {view.ask_name && (
         <div data-testid="welcome-name" className="flex items-center gap-2">
+          <span className="text-[13px] text-slate-600 dark:text-slate-300">What should Ling call you?</span>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -155,7 +157,7 @@ export const WelcomeRoundTwo: React.FC<{ view: WelcomeView }> = ({ view }) => {
               key={p}
               type="button"
               disabled={busy}
-              onClick={() => send({ kind: 'survey', purpose: p })}
+              onClick={() => send({ kind: 'survey', purpose: p }, () => onSay(translate(PURPOSE_WORDS[p]) ?? PURPOSE_WORDS[p]))}
               className="px-3 py-1.5 rounded-full border border-slate-300 dark:border-white/15 text-[13px] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
             >
               {translate(PURPOSE_WORDS[p]) ?? PURPOSE_WORDS[p]}

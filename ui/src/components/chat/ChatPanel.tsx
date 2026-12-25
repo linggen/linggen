@@ -457,10 +457,11 @@ export const ChatPanel: React.FC<{
             <PendingAskCard pending={pendingAskUser} onRespond={onRespondToAskUser} />
           </div>
         )}
+        {/* The answers to her question stand right under it, then the three questions of theirs. */}
+        {roundTwoShows && welcome && <WelcomeRoundTwo view={welcome} onSay={(text) => onSendMessage(text)} />}
         {welcomeShows === 'questions' && welcome && (
           <WelcomeQuestions view={welcome} onAsk={(text, q) => onSendMessage(text, undefined, undefined, { welcomeQuestion: q })} />
         )}
-        {roundTwoShows && welcome && <WelcomeRoundTwo view={welcome} />}
         <div ref={chatEndRef} />
         {showScrollButton && (
           <button

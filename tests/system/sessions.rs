@@ -800,6 +800,44 @@ async fn a_queued_message_keeps_its_client_id() {
     }
 }
 
+/// Words typed to an open question are a line of theirs, kept before what she
+/// says next and shown by the history a reload reads; an option picked is not,
+/// and she reads the answer once, in her tool's result.
+#[tokio::test]
+async fn words_typed_to_an_open_question_are_a_line_of_theirs() {
+    let ask = || {
+        tool("AskUser", json!({"questions": [{"question": "Which box?", "header": "Box",
+            "options": [{"label": "Red"}, {"label": "Blue"}]}]}))
+    };
+    let setup = Setup::default().script(Agent::Ling, vec![ask(), ask(), text("Green, then red.")]);
+    let w = World::start(setup).await;
+    let sid = w.api.create_session(json!({"title": "Boxes"})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Pick a box").await;
+    let RunEnd::Asked(typed) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("no question");
+    };
+    let answer = json!({"question_id": typed["question_id"], "session_id": sid,
+        "answers": [{"question_index": 0, "selected": [], "custom_text": "GREEN please"}]});
+    w.api.post("/api/ask-user-response", answer).await;
+    let RunEnd::Asked(picked) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("no second question");
+    };
+    assert_ne!(picked["question_id"], typed["question_id"]);
+    w.api.answer(&picked, "Red").await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+
+    let rows = w.raw_rows(&sid);
+    let theirs: Vec<_> = rows.iter().filter(|r| r["from_id"] == "user").map(|r| r["content"].as_str().unwrap()).collect();
+    assert_eq!(theirs, ["Pick a box", "GREEN please"], "{rows:?}");
+    let at = |what: &str| rows.iter().position(|r| r["content"].as_str().is_some_and(|c| c.contains(what))).unwrap();
+    assert!(at("GREEN please") < at("Green, then red."));
+    let history = w.api.history(&sid, &w.work()).await;
+    assert!(history["messages"].to_string().contains("GREEN please"), "{history}");
+    let read = w.model.calls_of(Agent::Ling).last().unwrap().thread();
+    assert_eq!(read.iter().filter(|(_, t)| t.contains("GREEN please")).count(), 1, "{read:?}");
+}
+
 /// A page removes only its own app's sessions: one of another app, a plain
 /// chat, or a call naming no app is refused, and nothing is removed.
 #[tokio::test]
