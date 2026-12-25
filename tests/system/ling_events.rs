@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const LINE: &str = "A line of Ling's own.";
+pub(crate) const LINE: &str = "A line of Ling's own.";
 
 /// What the site says of the account's entitlement, switched by the test.
 type Says = Arc<Mutex<Value>>;
@@ -29,13 +29,13 @@ struct Told {
     cloud: Arc<AtomicUsize>,
 }
 
-struct Site {
+pub(crate) struct Site {
     url: String,
     told: Told,
 }
 
 impl Site {
-    async fn start(says: Value) -> Self {
+    pub(crate) async fn start(says: Value) -> Self {
         let told = Told {
             says: Arc::new(Mutex::new(says)),
             cloud: Arc::default(),
@@ -80,7 +80,7 @@ impl Site {
         self.told.cloud.load(Ordering::SeqCst)
     }
 
-    fn setup(&self) -> Setup {
+    pub(crate) fn setup(&self) -> Setup {
         Setup {
             env: vec![("LINGGEN_SITE_URL", self.url.clone())],
             ..Setup::default()
@@ -102,7 +102,7 @@ async fn cloud(State(t): State<Told>) -> Response {
     ([(CONTENT_TYPE, "text/event-stream")], body).into_response()
 }
 
-fn trial(used: u32) -> Value {
+pub(crate) fn trial(used: u32) -> Value {
     json!({ "developer": false, "apps": {}, "plan": null,
         "cloud": { "purse": "trial", "may_spend": true, "percent": used, "resets_at": null, "trial_lessons_left": 1 } })
 }
@@ -261,7 +261,7 @@ async fn said_once(w: &mut World, happened: &str, facts: &[&str]) -> String {
 }
 
 /// Sign in as the page does: the button, then the site's return.
-async fn sign_in(w: &World, id: &str) {
+pub(crate) async fn sign_in(w: &World, id: &str) {
     let started = w.api.post("/api/account/login", json!({})).await;
     let url = started["url"].as_str().expect("a sign-in page");
     let state = url
@@ -331,18 +331,16 @@ async fn an_install_is_no_update_and_a_failed_greeting_leaves_no_error() {
     .script(Agent::Ling, vec![error(400, "no")]);
     let mut w = World::start(setup).await;
     page_in_front(&w).await;
-    let mark = w.mark();
     let rung = w.api.post("/api/welcome/greet", json!({})).await;
     assert_eq!(rung["started"], true, "{rung}");
     let sid = day(&w).await;
-    w.wait_run(&sid, Agent::Ling, mark).await;
+    let until = Instant::now() + Duration::from_secs(30);
+    while w.model.calls_of(Agent::Ling).is_empty() {
+        assert!(Instant::now() < until, "her greeting never reached the model");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let rows = w.rows(&sid);
-    assert!(
-        !rows.iter().any(|r| r.content.contains("Error")),
-        "{:?}",
-        rows.iter().map(|r| &r.content).collect::<Vec<_>>()
-    );
+    assert!(w.raw_rows(&sid).is_empty(), "{:?}", w.raw_rows(&sid));
     w.engine.restart(&w.home).await;
     assert_eq!(told_after(&w, "just updated", 1, 5).await.len(), 0);
 }

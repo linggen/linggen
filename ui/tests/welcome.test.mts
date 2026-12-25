@@ -7,10 +7,11 @@ import { asksUnderGreeting, welcomeDraws, questionsLeft, ringsGreeting, welcomeO
 const view = (stage: WelcomeView['stage'], asked: WelcomeView['asked'] = [], can_speak = false): WelcomeView => ({ stage, asked, can_speak });
 const home = { home: true, empty: true, busy: false };
 
-test('the card stands in the empty home chat, only while it is a welcome', () => {
+test('the card stands in the empty home chat until her first words are there', () => {
   assert.equal(welcomeDraws(view('welcome'), home), 'card');
   assert.equal(welcomeDraws(view('welcome'), { ...home, empty: false }), null);
   assert.equal(welcomeDraws(view('welcome'), { ...home, home: false }), null);
+  assert.equal(welcomeDraws(view('asking'), home), 'card', 'she is about to speak, or said nothing');
   assert.equal(welcomeDraws(view('over'), home), null);
   assert.equal(welcomeDraws(null, home), null);
 });
@@ -18,7 +19,6 @@ test('the card stands in the empty home chat, only while it is a welcome', () =>
 test('the questions follow her greeting, step aside while a turn runs, and go once all are asked', () => {
   assert.equal(welcomeDraws(view('asking'), { ...home, empty: false }), 'questions');
   assert.equal(welcomeDraws(view('asking'), { ...home, empty: false, busy: true }), null);
-  assert.equal(welcomeDraws(view('asking'), home), null, 'an empty new chat holds no questions');
   assert.deepEqual(questionsLeft(view('asking', ['yinyue'])), ['different', 'what_can_i_do']);
   assert.equal(welcomeDraws(view('asking', ['different', 'what_can_i_do', 'yinyue']), { ...home, empty: false }), null);
 });
@@ -36,12 +36,14 @@ test('the pills put the story and the lessons first, the rest in the bar order',
   assert.deepEqual(welcomeOrder([{ name: 'cfo' }]).map((a) => a.name), ['cfo']);
 });
 
-test('the day tip stands under the thread after the name and survey are done, also once the welcome is over', () => {
+test('a later day\'s name field and tip stand under the thread, also once the welcome is over', () => {
   const at = { home: true, empty: false, busy: false };
   const tip = { id: 'lingjing', door: 'lingjing' } as unknown as WelcomeView['tip'];
   assert.equal(asksUnderGreeting({ ...view('over'), tip }, at), true);
   assert.equal(asksUnderGreeting({ ...view('asking'), tip }, at), true);
   assert.equal(asksUnderGreeting(view('over'), at), false, 'nothing to show');
   assert.equal(asksUnderGreeting({ ...view('over'), tip }, { ...at, busy: true }), false, 'a turn runs');
-  assert.equal(asksUnderGreeting({ ...view('asking'), ask_name: true }, at), true);
+  assert.equal(asksUnderGreeting({ ...view('over'), ask_name: true }, at), true);
+  assert.equal(asksUnderGreeting({ ...view('asking'), ask_survey: true }, at), true);
+  assert.equal(asksUnderGreeting({ ...view('over'), ask_survey: true }, at), false, 'they answered her');
 });

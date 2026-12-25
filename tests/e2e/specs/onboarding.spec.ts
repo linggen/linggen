@@ -58,3 +58,33 @@ test('the first sign-in prompt shows once', async ({ page, world, httpRequests }
   await expectTurnOver(page);
   await expect(signInPrompt(page)).toHaveCount(1);
 });
+
+// A first open with a model that can answer (doc/session.md § A first open on
+// the Mac): her words follow the card, with no tool row and no question card,
+// and an answer tapped under them is a line of theirs she takes up.
+test.describe('her greeting', () => {
+  test.use({
+    scenario: {
+      fixture: 'fresh',
+      noConfig: false,
+      scripts: { ling: [{ text: "I'm Ling. What has been keeping you busy?" }, { text: 'Work, then. Which part?' }] },
+    },
+  });
+
+  test('is words alone, and an answer tapped is sent as theirs', async ({ page, world, httpRequests }) => {
+    await page.goto(world.url);
+    await expectWebRtc(page, httpRequests);
+    const c = chat(page);
+    const work = /^(Work and projects|工作和项目)$/; // the page speaks this Mac's language
+    await expect(c.getByText('What has been keeping you busy?').first()).toBeVisible();
+    await expect(c.getByTestId('welcome-card')).toHaveCount(0);
+    await expect(c.getByTestId('tool-call')).toHaveCount(0);
+    await expect(c.getByTestId('permission-card')).toHaveCount(0);
+    await expect(c.getByTestId('welcome-name')).toHaveCount(0);
+    await c.getByTestId('welcome-survey').getByRole('button', { name: work }).click();
+    await expect(c.getByText('Work, then. Which part?').first()).toBeVisible();
+    await expect(c.getByText(work).filter({ visible: true })).toHaveCount(1);
+    await expect(c.getByTestId('welcome-survey')).toHaveCount(0);
+    expect((await world.calls()).length).toBeGreaterThanOrEqual(2);
+  });
+});

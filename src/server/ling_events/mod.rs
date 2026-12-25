@@ -13,9 +13,9 @@
 //!   taken off the queue before its turn, so nothing says it twice, and a
 //!   turn that fails is not tried again.
 //! - **The entry** ([`speak`]) is the one starter of Ling's own turns: the
-//!   newcomer's greeting and the starter tip, which the page rings, run as
-//!   full turns (she reads the guide); everything else is one light reply —
-//!   no tools, nothing kept but her line, nothing at all when it fails.
+//!   starter tip runs as a full turn; everything else, the newcomer's greeting
+//!   with it, is one light reply — no tools, so nothing that could ask for a
+//!   permission, nothing kept but her line, nothing at all when it fails.
 //! - **The floor:** where no model could answer, four events leave a plain
 //!   status row (`words::floor`); the others leave nothing.
 //!
@@ -105,12 +105,13 @@ impl LingEvent {
         }
     }
 
-    /// Whether the page rang for it: a full turn, shown as it comes. Any
-    /// other event is one light reply.
-    fn rung_by_the_page(&self) -> bool {
+    /// Whether it is a full turn, shown as it comes. Any other event is one
+    /// light reply.
+    fn is_a_full_turn(&self) -> bool {
         match self {
-            LingEvent::Installed | LingEvent::StarterTip => true,
-            LingEvent::Updated { .. }
+            LingEvent::StarterTip => true,
+            LingEvent::Installed
+            | LingEvent::Updated { .. }
             | LingEvent::SignedIn
             | LingEvent::SignedOut
             | LingEvent::PhoneJoined { .. }
@@ -352,8 +353,9 @@ fn waits_for_its_account(waiting: &record::Waiting) -> bool {
     unvouched && now() - waiting.at < VOUCH_SECS
 }
 
-/// Whether some model of the person's can answer now.
-async fn can_answer(state: &ServerState) -> bool {
+/// Whether some model of the person's can answer now. `server::welcome` asks
+/// it too, before it claims the greeting.
+pub(crate) async fn can_answer(state: &ServerState) -> bool {
     crate::account::learn_entitlement().await;
     !chat::usable_models(&*state.manager.models.read().await).is_empty()
 }
@@ -363,8 +365,8 @@ async fn can_answer(state: &ServerState) -> bool {
 /// Start Ling's own turn for `event` in `session` (`None`: a chat of its
 /// own), from the facts in `kickoff`. THE one starter of her event turns: the
 /// loop above for what was queued, `server::welcome` for the greeting and the
-/// tip, whose rules decide when. Whether she spoke; a turn the page rang for
-/// is only started here.
+/// tip, whose rules decide when. Whether she spoke; a full turn is only
+/// started here.
 pub(crate) async fn speak(
     state: &Arc<ServerState>,
     event: LingEvent,
@@ -372,7 +374,7 @@ pub(crate) async fn speak(
     kickoff: String,
 ) -> bool {
     tracing::info!("[ling-events] Ling speaks of {}", event.name());
-    if event.rung_by_the_page() {
+    if event.is_a_full_turn() {
         let req = ChatRequest {
             agent_id: LEAD.to_string(),
             session_id: session,
@@ -381,7 +383,10 @@ pub(crate) async fn speak(
         chat::start_turn(state.clone(), req, chat::TurnOrigin::LingsEvent).await;
         return true;
     }
-    let Some(session) = session else { return false };
+    let session = match session {
+        Some(session) => session,
+        None => chat::new_chat(state).await,
+    };
     chat::event_line(state.clone(), &session, LEAD, &kickoff)
         .await
         .is_some()

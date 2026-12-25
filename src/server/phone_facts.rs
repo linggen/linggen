@@ -1,7 +1,9 @@
 //! What the phone keeps its own copy of, written out from this code so the
 //! two are held equal by a test on each side, not by a comment: the ChatGPT
 //! floors of a phone never paired, the cloud model a new person starts on,
-//! the names of Ling's events, and the order of the starter tips.
+//! the names of Ling's events, the order of the starter tips, and the one
+//! question a newcomer is asked first (`first_question`: the phone's greeting
+//! holds these words, `newcomer.dart` `_question`).
 //!
 //! `phone_facts.json` is what the engine says now (the lock below). The
 //! phone's test reads that file from the engine's checkout and holds its own
@@ -23,6 +25,7 @@ fn exported() -> Value {
         "cloud_first_run_model": LINGGEN_CLOUD_MODEL_ID,
         "ling_events": { "shared": shared, "mac_only": mac_only },
         "starter_tips": super::welcome::tip_order(),
+        "first_question": super::welcome::FIRST_QUESTION,
     })
 }
 
