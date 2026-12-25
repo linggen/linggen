@@ -202,14 +202,36 @@ needs. It holds:
 Everything else is her text side's work, which holds her whole set at the place
 and `tell_voice`, its word to her. A lock test holds that nothing in the voice's
 hand needs a yes. Her prompt says what Linggen is, what she can do across the
-apps, and that her text side can look in the guide (`linggen.dev/guide.md`); on
-the phone it also says whether the Mac is in reach.
+apps, and that her text side can look in the guide ([the help
+pages](#the-help-she-answers-from)); on the phone it also says whether the Mac
+is in reach.
 
 **The phone keeps its toolboxes** (Decided 2026-12-23). There are six: the
 place, what plays and the person's words open one before she asks, and
 `open_toolbox` names every one. A search would add a step on a small model and
 find nothing those names do not. It pays the day the phone holds tools of an app
 with no toolbox.
+
+### The help she answers from
+
+What Linggen can do, how to set it up, where a thing is and what it costs are
+written once: the help pages of linggen.dev (linggensite `src/content/help/`).
+The site's build writes each as a short plain text too, `/docs/help/<id>.md` and
+`/docs/help/zh/<id>.md`, with one index, `/docs/help/index.md`.
+
+- Asked about Linggen she reads the index, then the one page the question is
+  about, in the person's language. On the Mac that is `WebFetch`
+  (`agents/places/mac-chat-typed.md`, `desktop-pet.md`); the phone's `linggen_guide`
+  takes a page name.
+- A live voice reads nothing itself: it asks its text side, which reads and tells
+  it, so a talk never waits on a page.
+- What she can open or do herself, she does instead of describing it.
+- Pages say which version a thing came with. She knows her own: the Mac's is in
+  the environment block, the phone's comes with the tool's answer.
+- Not reachable: she says so, and guesses no button, price or feature.
+- The addresses are in released apps and never move. A test here
+  (`server/welcome.rs`) and one on the site hold the list. `/guide.md` stays
+  whole for the versions that read only that.
 
 ### Effective tools and permissions
 

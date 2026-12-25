@@ -703,6 +703,7 @@ impl AgentEngine {
             stable.push_str(&self.prompt_store.render_or_fallback(
                 keys::SYSTEM_ENVIRONMENT_BLOCK,
                 &[
+                    ("linggen", env!("CARGO_PKG_VERSION")),
                     ("platform", std::env::consts::OS),
                     ("os_version", &os_version),
                     ("timezone", &timezone),
