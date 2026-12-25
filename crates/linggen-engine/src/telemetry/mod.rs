@@ -223,7 +223,6 @@ impl Telemetry {
         Self
     }
     pub fn launch(&self) {}
-    pub fn command(&self, _verb: &str) {}
     pub fn command_with_payload(&self, _verb: &str, _extra: serde_json::Value) {}
     pub fn bump(&self, _key: &str) {}
     pub fn error(&self, _stage: &str, _code: &str) {}

@@ -238,21 +238,9 @@ impl Telemetry {
     /// Daily-deduped: fires at most once per UTC day per installation. DAU
     /// is the only thing the server cares about right now, so we don't
     /// flood D1 with one row per call.
-    #[allow(dead_code)] // wired in by follow-up commits (skill.open, session.start, …)
-    pub fn command(&self, verb: &str) {
-        if !self.inner.enabled || self.inner.installation_id.is_empty() {
-            return;
-        }
-        if !self.should_fire_command_today() {
-            return;
-        }
-        let payload = serde_json::json!({ "verb": verb });
-        self.spawn_post("command", Some(payload));
-    }
-
-    /// Like `command`, but merges `extra` into the payload alongside `verb`.
-    /// Use for engine.start where the payload also carries `system_state`.
-    /// Same daily-dedup contract as `command`.
+    ///
+    /// `extra` is merged into the payload beside `verb` (engine.start carries
+    /// `system_state`).
     pub fn command_with_payload(&self, verb: &str, extra: serde_json::Value) {
         if !self.inner.enabled || self.inner.installation_id.is_empty() {
             return;

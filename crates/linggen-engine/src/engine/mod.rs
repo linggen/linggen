@@ -2,8 +2,6 @@ pub mod actions;
 pub mod agent;
 pub mod answer_refs;
 pub mod background;
-// Slice 2 connects the catalogue to model tools.
-#[allow(dead_code)]
 mod catalogue;
 mod closing_ask;
 pub(crate) mod cloud_meter;
