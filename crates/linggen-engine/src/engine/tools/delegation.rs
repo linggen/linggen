@@ -1,6 +1,6 @@
 use super::{AskUserBridge, ToolResult, Tools};
 use crate::engine::agent::AgentManager;
-use crate::engine::skill::launch::{launched, page_url};
+use crate::engine::skill::launch::{launched, page_url, Shown};
 use crate::engine::skill::{AppConfig, Skill};
 use anyhow::Result;
 use serde::Deserialize;
@@ -133,9 +133,24 @@ impl Tools {
 
     /// Bring `skill`'s app up on this Mac's surfaces, for this session.
     /// False when no surface can be told: a run with no page above it.
-    pub(super) fn send_launch(&self, skill: &Skill, app: &AppConfig, url: String) -> bool {
+    pub(super) fn send_launch(&self, skill: &Skill, app: &AppConfig, url: String, shown: Option<&Shown>) -> bool {
         self.ask_user_bridge.as_ref().is_some_and(|bridge| {
-            bridge.events_tx.send(launched(skill, app, url, bridge.session_id.clone())).is_ok()
+            bridge.events_tx.send(launched(skill, app, url, bridge.session_id.clone(), shown)).is_ok()
+        })
+    }
+
+    /// Open the page of `skill`'s app and tell Ling what came of it: open
+    /// only when a window said so, never because it was asked for.
+    async fn open_page(&self, skill: &Skill, app: &AppConfig, url: String) -> ToolResult {
+        let shown = Shown::new();
+        let sent = self.send_launch(skill, app, url.clone(), Some(&shown));
+        ToolResult::Success(match sent && shown.came_up().await {
+            true => format!("The page of '{}' is open in front of them ({url}).", skill.name),
+            false => format!(
+                "not done: no Linggen window has shown the page of '{}'. Do not say it is open: \
+                 tell them it did not come up, and that they can open it themselves from its tab or its card.",
+                skill.name
+            ),
         })
     }
 
@@ -158,22 +173,8 @@ impl Tools {
                 })?;
 
                 match app.launcher.as_str() {
-                    "web" => {
-                        let url = page_url(&skill, app);
-                        self.send_launch(&skill, app, url.clone());
-                        Ok(ToolResult::Success(format!(
-                            "Launched web app '{}' at {}",
-                            skill.name, url
-                        )))
-                    }
-                    "url" => {
-                        let url = app.entry.clone();
-                        self.send_launch(&skill, app, url.clone());
-                        Ok(ToolResult::Success(format!(
-                            "Launched URL app '{}': {}",
-                            skill.name, url
-                        )))
-                    }
+                    "web" => Ok(self.open_page(&skill, app, page_url(&skill, app)).await),
+                    "url" => Ok(self.open_page(&skill, app, app.entry.clone()).await),
                     "bash" => {
                         // Execute the entry script in the skill directory.
                         let skill_dir = skill.skill_dir.as_ref().ok_or_else(|| {
@@ -632,6 +633,41 @@ mod run_app_tests {
         let (data, sync) = stdout.trim().split_once('|').expect("two values");
         assert!(data.ends_with("/data") && data.len() > "/data".len(), "{stdout}");
         assert_eq!(sync, "none", "{stdout}");
+    }
+
+    /// She is told a page is open only when a window said it opened it. With
+    /// no window, or a browser that refused the new tab, she is told that.
+    #[tokio::test]
+    async fn a_page_is_open_only_when_a_window_says_so() {
+        use crate::engine::events::ServerEvent;
+        let dir = tempfile::tempdir().unwrap();
+        let mut skill = bash_app(dir.path(), "jukebox", "", "");
+        skill.app.as_mut().unwrap().launcher = "web".into();
+        let mut tools = tools_with(dir.path(), vec![skill]);
+        let events_tx = crate::engine::event_bus::EventBus::new(16);
+        let mut windows = events_tx.listen();
+        tools.ask_user_bridge = Some(Arc::new(AskUserBridge {
+            events_tx,
+            pending: Default::default(),
+            session_id: Some("s1".into()),
+        }));
+        let said = |result: anyhow::Result<ToolResult>| match result {
+            Ok(ToolResult::Success(text)) => text,
+            other => panic!("{other:?}"),
+        };
+        let unseen = said(tools.execute(run_app("jukebox")).await);
+        assert!(unseen.starts_with("not done:"), "{unseen}");
+
+        let _ = windows.recv().await;
+        let window = tokio::spawn(async move {
+            let ServerEvent::AppLaunched { launch, .. } = windows.recv().await.unwrap() else {
+                panic!("a launch");
+            };
+            assert!(crate::engine::skill::launch::shown(&launch.expect("it asks")));
+        });
+        let seen = said(tools.execute(run_app("jukebox")).await);
+        assert!(seen.contains("is open in front of them"), "{seen}");
+        window.await.unwrap();
     }
 
     /// A user-only skill is refused to the model through RunApp as through

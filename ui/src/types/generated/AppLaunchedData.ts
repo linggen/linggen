@@ -3,4 +3,8 @@
 /**
  * `app_launched`.
  */
-export type AppLaunchedData = { skill: string, launcher: string, url: string, title: string, width: number | null, height: number | null, };
+export type AppLaunchedData = { skill: string, launcher: string, url: string, title: string, width: number | null, height: number | null, 
+/**
+ * The window that opens it answers with this (`POST /api/apps/launched`).
+ */
+launch: string | null, };

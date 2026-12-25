@@ -55,6 +55,7 @@ pub(super) fn map(
             width,
             height,
             session_id,
+            launch,
         } => Some(
             ui.event(format!("app-launched-{skill}-{seq}"), "app_launched")
                 .text(format!("Launched app: {}", title))
@@ -68,6 +69,7 @@ pub(super) fn map(
                     title,
                     width,
                     height,
+                    launch,
                 }),
         ),
         ServerEvent::WorkingFolderChanged {

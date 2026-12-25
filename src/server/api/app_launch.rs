@@ -7,12 +7,15 @@
 //! desktop app's window opens the app's tab and comes up. Nothing here
 //! opens a browser — a launch nobody hears is just unheard, and the caller
 //! learns whether its page came up from the page itself.
+//!
+//! `POST /api/apps/launched` {launch}: the window that opened a launch's page
+//! says so, for the turn that asked (`skill::launch::Shown`).
 
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::Deserialize;
 use std::sync::Arc;
 
-use crate::engine::skill::launch::{launched, page_url};
+use crate::engine::skill::launch::{launched, page_url, shown};
 use crate::server::ServerState;
 
 #[derive(Deserialize)]
@@ -44,11 +47,20 @@ pub(crate) async fn launch(
         None => page_url(&skill, app),
     };
     tracing::info!("[apps] launch {} over HTTP", skill.name);
-    let _ = state.events_tx.send(launched(&skill, app, url.clone(), None));
+    let _ = state.events_tx.send(launched(&skill, app, url.clone(), None, None));
     (
         StatusCode::OK,
         Json(serde_json::json!({ "ok": true, "url": url })),
     )
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ShownBody {
+    launch: String,
+}
+
+pub(crate) async fn page_shown(Json(body): Json<ShownBody>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "heard": shown(&body.launch) }))
 }
 
 /// A view name fit for a URL: a short slug.

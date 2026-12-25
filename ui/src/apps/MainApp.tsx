@@ -86,6 +86,9 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
 
   const shell = inShell();
   const tabs = useAppTabs({ enabled: shell, covered });
+  // A talk goes on when an app's tab comes to the front (she opens apps by
+  // voice): its bar stands here, over every app.
+  const [voiceSlot, setVoiceSlot] = useState<HTMLElement | null>(null);
 
   // Yinyue singleton: subscribe this surface to the server's FCFS presenter
   // lock and render her only when this surface holds it. In the desktop app
@@ -292,6 +295,8 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
           infoPanelOpen={isMobile ? mobileInfoOpen : !rightHidden}
         />
 
+        {tabs.active && <div ref={setVoiceSlot} className="empty:hidden px-3 py-1.5" />}
+
         {/* Main Layout: the chat home (behind an app's tab in the desktop app) */}
         <div className={`flex-1 flex overflow-hidden${tabs.active ? ' hidden' : ''}`}>
 
@@ -330,7 +335,8 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
                 sessionId={activeSessionId}
                 projectRoot={selectedProjectRoot}
                 mode={isMobile ? 'mobile' : 'full'}
-                voiceVisible={!covered && !tabs.active}
+                voiceVisible={!covered}
+                voiceSlot={tabs.active ? voiceSlot : null}
                 flush
               />
             </div>

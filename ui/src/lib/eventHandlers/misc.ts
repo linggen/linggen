@@ -5,6 +5,7 @@ import { useUserStore, type UserType } from '../../stores/userStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useRoomChatStore } from '../../stores/roomChatStore';
 import { openApp } from '../appHost';
+import { appsApi } from '../endpoints';
 
 // ---------------------------------------------------------------------------
 // Notification — mission completed, session created, etc.
@@ -55,7 +56,9 @@ export function handleAppLaunched(item: UiEventOf<'app_launched'>): void {
   if (!url) return;
   // Where it opens — the desktop app's tab, or a browser tab for a launch from
   // the session shown — is decided in one place (lib/appHost.ts).
-  openApp({ skill: item.data?.skill || '', url, launchedBy: item.session_id ?? null });
+  const opened = openApp({ skill: item.data?.skill || '', url, launchedBy: item.session_id ?? null });
+  // Ling asked for it and waits to hear that it is on the screen.
+  if (opened && item.data?.launch) void appsApi.shown(item.data.launch).catch(() => {});
 }
 
 // ---------------------------------------------------------------------------

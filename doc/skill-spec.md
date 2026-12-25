@@ -655,6 +655,8 @@ Three launcher types: `web` (static files in an embedded panel), `bash` (run a s
 
 `title` is the name the launcher shows (`title: CFO`, `title: Apple Shifu`); without it the launcher shows the skill's `name`. The engine keeps no table of app names.
 
+**Open is said by the window.** `RunApp` sends the launch with an id, and the window that opens the page answers `POST /api/apps/launched {launch}`; only then is Ling told the page is open. With no answer in 4 seconds (no window is open, or the browser refused a new tab it was not clicked for) she is told it did not come up and says so (`skill/launch.rs`, `Shown`).
+
 `list: false` keeps a `web` app out of the desktop app's tab bar while leaving it installed and runnable — what a skill that isn't finished declares about itself. A launch (`RunApp`, `POST /api/apps/launch`) does not bring it up there; the person's own click on its skill card opens it in a tab. Defaults to true.
 
 `settings` names a `web` app's settings page inside the skill (`settings: scripts/settings.html`). It appears under Settings → Apps even with `list: false`. Without a valid file inside the skill, the app still runs but has no settings page.

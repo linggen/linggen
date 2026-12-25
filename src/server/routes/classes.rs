@@ -129,6 +129,7 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("POST", "/api/skill-cloud/{skill}/sync", At(Edit)),
     ("PUT", "/api/senses/weather", At(Edit)),
     ("POST", "/api/apps/launch", At(Edit)),
+    ("POST", "/api/apps/launched", At(Edit)),
     ("POST", "/api/activity", At(Edit)),
     ("POST", "/api/media/manifest", At(Edit)),
     ("POST", "/api/media/verify", At(Edit)),

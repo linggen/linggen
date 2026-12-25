@@ -277,6 +277,12 @@ export const skillsApi = {
     apiPost<void>('/api/marketplace/move-to-global', { name, project_root: projectRoot }),
 };
 
+/** Apps' pages (server/api/app_launch.rs). */
+export const appsApi = {
+  /** This window opened the page of `launch` (an `app_launched` that asks). */
+  shown: (launch: string) => apiPost<{ heard: boolean }>('/api/apps/launched', { launch }),
+};
+
 export const agentsApi = {
   cancelRun: (runId: string) => apiPost<void>('/api/agent-cancel', { run_id: runId }),
 };

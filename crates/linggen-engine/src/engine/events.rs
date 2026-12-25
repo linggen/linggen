@@ -489,6 +489,9 @@ pub enum ServerEvent {
         width: Option<u32>,
         height: Option<u32>,
         session_id: Option<String>,
+        /// Set when the asker waits for the window that opens it to say so
+        /// (`skill::launch::Shown`).
+        launch: Option<String>,
     },
     /// A new content block started within the current assistant turn.
     ContentBlockStart {

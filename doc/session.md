@@ -265,6 +265,10 @@ What ends a talk, and the word the page is told:
 | An engine restart: the talk is never gone on with | `engine_restart` |
 | The turn broke | `failed` |
 
+An app coming to the front does not end the chat's talk: in the desktop app its
+bar, with End on it, stands over the app's tab while the chat is out of sight.
+A lesson that opens its own talk takes the call over (`opened_again`).
+
 What the person types does not end a talk. It is an ordinary typed turn of the
 text side, answered in the chat beside the talk; the page is told `typed` and
 the voice says in a few words that the answer comes there. **Stop in the chat

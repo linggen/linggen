@@ -255,13 +255,13 @@ async fn launch_skill_app(
         "web" => {
             let url = page_url(skill, app);
             let full_url = format!("http://localhost:{}{}", ctx.state.port, url);
-            let _ = ctx.events_tx.send(launched(skill, app, url, ctx.session_id.clone()));
+            let _ = ctx.events_tx.send(launched(skill, app, url, ctx.session_id.clone(), None));
             if ctx.events_tx.receiver_count() <= 1 {
                 let _ = super::open_in_browser(&full_url);
             }
         }
         "url" => {
-            let _ = ctx.events_tx.send(launched(skill, app, app.entry.clone(), ctx.session_id.clone()));
+            let _ = ctx.events_tx.send(launched(skill, app, app.entry.clone(), ctx.session_id.clone(), None));
             if ctx.events_tx.receiver_count() <= 1 {
                 let _ = super::open_in_browser(&app.entry);
             }
