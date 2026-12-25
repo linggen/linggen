@@ -74,38 +74,20 @@ fn page_update_tool_def() -> SkillToolDef {
             items: None,
         },
     );
+    let what = "Refresh the skill's dashboard UI. Pass `top_bar`, `body`, `footer`, \
+         and/or `body_patch` as top-level arguments — omit any section you \
+         don't want to change (previous values persist). At least one must be \
+         provided and non-empty. **All payload shapes (widgets, patch entries, \
+         section keys) are defined by the active skill's SKILL.md — follow that \
+         contract, not a default schema.** The page is where results live: \
+         when your tools measure or change anything, surface the outcome here \
+         in the SAME turn — the user watches the page, and a result that only \
+         lands in chat leaves it stale. Never wait to be asked to show it.";
     SkillToolDef {
-        name: "PageUpdate".to_string(),
-        description: "Refresh the skill's dashboard UI. Pass `top_bar`, `body`, `footer`, \
-             and/or `body_patch` as top-level arguments — omit any section you \
-             don't want to change (previous values persist). At least one must be \
-             provided and non-empty. **All payload shapes (widgets, patch entries, \
-             section keys) are defined by the active skill's SKILL.md — follow that \
-             contract, not a default schema.** The page is where results live: \
-             when your tools measure or change anything, surface the outcome here \
-             in the SAME turn — the user watches the page, and a result that only \
-             lands in chat leaves it stale. Never wait to be asked to show it."
-            .to_string(),
-        cmd: String::new(),
-        endpoint: None,
-        press: None,
-        class: Default::default(),
         args,
         returns: Some("ok".to_string()),
         timeout_ms: 1000,
-        max_output_bytes: crate::engine::tools::DEFAULT_MAX_TOOL_OUTPUT_BYTES,
-        page_only: false,
-        others_read: Vec::new(),
-        sound: None,
-        card: None,
-        pet: false,
-        remote: false,
-        reach: Default::default(),
-        skill_name: None,
-        skill_dir: None,
-        sync_dir: None,
-        senses: Vec::new(),
-        session_params: Default::default(),
+        ..SkillToolDef::named("PageUpdate", what)
     }
 }
 

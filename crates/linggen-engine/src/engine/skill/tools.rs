@@ -195,20 +195,7 @@ pub async fn stamp_quest(skill: &Skill, id: &str, at: &str, reach: &AppReach) ->
     let lock = skill_lock(&skill.name);
     let _one = lock.lock().await;
     let args = serde_json::json!({ "id": id, "at": at });
-    let reach = reach.clone();
-    let ran = tokio::task::spawn_blocking(move || tool.execute(&args, &cwd, &[], Some(&reach))).await;
-    match ran {
-        Ok(Ok(ToolResult::CommandOutput {
-            exit_code: Some(0), ..
-        })) => Ok(()),
-        Ok(Ok(other)) => Err(Refusal::BadCall(format!(
-            "'{}' quest stamp failed: {}",
-            skill.name,
-            output(other)
-        ))),
-        Ok(Err(e)) => Err(Refusal::BadCall(format!("{e:#}"))),
-        Err(e) => Err(Refusal::Crashed(format!("{e}"))),
-    }
+    run_command(skill, tool, args, cwd, Vec::new(), reach, "quest stamp").await.map(|_| ())
 }
 
 /// Run a skill's `notices[].facts` command in its working folder and hand
@@ -217,50 +204,43 @@ pub async fn stamp_quest(skill: &Skill, id: &str, at: &str, reach: &AppReach) ->
 pub async fn notice_facts(skill: &Skill, cmd: &str, reach: &AppReach) -> Result<String, Refusal> {
     reached(skill, reach)?;
     let tool = SkillToolDef {
-        name: "notices.facts".into(),
-        description: "What a declared line would say.".into(),
-        cmd: cmd.to_string(),
-        endpoint: None,
-        press: None,
         class: ActionClass::Read,
-        args: Default::default(),
-        returns: None,
         timeout_ms: STAMP_TIMEOUT_MS,
         max_output_bytes: 16 * 1024,
-        page_only: true,
-        others_read: Vec::new(),
-        sound: None,
-        card: None,
-        pet: false,
-        remote: false,
-        reach: Default::default(),
-        skill_name: Some(skill.name.clone()),
-        skill_dir: skill.skill_dir.clone(),
-        sync_dir: skill.sync.as_ref().map(|s| s.dir.clone()),
-        senses: skill.senses.clone(),
-        session_params: Default::default(),
+        ..SkillToolDef::command_of(skill, "notices.facts", "What a declared line would say.", cmd.to_string())
     };
-    let cwd = working_folder(skill);
+    let (cwd, env) = (working_folder(skill), command_env(&tool));
+    run_command(skill, tool, serde_json::json!({}), cwd, env, reach, "notice facts").await
+}
+
+/// What a declared command is told beside what every tool is
+/// (`SkillToolDef::execute_bound`): how to reach this engine, and its folder.
+pub(crate) fn command_env(tool: &SkillToolDef) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = crate::reach::tool_env().into_iter().collect();
-    if let Some(dir) = &skill.skill_dir {
+    if let Some(dir) = &tool.skill_dir {
         env.push(("SKILL_DIR".into(), dir.to_string_lossy().into_owned()));
     }
+    env
+}
+
+/// Run a declared command of `skill` off the async threads: what it printed
+/// on exit 0, else why not, under the name `what`.
+async fn run_command(
+    skill: &Skill,
+    tool: SkillToolDef,
+    args: serde_json::Value,
+    cwd: PathBuf,
+    env: Vec<(String, String)>,
+    reach: &AppReach,
+    what: &str,
+) -> Result<String, Refusal> {
     let reach = reach.clone();
-    let ran = tokio::task::spawn_blocking(move || {
-        tool.execute(&serde_json::json!({}), &cwd, &env, Some(&reach))
-    })
-    .await;
+    let ran = tokio::task::spawn_blocking(move || tool.execute(&args, &cwd, &env, Some(&reach))).await;
     match ran {
-        Ok(Ok(ToolResult::CommandOutput {
-            exit_code: Some(0),
-            stdout,
-            ..
-        })) => Ok(stdout),
-        Ok(Ok(other)) => Err(Refusal::BadCall(format!(
-            "'{}' notice facts failed: {}",
-            skill.name,
-            output(other)
-        ))),
+        Ok(Ok(ToolResult::CommandOutput { exit_code: Some(0), stdout, .. })) => Ok(stdout),
+        Ok(Ok(other)) => {
+            Err(Refusal::BadCall(format!("'{}' {what} failed: {}", skill.name, output(other))))
+        }
         Ok(Err(e)) => Err(Refusal::BadCall(format!("{e:#}"))),
         Err(e) => Err(Refusal::Crashed(format!("{e}"))),
     }
@@ -286,54 +266,17 @@ pub async fn run_on_list(skill: &Skill, reach: &AppReach) -> Result<(), Refusal>
     let tool = on_list_tool(skill, cmd);
     let cwd = working_folder(skill);
     within_grant(skill, &tool, &cwd)?;
-    let mut env: Vec<(String, String)> = crate::reach::tool_env().into_iter().collect();
-    if let Some(dir) = &skill.skill_dir {
-        env.push(("SKILL_DIR".into(), dir.to_string_lossy().into_owned()));
-    }
-    let reach = reach.clone();
-    let ran = tokio::task::spawn_blocking(move || {
-        tool.execute(&serde_json::json!({}), &cwd, &env, Some(&reach))
-    })
-    .await;
-    match ran {
-        Ok(Ok(ToolResult::CommandOutput {
-            exit_code: Some(0), ..
-        })) => Ok(()),
-        Ok(Ok(other)) => Err(Refusal::BadCall(format!(
-            "'{}' sync.on-list failed: {}",
-            skill.name,
-            output(other)
-        ))),
-        Ok(Err(e)) => Err(Refusal::BadCall(format!("{e:#}"))),
-        Err(e) => Err(Refusal::Crashed(format!("{e}"))),
-    }
+    let env = command_env(&tool);
+    run_command(skill, tool, serde_json::json!({}), cwd, env, reach, "sync.on-list").await.map(|_| ())
 }
 
 /// The `sync.on-list` command as an argument-less shell tool.
 fn on_list_tool(skill: &Skill, cmd: String) -> SkillToolDef {
     SkillToolDef {
-        name: "sync.on-list".into(),
-        description: "Bring the synced folder up to date.".into(),
-        cmd,
-        endpoint: None,
-        press: None,
         class: ActionClass::Edit,
-        args: Default::default(),
-        returns: None,
         timeout_ms: ON_LIST_TIMEOUT_MS,
         max_output_bytes: 16 * 1024,
-        page_only: true,
-        others_read: Vec::new(),
-        sound: None,
-        card: None,
-        pet: false,
-        remote: false,
-        reach: Default::default(),
-        skill_name: Some(skill.name.clone()),
-        skill_dir: skill.skill_dir.clone(),
-        sync_dir: skill.sync.as_ref().map(|s| s.dir.clone()),
-        senses: skill.senses.clone(),
-        session_params: Default::default(),
+        ..SkillToolDef::command_of(skill, "sync.on-list", "Bring the synced folder up to date.", cmd)
     }
 }
 
@@ -364,29 +307,13 @@ fn stamp_tool(skill: &Skill, id: &str, at: &str) -> Result<SkillToolDef, Refusal
         };
         (name.to_string(), p)
     };
+    let cmd = q.stamp.replace("{id}", "{{id}}").replace("{at}", "{{at}}");
     Ok(SkillToolDef {
-        name: "quests.stamp".into(),
-        description: "Stamp a quest done.".into(),
-        cmd: q.stamp.replace("{id}", "{{id}}").replace("{at}", "{{at}}"),
-        endpoint: None,
-        press: None,
         class: ActionClass::Edit,
         args: [arg("id"), arg("at")].into_iter().collect(),
-        returns: None,
         timeout_ms: STAMP_TIMEOUT_MS,
         max_output_bytes: 4096,
-        page_only: true,
-        others_read: Vec::new(),
-        sound: None,
-        card: None,
-        pet: false,
-        remote: false,
-        reach: Default::default(),
-        skill_name: Some(skill.name.clone()),
-        skill_dir: skill.skill_dir.clone(),
-        sync_dir: skill.sync.as_ref().map(|s| s.dir.clone()),
-        senses: skill.senses.clone(),
-        session_params: Default::default(),
+        ..SkillToolDef::command_of(skill, "quests.stamp", "Stamp a quest done.", cmd)
     })
 }
 

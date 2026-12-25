@@ -58,8 +58,8 @@ pub struct SkillParamDef {
 /// fields are populated:
 ///
 /// - `cmd: "..."`   → `Shell` (shell execution, the classic skill tool)
-/// - `endpoint: ...` → `Http` (POST to the skill's daemon; requires the
-///   skill to declare a `daemon:` block)
+/// - `endpoint: ...` → `Http` (read so that it is told apart from a data
+///   tool, and refused at the call: Linggen runs none)
 /// - `press: ...`   → `Press` (a button of the app's open page, pressed
 ///   there: `engine::page_press`)
 /// - none of them   → `Data` (no side effect; args surface as a
@@ -180,6 +180,50 @@ pub struct SkillToolDef {
 }
 
 impl SkillToolDef {
+    /// A tool that says only its name and what it is: every other field as a
+    /// `SKILL.md` that leaves it out has it. What the engine makes itself
+    /// starts here, so a new field is given its default in one place.
+    pub(crate) fn named(name: &str, description: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            description: description.to_string(),
+            cmd: String::new(),
+            endpoint: None,
+            press: None,
+            class: Default::default(),
+            args: BTreeMap::new(),
+            returns: None,
+            timeout_ms: default_timeout(),
+            max_output_bytes: default_max_output_bytes(),
+            page_only: false,
+            others_read: Vec::new(),
+            sound: None,
+            card: None,
+            pet: false,
+            remote: false,
+            reach: Default::default(),
+            skill_name: None,
+            skill_dir: None,
+            sync_dir: None,
+            senses: Vec::new(),
+            session_params: BTreeMap::new(),
+        }
+    }
+
+    /// A command `skill` declares outside its tools (a stamp, a notice's
+    /// facts, `sync.on-list`), as a tool of that skill no model is offered.
+    pub(crate) fn command_of(skill: &super::skill::Skill, name: &str, description: &str, cmd: String) -> Self {
+        Self {
+            cmd,
+            page_only: true,
+            skill_name: Some(skill.name.clone()),
+            skill_dir: skill.skill_dir.clone(),
+            sync_dir: skill.sync.as_ref().map(|s| s.dir.clone()),
+            senses: skill.senses.clone(),
+            ..Self::named(name, description)
+        }
+    }
+
     /// Whether `reach` lets this tool run: an app's tool only with a reach
     /// of that app; a tool of no app only with none.
     fn reached_by(&self, reach: Option<&AppReach>) -> Result<()> {
@@ -772,30 +816,7 @@ mod tests {
     }
 
     fn shell_tool(cmd: &str, max_output_bytes: usize) -> SkillToolDef {
-        SkillToolDef {
-            name: "spill".to_string(),
-            description: "Spills a lot".to_string(),
-            cmd: cmd.to_string(),
-            endpoint: None,
-            press: None,
-            class: Default::default(),
-            args: BTreeMap::new(),
-            returns: None,
-            timeout_ms: 30000,
-            max_output_bytes,
-            page_only: false,
-            others_read: Vec::new(),
-            sound: None,
-            card: None,
-            pet: false,
-            remote: false,
-            reach: Default::default(),
-            skill_name: None,
-            skill_dir: None,
-            sync_dir: None,
-            senses: Vec::new(),
-            session_params: Default::default(),
-        }
+        SkillToolDef { cmd: cmd.to_string(), max_output_bytes, ..SkillToolDef::named("spill", "Spills a lot") }
     }
 
     /// An app's command runs only with a reach of that app (whose use it is,
@@ -1174,12 +1195,7 @@ mod tests {
     #[test]
     fn to_schema_json_includes_all_fields() {
         let tool = SkillToolDef {
-            name: "test_tool".to_string(),
-            description: "A test tool".to_string(),
             cmd: "echo {{query}}".to_string(),
-            endpoint: None,
-            press: None,
-            class: Default::default(),
             args: BTreeMap::from([(
                 "query".to_string(),
                 SkillParamDef {
@@ -1191,20 +1207,7 @@ mod tests {
                 },
             )]),
             returns: Some("stdout text".to_string()),
-            timeout_ms: 30000,
-            max_output_bytes: default_max_output_bytes(),
-            page_only: false,
-            others_read: Vec::new(),
-            sound: None,
-            card: None,
-            pet: false,
-            remote: false,
-            reach: Default::default(),
-            skill_name: None,
-            skill_dir: None,
-            sync_dir: None,
-            senses: Vec::new(),
-            session_params: Default::default(),
+            ..SkillToolDef::named("test_tool", "A test tool")
         };
 
         let schema = tool.to_schema_json();
