@@ -76,7 +76,7 @@ impl Recall {
         // first so the curated copy wins an exact-content tie; a candidate is
         // dropped only if its content is byte-identical to one already kept.
         // A high-cosine *contradiction* (different content) is intentionally
-        // kept so recall can surface it (Reconcile, memory-spec §2).
+        // kept so recall can surface it (Reconcile, memory-spec § Dream).
         let mut seen: HashSet<String> = HashSet::new();
         let mut pool: Vec<Candidate> = Vec::with_capacity(semantic.len() + episodic.len());
         for cand in semantic.into_iter().chain(episodic) {
@@ -92,7 +92,7 @@ impl Recall {
 /// Union dedup key: byte-identical content (trimmed). Cosine is
 /// deliberately not used — it cannot tell a restatement from a
 /// contradiction, and collapsing a high-cosine pair here would hide a
-/// contradiction recall must surface (Reconcile, memory-spec §2).
+/// contradiction recall must surface (Reconcile, memory-spec § Dream).
 fn dup_key(content: &str) -> String {
     content.trim().to_string()
 }

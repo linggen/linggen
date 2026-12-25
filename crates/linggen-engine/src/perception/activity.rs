@@ -3,7 +3,7 @@
 //! Append-only JSONL, one file per day under `~/.linggen/activity/`, local and
 //! never uploaded — it carries song titles, filenames and import counts, and
 //! answers a question ("what is true on this machine") that has no meaning
-//! anywhere else. See `doc/perception-spec.md` §3 and §7.
+//! anywhere else. See `doc/perception-spec.md` §3, §7.
 //!
 //! Each account keeps its own log (`account::data::store`): the
 //! home account's is the one above, another account's lies in its own place.
@@ -74,7 +74,7 @@ const OBJECT_MAX: usize = 64;
 /// care which app wrote a record, so neither does this. Control characters
 /// become spaces because a newline in `object` ends the bullet the block put it
 /// in and starts whatever the text says next — which is how a song title turns
-/// into an instruction (§8).
+/// into an instruction (§6).
 ///
 /// Shared with the reader's door in [`super::state`]: a door is a door, and the
 /// other machine's writer is not one this one controls.

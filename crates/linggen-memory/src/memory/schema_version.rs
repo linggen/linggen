@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 /// policy a MAJOR binary release — keeping `^1` auto-update from ever
 /// crossing an incompatible store.
 ///
-/// v2 (2026-10-04, `doc/scope-index-spec.md`): `contexts` and `tags` dropped,
+/// v2 (2026-10-04, `doc/memory-spec.md` § Scope & index): `contexts` and `tags` dropped,
 /// `cwd` renamed `scope`, `summary` + `indexed` added (a v1 store that took
 /// the additive pair names the first `hook`; v2 renames it `summary`). The
 /// step waits for an explicit `ling-mem apply-schema` — see [`run_migrations`].

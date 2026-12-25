@@ -903,7 +903,7 @@ fn escape_sql(s: &str) -> String {
 /// "cat is female" both score ~0.9) — using it to merge silently
 /// corrupts a user fact. Mechanical dedup is now **exact-content** only
 /// (see [`MemoryStore::insert_with_dedup`]); fuzzy "same fact?" is LLM
-/// judgment (the Reconcile contract, `linggen/doc/memory-spec.md` §2).
+/// judgment (the Reconcile contract, `linggen/doc/memory-spec.md` § Dream).
 /// Retained as a relevance reference and for the tuning probe.
 pub const DEDUP_SIMILARITY_THRESHOLD: f32 = 0.75;
 
@@ -1366,7 +1366,7 @@ impl MemoryStore {
     /// ("cat is male" vs "cat is female" both score ~0.9), so a cosine
     /// merge silently corrupts a user fact. Fuzzy "is this the same
     /// fact?" is LLM judgment — the Reconcile contract
-    /// (`linggen/doc/memory-spec.md` §2), not this mechanical path.
+    /// (`linggen/doc/memory-spec.md` § Dream), not this mechanical path.
     ///
     /// Vector-less candidates take the same path: the exact-content lookup
     /// is pure SQL, and an exact match has equal-length content, so

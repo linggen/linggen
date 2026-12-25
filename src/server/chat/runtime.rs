@@ -288,8 +288,8 @@ async fn auto_recall_memory(
     // The session's recall scope, sent to the daemon as `scope_root` so it
     // shapes the RANKING (rows from elsewhere can't crowd the wanted ones out
     // of the top N; a filter applied to the returned list can only shrink an
-    // already-wrong N). The daemon reads the path (`scope-index-spec.md`
-    // § Recall weights): a skill's dir sees only its own rows; any other root
+    // already-wrong N). The daemon reads the path (`memory-spec.md`
+    // § Scope & index): a skill's dir sees only its own rows; any other root
     // — a project, `$HOME`, `~/.linggen`, a temp dir — sees every non-app row,
     // each row's score (cosine + keyword boost) multiplied by how far its
     // scope sits from the root: same dir 1.1, one level below 1.0, parent

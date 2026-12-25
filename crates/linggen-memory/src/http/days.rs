@@ -1,5 +1,5 @@
 //! Per-day dream state — the single source of truth for the dream
-//! pipeline's calendar (see `../../linggen/doc/memory-spec.md` §2).
+//! pipeline's calendar (see `../../linggen/doc/memory-spec.md` § Dream).
 //!
 //! Three endpoints under `/api/memory/`:
 //!

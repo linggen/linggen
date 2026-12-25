@@ -1,5 +1,5 @@
 //! Chain scan — the condense stage's mechanical detector (see
-//! `../../linggen/doc/memory-spec.md` §2 Condense).
+//! `../../linggen/doc/memory-spec.md` § Dream).
 //!
 //! Semantic is append-mostly, so project truths accumulate **chains**:
 //! same-subject rows where the newest completes or obsoletes the rest.

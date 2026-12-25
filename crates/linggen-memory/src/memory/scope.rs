@@ -1,6 +1,6 @@
 //! Where a row belongs: its `cwd` is its **scope**, the directory it is about.
 //!
-//! See `doc/scope-index-spec.md`. Modelled on Claude Code's CLAUDE.md: rules
+//! See `doc/memory-spec.md` § Scope & index. Modelled on Claude Code's CLAUDE.md: rules
 //! live in directories, and a session sees its directory and every parent.
 //! Everything here is path arithmetic (plus a few `is_dir` probes), so the
 //! daemon owns the rules once and every host — Claude Code hooks, Codex,
@@ -156,8 +156,8 @@ pub enum Kin {
 /// The one table of scope weights. A hit's score is its unclamped hybrid
 /// score (cosine + keyword boost) times its row's weight; `min_score` gates
 /// and ranking use that product, and the shown score is clamped to 1.0.
-/// Tuned on the live store 2026-10-22 (`doc/scope-index-spec.md` § Recall
-/// weights).
+/// Tuned on the live store 2026-10-22 (`doc/memory-spec.md` § Scope &
+/// index).
 pub const KIN_WEIGHTS: [(Kin, f32); 6] = [
     (Kin::Same, 1.1),
     (Kin::Child, 1.0),
