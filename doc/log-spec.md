@@ -9,49 +9,31 @@ guide: |
 
 # Logging Specification
 
-## Goals
+A log must let a person, or an AI coding tool, find a fault without having been there. It says what happened, in order, and little else.
 
-- Make sure AI coding tool like Claude code can locate and fix bug.
-- Log all important steps in each service lifecycle and data path.
-- Keep logs easy to read and easy to analyze in development and production.
-- Prevent log storms with throttling and rate limits.
+## Where logs go
 
-## Output Targets
+- **Files**: `~/.linggen/logs/linggen.{YYYY-MM-DD}`, one a day, kept 7 days. `[logging]` in the config sets `directory`, `retention_days` and `level`.
+- **Standard output**: the same lines. The daemon's go to `~/.linggen/ling.log`.
+- **The browser console**, for the web UI.
 
-- Debug console (service runtime / terminal).
-- Browser console (for web-facing components and dashboards).
-- File logs (persistent records for troubleshooting and audits). Current runtime rotates daily and applies retention cleanup (default 30 days).
+A line is plain text: time (UTC, to the second), level, source file and line, message and fields. A panic is logged with its place and backtrace, since a daemon's error output may go nowhere.
 
-## Required Logging Coverage
+## Levels
 
-- Startup, initialization, ready, shutdown.
-- Dependency wait/retry/connect/disconnect events.
-- Health transitions: ready, degraded, failed, recovered.
-- Restart and fail-safe events.
-- Key processing milestones and major errors.
+- `DEBUG` — a developer's detail.
+- `INFO` — a milestone of normal work: start, ready, stop, connect, restart. The default.
+- `WARN` — something is retried, degraded or skipped, and work goes on.
+- `ERROR` — something failed and stays failed.
 
-## Log Levels
+The level is `[logging] level` when set, else `RUST_LOG`, else `INFO`. Changing it in Settings takes effect at once. Noisy libraries are held at `WARN` whatever the level.
 
-- `DEBUG`: developer diagnostics and detailed state changes.
-- `INFO`: normal important workflow milestones.
-- `WARN`: retry loops, degraded state, non-fatal abnormal conditions.
-- `ERROR`: fatal failures, panics, unrecoverable conditions.
+## What to log
 
-## Readability and Format
+- Start, ready and shutdown; connecting, losing and regaining a peer, a provider or a device.
+- A change of health, a restart, a fallback, and why.
+- An error with its cause and the ids that find it (session, run, device, mission).
 
-- Use consistent, structured format (JSON lines recommended for files).
-- Use concise human-readable message text.
-- Include key context fields (service, module, event, correlation/request id if available).
-- Color and icon usage is recommended for console output to improve scanability.
+## Keep it quiet
 
-## Throttling and Rate Limiting
-
-- Always throttle repeated high-frequency logs.
-- Apply per-event throttling for noisy loops (for example retry and polling loops).
-- Aggregate repeated messages into summary lines when possible.
-- Protect console and file outputs from flush storms.
-
-## Environment Behavior
-
-- Development: allow richer `DEBUG` logs with color/icon formatting.
-- Production: default to `INFO`, keep structure stable, and prioritize signal over noise.
+A loop that polls or retries logs the change, not each round. Nothing throttles lines centrally, so each place that can repeat must hold itself back.
