@@ -399,7 +399,7 @@ mod tests {
     }
 
     /// Plans are short, Claude Code style: one approach, steps, Verification;
-    /// ExitPlanMode no longer asks for a second list of items.
+    /// ExitPlanMode asks for no second list of items.
     #[test]
     fn plan_mode_asks_for_short_plans_without_items() {
         let store = PromptStore::load(None);
@@ -409,7 +409,7 @@ mod tests {
             "## Verification",
             "ExitPlanMode",
             "same response",
-            "clear the conversation",
+            "must stand on its own",
         ] {
             assert!(plan.contains(needed), "{needed} missing: {plan}");
         }

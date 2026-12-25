@@ -101,8 +101,7 @@ pub enum Command {
     /// Bulk-delete by filter. Refuses empty filters. Accepts the same
     /// filter args as `list`/`search`, including `--older-than 30d` and
     /// the global `--episodic` flag, so `ling mem --episodic forget
-    /// --older-than 30d --yes` covers the past-TTL decay sweep that
-    /// used to be a separate `evict` verb.
+    /// --older-than 30d --yes` covers the past-TTL decay sweep.
     Forget(ForgetArgs),
 
     /// Per-day dream-state rollup: each day's episodic row counts +
@@ -160,9 +159,6 @@ pub enum Command {
     /// `summary`, `cwd` → `scope`. Pass `--yes`.
     ApplySchema(ApplySchemaArgs),
 
-    // Session-scanning utilities (`collect` + `extract`) used to live here.
-    // They moved to `skills/memory/scripts/` as bash helpers — the daemon is
-    // a pure data service; reading session files isn't its concern.
     /// Dump every fact as newline-delimited JSON (one object per line),
     /// schema-agnostic, embeddings omitted. Pass `-` for stdout. With the
     /// global `--episodic` flag, exports the staging table. The escape hatch
@@ -1247,17 +1243,6 @@ async fn cmd_forget(
         }
     }
 }
-
-// `cmd_evict` and `cmd_init` were removed in v0.7.1:
-//   * `evict --before <ts>` — replaced by `forget --older-than <dur>
-//     --episodic --yes`, which subsumes the past-TTL decay sweep into
-//     the existing bulk-delete verb.
-//   * `init` — the engine no longer reads `identity.md` / `style.md`
-//     since the 2026-05-20 core-tier cutover (rows live in LanceDB
-//     with `tier=core`). The data directory is auto-created on the
-//     first write, so a stand-alone seed step is dead weight.
-// Session-scanning utilities (`collect` / `extract`) live in the host
-// plugin's scan scripts; the daemon stays focused on the memory store.
 
 // ── I/O helpers ─────────────────────────────────────────────────────────────
 

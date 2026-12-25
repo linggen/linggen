@@ -21,10 +21,9 @@
 //!   high-cosine pair would *hide* a contradiction that the Reconcile
 //!   contract needs surfaced for the user/LLM to resolve.
 
-use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use std::collections::HashSet;
 
@@ -43,19 +42,6 @@ impl Recall {
     /// writes reuse one LanceDB connection for that table.
     pub fn new(semantic: Arc<MemoryStore>, episodic: Arc<MemoryStore>) -> Self {
         Self { semantic, episodic }
-    }
-
-    /// Open both tables under `data_dir`. Convenience for the CLI
-    /// direct-fallback path and tests; the daemon uses [`Self::new`] to
-    /// share the semantic handle with the write path.
-    pub async fn open(data_dir: &Path) -> Result<Self> {
-        let semantic = MemoryStore::open_semantic(data_dir)
-            .await
-            .with_context(|| format!("opening semantic store under {}", data_dir.display()))?;
-        let episodic = MemoryStore::open_episodic(data_dir)
-            .await
-            .with_context(|| format!("opening episodic store under {}", data_dir.display()))?;
-        Ok(Self::new(Arc::new(semantic), Arc::new(episodic)))
     }
 
     /// Hybrid recall across both tables. Scores each row as (cosine + an

@@ -162,7 +162,7 @@ async fn write_row(
         if existing_rank >= new_rank {
             // Existing row is at the same or higher tier — keep it. Fill
             // what it lacks from the new write, then return as if dedup'd.
-            let merged = merge_with_existing(existing, &fact);
+            let merged = crate::memory::store::merge_fact(existing, &fact);
             other.update_full_public(&existing.id, &merged).await?;
             let body = json!({
                 "action": "merged",
@@ -375,42 +375,6 @@ async fn apply_replace_ids(
         }
     }
     body
-}
-
-/// Same merge logic as `store::merge_fact` but at the HTTP layer so we
-/// can compose it with a cross-store update. Takes the longer content and
-/// fills missing optional fields from the candidate. The surviving row's
-/// `scope` and summary stay unless empty: a fact re-said from elsewhere
-/// must not leave the directory it is about.
-fn merge_with_existing(
-    existing: &crate::memory::Memory,
-    candidate: &crate::memory::Memory,
-) -> crate::memory::Memory {
-    let mut merged = existing.clone();
-    super::settle::merge_status(&mut merged, candidate);
-    if candidate.content.len() > existing.content.len() {
-        merged.reword(candidate.content.clone());
-        merged.vector = candidate.vector.clone();
-        merged.links = candidate.links.clone();
-    }
-    if merged.scope.is_none() && merged.tier != crate::memory::Tier::Core {
-        merged.scope = candidate.scope.clone();
-    }
-    index::merge(&mut merged, candidate);
-    if candidate.occurred_at.is_some() {
-        merged.occurred_at = candidate.occurred_at;
-    }
-    if candidate.source_session.is_some() {
-        merged.source_session = candidate.source_session.clone();
-    }
-    if candidate.host.is_some() {
-        merged.host = candidate.host.clone();
-    }
-    if candidate.writer_session.is_some() {
-        merged.writer_host = candidate.writer_host.clone();
-        merged.writer_session = candidate.writer_session.clone();
-    }
-    merged
 }
 
 /// Wrap an [`InsertOutcome`] as the JSON payload returned by the add

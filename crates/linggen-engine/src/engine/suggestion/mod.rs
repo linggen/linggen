@@ -156,10 +156,7 @@ impl AgentEngine {
         let models = self.model_manager.clone();
         let session_id = self.session_id.clone();
         let model_id = call.model_id.clone();
-        let agent_id = self
-            .agent_id
-            .clone()
-            .unwrap_or_else(|| "unknown".to_string());
+        let agent_id = self.agent_name();
         let run_id = run_id.to_string();
         let fork = tokio::spawn(async move {
             // The fork is a paid call on the session's model: what its

@@ -74,38 +74,20 @@ fn page_update_tool_def() -> SkillToolDef {
             items: None,
         },
     );
+    let what = "Refresh the skill's dashboard UI. Pass `top_bar`, `body`, `footer`, \
+         and/or `body_patch` as top-level arguments — omit any section you \
+         don't want to change (previous values persist). At least one must be \
+         provided and non-empty. **All payload shapes (widgets, patch entries, \
+         section keys) are defined by the active skill's SKILL.md — follow that \
+         contract, not a default schema.** The page is where results live: \
+         when your tools measure or change anything, surface the outcome here \
+         in the SAME turn — the user watches the page, and a result that only \
+         lands in chat leaves it stale. Never wait to be asked to show it.";
     SkillToolDef {
-        name: "PageUpdate".to_string(),
-        description: "Refresh the skill's dashboard UI. Pass `top_bar`, `body`, `footer`, \
-             and/or `body_patch` as top-level arguments — omit any section you \
-             don't want to change (previous values persist). At least one must be \
-             provided and non-empty. **All payload shapes (widgets, patch entries, \
-             section keys) are defined by the active skill's SKILL.md — follow that \
-             contract, not a default schema.** The page is where results live: \
-             when your tools measure or change anything, surface the outcome here \
-             in the SAME turn — the user watches the page, and a result that only \
-             lands in chat leaves it stale. Never wait to be asked to show it."
-            .to_string(),
-        cmd: String::new(),
-        endpoint: None,
-        press: None,
-        class: Default::default(),
         args,
         returns: Some("ok".to_string()),
         timeout_ms: 1000,
-        max_output_bytes: crate::engine::tools::DEFAULT_MAX_TOOL_OUTPUT_BYTES,
-        page_only: false,
-        others_read: Vec::new(),
-        sound: None,
-        card: None,
-        pet: false,
-        remote: false,
-        reach: Default::default(),
-        skill_name: None,
-        skill_dir: None,
-        sync_dir: None,
-        senses: Vec::new(),
-        session_params: Default::default(),
+        ..SkillToolDef::named("PageUpdate", what)
     }
 }
 
@@ -338,16 +320,12 @@ struct SkillFrontmatter {
     renamed_from: Option<Vec<String>>,
     #[serde(default)]
     model: Option<String>,
-    #[serde(default)]
-    context: Option<String>,
     #[serde(default, rename = "memory-context")]
     memory_context: Option<String>,
     #[serde(default, rename = "memory-recall-min-score")]
     memory_recall_min_score: Option<f32>,
     #[serde(default, rename = "memory-recall-count")]
     memory_recall_count: Option<usize>,
-    #[serde(default)]
-    agent: Option<String>,
     #[serde(default)]
     trigger: Option<String>,
     #[serde(default)]
@@ -645,15 +623,6 @@ impl SkillLoader {
         let skills = self.skills.lock().await;
         skills.values().cloned().collect()
     }
-
-    /// Test helper: seed the internal skill map so integration tests in
-    /// other modules (e.g. `engine::memory::dispatch`) can exercise paths
-    /// that require an installed skill without going through the full
-    /// `load_all` directory-scan flow.
-    #[cfg(test)]
-    pub(crate) async fn insert_for_test(&self, skill: Skill) {
-        self.skills.lock().await.insert(skill.name.clone(), skill);
-    }
 }
 
 /// Hand the world the skills that declare a line, so a turn reads them
@@ -830,11 +799,9 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
         allowed_tools: frontmatter.allowed_tools,
         allow_skills: frontmatter.allow_skills,
         model: frontmatter.model,
-        context: frontmatter.context,
         memory_context: frontmatter.memory_context,
         memory_recall_min_score: frontmatter.memory_recall_min_score,
         memory_recall_count: frontmatter.memory_recall_count,
-        agent: frontmatter.agent,
         trigger: frontmatter.trigger,
         app: frontmatter.app,
         permission: frontmatter.permission,
@@ -1573,6 +1540,7 @@ Help commit."#;
         assert!(plain.place.is_none());
     }
 
+    /// `context` and `agent` are Claude Code's: read past, never refused.
     #[test]
     fn test_parse_skill_with_all_optional_fields() {
         let text = r#"---
@@ -1596,8 +1564,6 @@ Content."#;
             Some(vec!["Read".to_string(), "Write".to_string()])
         );
         assert_eq!(skill.model.as_deref(), Some("gpt-4"));
-        assert_eq!(skill.context.as_deref(), Some("my-context"));
-        assert_eq!(skill.agent.as_deref(), Some("coder"));
     }
 
     #[tokio::test]

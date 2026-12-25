@@ -65,9 +65,15 @@ use model::check_permission_at_turn;
 pub(crate) use model::{allows_instruction_import, answer_with_every_grant, ask_destroys, check_permission_under_rules};
 #[cfg(test)]
 pub(crate) use model::check_permission_with_read_approvals;
-pub use manifest::{apply_grants, Grants, PathGrant};
+#[cfg(test)]
+pub(crate) use manifest::apply_grants;
+pub use manifest::{Grants, PathGrant};
+#[cfg(any(test, feature = "test-support"))]
+pub use model::check_permission;
+#[cfg(test)]
+pub(crate) use model::check_permission_for;
 pub use model::{
-    check_permission, check_permission_for, display_path, effective_mode_for_path, OnceAsk, PathMode,
+    display_path, effective_mode_for_path, OnceAsk, PathMode,
     PermissionAction, PermissionCheckResult, PermissionMode, PromptKind,
 };
 pub use prompt::{

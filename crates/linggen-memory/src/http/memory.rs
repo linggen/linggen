@@ -2,12 +2,9 @@
 //! tools in Linggen. Each endpoint POSTs JSON args and returns
 //! `{ok, data}` or `{ok:false, error, code}` via `envelope::ApiError`.
 //!
-//! Semantics mirror the CLI handlers in `crate::cli` — this module is
-//! the network-facing path to the same `MemoryStore` operations. Once
-//! Phase 4 lands in Linggen, the CLI data-ops wrappers are removed and
-//! HTTP becomes the only dispatch path. The verbs themselves are
-//! `crate::ops::memory`; each handler here hands its request to `http::verb`,
-//! which runs it through `Memory::call` and the verb table.
+//! The verbs themselves are `crate::ops::memory`; each handler here hands
+//! its request to `http::verb`, which runs it through `Memory::call` and the
+//! verb table.
 
 use super::state::SharedState;
 use super::verb;

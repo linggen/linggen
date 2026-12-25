@@ -1,8 +1,7 @@
 use super::skill_tool::{SkillToolDef, SkillToolKind};
 use super::tools::{self, ToolCall, ToolResult, Tools};
 use crate::engine::agent::AgentManager;
-use anyhow::{anyhow, Result};
-use serde_json::Value;
+use anyhow::Result;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use tracing::debug;
@@ -58,17 +57,11 @@ impl ToolRegistry {
         //    `mcp__<server>__<tool>` name. Discovered at runtime, so it is in
         //    no static registry — `Tools::execute` owns the routing (and the
         //    session state a memory call picks up on the way out).
-        //
-        //    This branch is why the first model-issued MCP call worked at all:
-        //    the names reached the model's schema and passed the permission
-        //    gate, then died here as "unknown tool". Nothing caught it while
-        //    memory was still a built-in and took branch 1 instead.
         if crate::mcp_client::is_mcp_tool(&call.tool) {
             return self.builtins.execute(call).await;
         }
 
-        // 3. Skill-unique tools (shell `cmd`, HTTP `endpoint`, or data
-        //    tool). Schema + dispatch target live on the SkillToolDef.
+        // 3. A skill's own tool; its `kind` says how it runs.
         if let Some(skill_tool) = self.skill_tools.get(&call.tool) {
             debug!(
                 "Skill tool: {} args={}",
@@ -76,10 +69,10 @@ impl ToolRegistry {
                 tools::summarize_tool_args(&call.tool, &call.args)
             );
             return match skill_tool.kind() {
-                SkillToolKind::Http => {
-                    self.dispatch_via_skill_http(&skill_tool.name, &call.args)
-                        .await
-                }
+                SkillToolKind::Http => anyhow::bail!(
+                    "Skill tool '{}' is an HTTP tool (`endpoint:`), which Linggen does not run.",
+                    skill_tool.name
+                ),
                 SkillToolKind::Press => {
                     let app = skill_tool.skill_name.as_deref().unwrap_or_default();
                     self.builtins.press_button(app, skill_tool, call.args).await
@@ -110,18 +103,6 @@ impl ToolRegistry {
         anyhow::bail!("unknown tool: {}", call.tool)
     }
 
-    /// Stub for skill-declared HTTP tools. No production skill uses the
-    /// `Http` kind today; the capability-routing path was removed when
-    /// memory moved to built-in tools. Re-add via a direct reqwest POST
-    /// helper here if a real consumer appears, or drop the kind.
-    async fn dispatch_via_skill_http(&self, name: &str, args: &Value) -> Result<ToolResult> {
-        let _ = args;
-        Err(anyhow!(
-            "Skill HTTP tool '{name}' dispatch is not implemented — \
-             re-add a direct POST helper if a skill needs HTTP-backed tools."
-        ))
-    }
-
     /// Resolve a tool name to its canonical form. Returns the name if it is a
     /// known built-in, a registered skill tool, or a server-qualified MCP tool
     /// (already canonical — the qualified name *is* the name, and it is what
@@ -149,8 +130,7 @@ impl ToolRegistry {
     /// JSON content block (e.g. the built-in `PageUpdate` for app skills).
     /// Data tools touch no files, run no commands, and pose no privilege
     /// risk, so the permission layer should skip its path/tier check
-    /// entirely for them. HTTP tools are NOT data tools — they still go
-    /// through permission checks.
+    /// entirely for them. HTTP tools are NOT data tools.
     pub fn is_skill_data_tool(&self, tool: &str) -> bool {
         self.skill_tools
             .get(tool)

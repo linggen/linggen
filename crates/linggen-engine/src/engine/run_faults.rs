@@ -107,6 +107,7 @@ pub struct RunFaults {
 }
 
 impl RunFaults {
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.count == 0 && !self.hit_limit
     }

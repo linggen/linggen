@@ -396,6 +396,7 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
 
 #[cfg(test)]
 mod tests {
+    use crate::hosted::scratch;
     use super::*;
     use crate::memory::{MemoryType, Origin, Status, Tier};
     use std::sync::Arc;
@@ -463,14 +464,6 @@ mod tests {
         assert_eq!(without_rules_block(&open), open);
         let quoted = format!("say `{RULES_BEGIN}` here\n");
         assert_eq!(without_rules_block(&quoted), quoted);
-    }
-
-    async fn scratch() -> (tempfile::TempDir, Arc<Memory>) {
-        let dir = tempfile::tempdir().unwrap();
-        let state = crate::hosted::open_quiet_fake(dir.path(), "http://127.0.0.1:0".into())
-            .await
-            .unwrap();
-        (dir, state)
     }
 
     async fn call(state: &Arc<Memory>, verb: &str, args: Value) -> Value {

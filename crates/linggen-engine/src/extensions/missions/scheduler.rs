@@ -2,6 +2,7 @@ use super::outcome::RunEnd;
 use super::run_if::{self, Trigger};
 use crate::engine::events::{AgentStatusKind, NotificationPayload, ServerEvent};
 use crate::engine::mission::record::{Mission, MissionRunEntry, SkipKind};
+use crate::state_fs::sessions::ChatMsg;
 use crate::util::LockExt;
 use chrono::Local;
 use std::collections::HashMap;
@@ -243,8 +244,6 @@ pub async fn mission_scheduler_loop(state: Arc<SchedulerHost>) {
                 mission.id, mission.cwd
             );
 
-            // Agent dispatch. Entry-script pre-stage lands in Phase 2 — today
-            // every mission runs the agent loop directly.
             ms.running.store(true, std::sync::atomic::Ordering::Relaxed);
 
             state
@@ -807,25 +806,7 @@ async fn dispatch_mission_prompt(
         if let Some(sid) = session_id.as_deref() {
             let _ = global_store.add_chat_message(
                 sid,
-                &crate::state_fs::sessions::ChatMsg {
-                    run_id: None,
-                    via: None,
-                    via_note: None,
-                    agent_id: agent_id.to_string(),
-                    from_id: "user".to_string(),
-                    to_id: agent_id.to_string(),
-                    content: first_message.clone(),
-                    timestamp: crate::util::now_ts_secs(),
-                    is_observation: false,
-                    client_id: None,
-                    failed: false,
-                    images: Vec::new(),
-                    place: None,
-                    heard: false,
-                    side: None,
-                    offers: Vec::new(),
-                    card: None,
-                },
+                &ChatMsg::new(agent_id, "user", agent_id, &first_message),
             );
         }
     }
@@ -952,7 +933,7 @@ async fn dispatch_mission_prompt(
     }
 
     engine.begin_run(
-        crate::engine::turn_place::RunSetup::task(first_message.clone()).streamed(true),
+        crate::engine::turn_place::RunSetup::task(&first_message).streamed(true),
     );
 
     if mission.id == "dream" {
@@ -1027,25 +1008,7 @@ async fn dispatch_mission_prompt(
                 if let Some(ref sid) = session_id {
                     let _ = state.manager.global_sessions.add_chat_message(
                         sid,
-                        &crate::state_fs::sessions::ChatMsg {
-                            run_id: None,
-                            via: None,
-                            via_note: None,
-                            agent_id: agent_id.to_string(),
-                            from_id: agent_id.to_string(),
-                            to_id: "user".to_string(),
-                            content: format!("Error: {}", msg),
-                            timestamp: crate::util::now_ts_secs(),
-                            is_observation: false,
-                            client_id: None,
-                            failed: false,
-                            images: Vec::new(),
-                            place: None,
-                            heard: false,
-                            side: None,
-                            offers: Vec::new(),
-                            card: None,
-                        },
+                        &ChatMsg::new(agent_id, agent_id, "user", format!("Error: {}", msg)),
                     );
                     // Ping the UI so it reloads persisted messages immediately
                     // instead of waiting for the next 5s poll.
@@ -1148,25 +1111,7 @@ async fn append_run_report(
     }
     let _ = state.manager.global_sessions.add_chat_message(
         sid,
-        &crate::state_fs::sessions::ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: agent_id.to_string(),
-            from_id: agent_id.to_string(),
-            to_id: "user".to_string(),
-            content: report,
-            timestamp: crate::util::now_ts_secs(),
-            is_observation: false,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
-        },
+        &ChatMsg::new(agent_id, agent_id, "user", report),
     );
     let _ = state.events_tx.send(ServerEvent::StateUpdated);
 }
@@ -1249,24 +1194,9 @@ fn note_unprepared(
     );
     let _ = state.manager.global_sessions.add_chat_message(
         sid,
-        &crate::state_fs::sessions::ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: mission.agent_id.clone(),
-            from_id: mission.agent_id.clone(),
-            to_id: "user".to_string(),
-            content,
-            timestamp: crate::util::now_ts_secs(),
-            is_observation: false,
-            client_id: None,
+        &ChatMsg {
             failed: true,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new(&mission.agent_id, &mission.agent_id, "user", content)
         },
     );
     let _ = state.events_tx.send(ServerEvent::StateUpdated);

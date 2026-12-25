@@ -1,10 +1,9 @@
 use super::types::*;
 use crate::engine::actions::ModelAction;
 use crate::engine::render::render_tool_result;
-use crate::engine::tools::{self, ToolCall};
+use crate::engine::tools::{self, run_delegation, Delegation, ToolCall, ToolResult};
 use crate::message::ChatMessage;
 use std::collections::HashSet;
-use std::sync::Arc;
 use tracing::{debug, info};
 
 /// Run one delegation to its end on a runtime of its own, on the calling
@@ -25,6 +24,15 @@ fn on_own_runtime<T>(
     out
 }
 
+/// Start `delegation` on a blocking-pool thread, not `tokio::spawn` on the
+/// parent runtime: the run's future holds a non-`Send` temporary across an
+/// `.await`. Its end, and the run's id once it has one.
+fn start(delegation: Delegation) -> (tokio::task::JoinHandle<anyhow::Result<ToolResult>>, tokio::sync::oneshot::Receiver<String>) {
+    let (started_tx, started) = tokio::sync::oneshot::channel();
+    let handle = tokio::task::spawn_blocking(move || on_own_runtime(run_delegation(delegation, started_tx)));
+    (handle, started)
+}
+
 impl AgentEngine {
     /// Handle a batch of consecutive `Task` (delegation) actions.
     /// Returns `Some(outcome)` if the loop should exit early.
@@ -35,8 +43,6 @@ impl AgentEngine {
         messages: &mut Vec<ChatMessage>,
         session_id: Option<&str>,
     ) -> Option<AgentOutcome> {
-        use crate::engine::agent::AgentManager;
-
         // Each call's id, by its place in the batch.
         let ids: Vec<Option<String>> = batch.iter().map(|u| u.id.clone()).collect();
         let tc_id_for = |idx: usize| -> Option<String> { ids.get(idx).cloned().flatten() };
@@ -97,33 +103,9 @@ impl AgentEngine {
         }
 
         // Validate all delegations and collect spawn params.
-        struct DelegationSpawn {
-            action_idx: usize,
-            manager: Arc<AgentManager>,
-            caller_id: String,
-            /// The model the parent's turn runs on now, and the one the call
-            /// named (checked here): what the child starts with.
-            model: crate::engine::model_choice::ChildModel,
-            target_agent_id: String,
-            task: String,
-            parent_run_id: Option<String>,
-            depth: usize,
-            max_depth: usize,
-            session_id: Option<String>,
-            place: Option<crate::engine::turn_place::TurnPlace>,
-            policy: Option<crate::engine::session_policy::SessionPolicy>,
-            allowed_tools: Option<HashSet<String>>,
-            path_modes: Vec<crate::engine::permission::PathMode>,
-            interactive: bool,
-            work: Option<crate::engine::session_spec::Work>,
-            ceiling: Option<crate::engine::permission::PermissionMode>,
-            read_origin: crate::engine::permission::ReadOrigin,
-            beside_app: Option<Vec<std::path::PathBuf>>,
-            live_authority: Option<crate::engine::session_policy::AuthorityCheck>,
-            background: bool,
-            started: Option<tokio::sync::oneshot::Sender<String>>,
-        }
-        let mut spawns: Vec<DelegationSpawn> = Vec::new();
+        let ws_root = self.cfg.ws_root.clone();
+        let ask_bridge = self.tools.ask_user_bridge().cloned();
+        let mut spawns: Vec<(usize, Delegation)> = Vec::new();
 
         for (i, da) in delegation_args {
             let checked = self
@@ -133,9 +115,9 @@ impl AgentEngine {
                 .and_then(|ok| Ok((ok, self.task_model(da.model.as_deref())?)));
             match checked {
                 Ok(((manager, caller_id), named)) => {
-                    spawns.push(DelegationSpawn {
-                        action_idx: i,
+                    let delegation = Delegation {
                         manager,
+                        ws_root: ws_root.clone(),
                         caller_id,
                         model: crate::engine::model_choice::ChildModel {
                             parent: self.model_id.clone(),
@@ -146,6 +128,7 @@ impl AgentEngine {
                         parent_run_id: self.run_id.clone(),
                         depth: self.tools.builtins.delegation_depth(),
                         max_depth: self.tools.builtins.max_delegation_depth(),
+                        ask_user_bridge: ask_bridge.clone(),
                         session_id: self.tools.builtins.session_id.clone(),
                         place: (*self.tools.builtins.turn_place).clone(),
                         policy: self.tools.builtins.session_policy.clone(),
@@ -158,8 +141,8 @@ impl AgentEngine {
                         beside_app: self.app_a_subagent_works_beside(),
                         live_authority: self.live_authority.clone(),
                         background: da.run_in_background,
-                        started: None,
-                    });
+                    };
+                    spawns.push((i, delegation));
                 }
                 Err(e) => {
                     messages.push(tool_msg(
@@ -183,27 +166,15 @@ impl AgentEngine {
             return None;
         }
 
-        let ws_root = self.cfg.ws_root.clone();
-        let ask_bridge = self.tools.ask_user_bridge().cloned();
-
-        // Each delegation runs in its own current-thread tokio runtime on a
-        // blocking-pool thread, not `tokio::spawn` on the parent runtime:
-        // the `run_delegation -> run_agent_loop` future holds a non-`Send`
-        // temporary across an `.await` somewhere, and identifying it would
-        // require bisecting every reachable await site. Until that audit
-        // (see deferred task #12), the per-call runtime is the workaround.
         let mut foreground = Vec::new();
-        for mut spawn in spawns.into_iter() {
+        for (idx, spawn) in spawns {
             if !spawn.background {
-                foreground.push(spawn);
+                foreground.push((idx, spawn));
                 continue;
             }
             // Beside the chat: the subagent runs on its own thread like any
             // delegation, the call returns now, its end comes as a turn.
-            let (started_tx, started_rx) = tokio::sync::oneshot::channel();
-            spawn.started = Some(started_tx);
-            let (idx, manager, caller, target, task_text) = (
-                spawn.action_idx,
+            let (manager, caller, target, task_text) = (
                 spawn.manager.clone(),
                 spawn.caller_id.clone(),
                 spawn.target_agent_id.clone(),
@@ -216,36 +187,7 @@ impl AgentEngine {
             } else {
                 Some(caller.clone())
             };
-            let (ws, bridge) = (ws_root.clone(), ask_bridge.clone());
-            let handle = tokio::task::spawn_blocking(move || {
-                on_own_runtime(tools::run_delegation(
-                    spawn.manager,
-                    ws,
-                    spawn.caller_id,
-                    spawn.model,
-                    spawn.target_agent_id,
-                    spawn.task,
-                    spawn.parent_run_id,
-                    spawn.depth,
-                    spawn.max_depth,
-                    bridge,
-                    spawn.session_id,
-                    spawn.place,
-                    spawn.policy,
-                    spawn.allowed_tools,
-                    spawn.path_modes,
-                    spawn.interactive,
-                    (
-                        spawn.work,
-                        spawn.ceiling,
-                        spawn.read_origin,
-                        spawn.beside_app,
-                    ),
-                    spawn.live_authority,
-                    true,
-                    spawn.started,
-                ))
-            });
+            let (handle, started_rx) = start(spawn);
             let run = async move {
                 match handle.await {
                     Ok(Ok(result)) => Ok(render_tool_result(&result)),
@@ -284,49 +226,15 @@ impl AgentEngine {
         // A foreground subagent runs as its own task, so Steer can hand it
         // to the background still running (`foreground_task.rs`).
         let mut running = Vec::new();
-        for spawn in foreground.into_iter() {
-            let (ws, bridge) = (ws_root.clone(), ask_bridge.clone());
-            let (started_tx, started_rx) = tokio::sync::oneshot::channel();
-            let (idx, target, task_text) = (
-                spawn.action_idx,
-                spawn.target_agent_id.clone(),
-                spawn.task.clone(),
-            );
-            let handle = tokio::task::spawn_blocking(move || {
-                on_own_runtime(tools::run_delegation(
-                    spawn.manager,
-                    ws,
-                    spawn.caller_id,
-                    spawn.model,
-                    spawn.target_agent_id,
-                    spawn.task,
-                    spawn.parent_run_id,
-                    spawn.depth,
-                    spawn.max_depth,
-                    bridge,
-                    spawn.session_id,
-                    spawn.place,
-                    spawn.policy,
-                    spawn.allowed_tools,
-                    spawn.path_modes,
-                    spawn.interactive,
-                    (
-                        spawn.work,
-                        spawn.ceiling,
-                        spawn.read_origin,
-                        spawn.beside_app,
-                    ),
-                    spawn.live_authority,
-                    false,
-                    Some(started_tx),
-                ))
-            });
+        for (idx, spawn) in foreground {
+            let (target, task_text) = (spawn.target_agent_id.clone(), spawn.task.clone());
+            let (handle, started) = start(spawn);
             running.push(super::foreground_task::ForegroundTask {
                 idx,
                 target,
                 task_text,
                 handle,
-                started: started_rx,
+                started,
             });
         }
 

@@ -206,11 +206,6 @@ pub fn home() -> Option<PathBuf> {
     dirs::home_dir()
 }
 
-/// What each host has, under this person's home folder.
-pub fn detect_here() -> Vec<Found> {
-    home().map_or_else(Vec::new, |home| detect(&home))
-}
-
 /// What each host has, read from the files each host keeps under `home`.
 /// One entry per host, in `Host::ALL` order, whether or not it has the
 /// plugin.

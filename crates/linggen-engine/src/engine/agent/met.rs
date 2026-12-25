@@ -504,52 +504,22 @@ mod tests {
 
     fn row(from: &str, to: &str, observation: bool) -> ChatMsg {
         ChatMsg {
-            run_id: None,
-            agent_id: "her".into(),
-            from_id: from.into(),
-            to_id: to.into(),
-            content: "hi".into(),
             timestamp: 1,
             is_observation: observation,
-            client_id: None,
-            failed: false,
-            via: None,
-            via_note: None,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("her", from, to, "hi")
         }
     }
 
     fn session(store: &SessionStore, id: &str, seated: &[&str], rows: &[ChatMsg]) {
         let mut meta = SessionMeta {
-            runtime: Default::default(),
-            parent_session_id: None,
             id: id.into(),
             title: id.into(),
             created_at: 1,
             updated_at: 1,
-            skill: None,
             creator: "user".into(),
             agents: seated.iter().map(|a| SessionMember::new(a)).collect(),
-            legacy: Default::default(),
             cwd: "/tmp".into(),
-            project: None,
-            project_name: None,
-            mission_id: None,
-            user_id: None,
-            mac_account: None,
-            compact_threshold: None,
-            compact_focus: None,
-            title_locked: false,
-            withheld_tools: Vec::new(),
-            model_fallback: None,
-            effort: None,
-            talk_mode: None,
-            params: Default::default(),
+            ..Default::default()
         };
         meta.legacy = Default::default();
         store.add_session(&meta).unwrap();

@@ -241,14 +241,6 @@ impl Choice {
         self.outcome == Outcome::Asked
     }
 
-    /// Why the asked model does not run as asked, if it does not.
-    pub fn why(&self) -> Option<Why> {
-        match self.outcome {
-            Outcome::Kept(why) | Outcome::Replaced(why) => Some(why),
-            Outcome::Asked | Outcome::Standing => None,
-        }
-    }
-
     /// Whether the asker was given no model that can run: the choice names
     /// the standing model, which a turn's stream refuses (`Why::NothingShared`).
     /// A call made outside a stream (a summary, a push line) must not run it.

@@ -150,19 +150,6 @@ pub struct Provider {
     socket_with: fn(&Provider, &Secret) -> String,
 }
 
-impl Provider {
-    /// Whether Linggen Cloud (the account's allowance) can give this service's lesson keys.
-    pub fn via_cloud(&self) -> bool {
-        self.via_cloud
-    }
-
-    /// The host this provider's account is at: its line sits on the preset
-    /// at this host (`providers_view`).
-    pub fn key_host(&self) -> &'static str {
-        self.key_host
-    }
-}
-
 /// The live providers this engine knows. An open set: a new one is one entry.
 ///
 /// **The order is the order of preference**: `GET /api/live` lists them in
@@ -1015,7 +1002,7 @@ mod tests {
     /// Cloud, and a service the site holds no key for is never Cloud's.
     #[test]
     fn the_source_is_the_own_key_first_then_linggen_cloud() {
-        assert!(alibaba().via_cloud() && !google().via_cloud());
+        assert!(alibaba().via_cloud && !google().via_cloud);
         let own = Source::OwnKey(Secret::new("k"));
         assert_eq!(
             (own.as_str(), Source::LinggenCloud.as_str()),

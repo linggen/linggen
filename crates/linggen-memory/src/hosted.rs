@@ -209,6 +209,14 @@ pub async fn open_quiet_fake(data_dir: &Path, self_base: String) -> Result<Share
     open_with(data_dir, self_base, Embedder::fake).await
 }
 
+/// A memory of its own in a fresh folder, for a unit test.
+#[cfg(test)]
+pub(crate) async fn scratch() -> (tempfile::TempDir, SharedState) {
+    let dir = tempfile::tempdir().unwrap();
+    let state = open_quiet_fake(dir.path(), "http://127.0.0.1:0".into()).await.unwrap();
+    (dir, state)
+}
+
 /// Hold the background inference open until the test drops or sends
 /// `release`, with `wait` as the bound a waiting call waits for it.
 #[cfg(any(test, feature = "test-support"))]

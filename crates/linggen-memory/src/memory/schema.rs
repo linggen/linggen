@@ -170,6 +170,7 @@ fn column_either<'a>(batch: &'a RecordBatch, name: &str) -> Option<&'a Arc<dyn A
 /// an empty list for a list column (the v1 `contexts`/`tags`, which are
 /// non-null), nulls otherwise. Lets one binary write into both a v1 store
 /// awaiting its migration and a v2 one.
+#[cfg(test)]
 pub fn conform_to(batch: RecordBatch, table: &Schema) -> Result<RecordBatch> {
     conform_keeping(batch, table, &std::collections::HashMap::new())
 }

@@ -36,13 +36,6 @@ compact_threshold?: number | null,
  */
 compact_instructions?: string | null, 
 /**
- * Episodic-memory retention in days. Episodic rows past this age are
- * terminally decided by the user-triggered `dream` mission, then swept
- * by the evict backstop. Not read since memory keeps its own setting
- * (`ling_mem` `ops/config.rs`; `memory-spec.md` § Expiry).
- */
-episodic_ttl_days: number, 
-/**
  * Per-row relevance floor for per-turn auto-recall, as an OVERRIDE of
  * the ling-mem daemon's store-wide `recall_min_score`. The daemon gates
  * its HYBRID score (cosine + IDF keyword boost), not the raw cosine.

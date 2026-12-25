@@ -204,12 +204,14 @@ impl ModelManager {
         Ok(())
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new_with_credentials(configs: Vec<ModelConfig>, creds: &Credentials) -> Self {
         Self::new_with_catalog(configs, creds, &chatgpt_catalog::current())
     }
 
     /// As [`new_with_credentials`](Self::new_with_credentials), with the
     /// ChatGPT built-ins taken from [catalog] rather than the one in force.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new_with_catalog(
         configs: Vec<ModelConfig>,
         creds: &Credentials,

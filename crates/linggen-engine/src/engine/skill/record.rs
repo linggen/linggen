@@ -386,14 +386,6 @@ impl Places {
         })
     }
 
-    /// Whether `agent` is absent from this skill's sessions right now: its
-    /// entry is broken, or it declares `absent_until` and the flag in
-    /// `folder` (the app's folder as the account has it) is not set. A file
-    /// that can't be read or parsed leaves the flag unset.
-    pub fn is_absent(&self, agent: &str, folder: &std::path::Path) -> bool {
-        self.is_absent_in(agent, folder, &SessionParams::new())
-    }
-
     /// [`Self::is_absent`] for a session bound to `params`: the flag is read
     /// from the file those values name (`StateFlag::session_file`).
     pub fn is_absent_in(
@@ -536,8 +528,6 @@ pub struct Skill {
     pub allow_skills: Option<Vec<String>>,
     #[serde(default)]
     pub model: Option<String>,
-    #[serde(default)]
-    pub context: Option<String>,
     /// The skill uses memory. When set, a session bound to this skill stands
     /// in its own dir (`~/.linggen/skills/<name>`) for every memory call
     /// (`engine/tools/memory_mcp.rs::memory_place`): its writes are filed
@@ -557,8 +547,6 @@ pub struct Skill {
     pub memory_recall_min_score: Option<f32>,
     #[serde(default)]
     pub memory_recall_count: Option<usize>,
-    #[serde(default)]
-    pub agent: Option<String>,
     #[serde(default)]
     pub trigger: Option<String>,
     #[serde(default)]
@@ -769,14 +757,14 @@ mod place_tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(p.text_for("ling"), Some("Here."));
         assert!(
-            p.is_absent("yinyue", dir.path()),
+            p.is_absent_in("yinyue", dir.path(), &SessionParams::new()),
             "a misspelt gate keeps its agent away, never lets it in"
         );
         assert!(
-            p.is_absent("memory", dir.path()),
+            p.is_absent_in("memory", dir.path(), &SessionParams::new()),
             "a wrong type keeps only its agent away"
         );
-        assert!(!p.is_absent("ling", dir.path()));
+        assert!(!p.is_absent_in("ling", dir.path(), &SessionParams::new()));
         assert_eq!(p.text_for("yinyue"), None);
         let skill = "---\nname: x\ndescription: y\nplace:\n  ling: {text: 5}\n---\nbody";
         let parsed =
@@ -793,12 +781,12 @@ mod place_tests {
             places("yinyue:\n  absent_until: {file: data/state.json, path: companion.joined}\n");
         let write = |json: &str| std::fs::write(dir.path().join("data/state.json"), json).unwrap();
 
-        assert!(p.is_absent("yinyue", dir.path()), "no file yet: absent");
+        assert!(p.is_absent_in("yinyue", dir.path(), &SessionParams::new()), "no file yet: absent");
         write(r#"{"companion": null}"#);
-        assert!(p.is_absent("yinyue", dir.path()));
+        assert!(p.is_absent_in("yinyue", dir.path(), &SessionParams::new()));
         write(r#"{"companion": {"joined": "2026-09-18"}}"#);
-        assert!(!p.is_absent("yinyue", dir.path()));
-        assert!(!p.is_absent("ling", dir.path()), "no gate: always present");
+        assert!(!p.is_absent_in("yinyue", dir.path(), &SessionParams::new()));
+        assert!(!p.is_absent_in("ling", dir.path(), &SessionParams::new()), "no gate: always present");
         assert_eq!(p.text_for("yinyue"), None, "a gate alone carries no text");
     }
 

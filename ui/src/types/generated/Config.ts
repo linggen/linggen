@@ -10,10 +10,6 @@ import type { ServerConfig } from "./ServerConfig";
 
 export type Config = { models: Array<ModelConfig>, server: ServerConfig, agent: AgentConfig, logging: LoggingConfig, agents: Array<AgentSpecRef>, routing: RoutingConfig, 
 /**
- * Default working folder for new sessions. Defaults to `~` if not set.
- */
-home_path?: string | null, 
-/**
  * The language Linggen writes in for the person — a BCP-47 tag ("en",
  * "zh-Hans"); unset = Auto (the Mac's, then English). Resolved by
  * [`crate::language::effective`]. Named as Claude Code names it.

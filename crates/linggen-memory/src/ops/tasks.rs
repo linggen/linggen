@@ -856,17 +856,10 @@ enum Committed {
 
 #[cfg(test)]
 mod tests {
+    use crate::hosted::scratch;
     use super::*;
     use crate::memory::{MemoryPatch, MemoryType, Origin, Tier};
     use std::sync::Arc;
-
-    async fn scratch() -> (tempfile::TempDir, Arc<Memory>) {
-        let dir = tempfile::tempdir().unwrap();
-        let state = crate::hosted::open_quiet_fake(dir.path(), "http://127.0.0.1:0".into())
-            .await
-            .unwrap();
-        (dir, state)
-    }
 
     fn task(content: &str, status: Status, touched_hours_ago: i64) -> Row {
         let mut r = Row::new(content, MemoryType::Fact, Origin::Agent);

@@ -158,18 +158,11 @@ async fn backfill_table(state: &Memory, store: &MemoryStore) -> Result<usize, Me
 
 #[cfg(test)]
 mod tests {
+    use crate::hosted::scratch;
     use super::*;
     use crate::memory::Memory as Row;
     use crate::memory::{MemoryType, Origin, Tier};
     use std::sync::Arc;
-
-    async fn scratch() -> (tempfile::TempDir, Arc<Memory>) {
-        let dir = tempfile::tempdir().unwrap();
-        let state = crate::hosted::open_quiet_fake(dir.path(), "http://127.0.0.1:0".into())
-            .await
-            .unwrap();
-        (dir, state)
-    }
 
     fn row(content: &str, tier: Tier, account: Option<&str>) -> Row {
         let mut r = Row::new(content, MemoryType::Fact, Origin::Agent);

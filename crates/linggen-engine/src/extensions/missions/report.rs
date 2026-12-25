@@ -223,23 +223,9 @@ mod tests {
 
     fn sys(content: &str) -> ChatMsg {
         ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: "memory".into(),
-            from_id: "system".into(),
-            to_id: "memory".into(),
-            content: content.into(),
             timestamp: 0,
             is_observation: true,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("memory", "system", "memory", content)
         }
     }
 

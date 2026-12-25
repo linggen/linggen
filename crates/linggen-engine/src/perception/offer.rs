@@ -88,7 +88,8 @@ impl Remedy {
         &self.offers
     }
 
-    pub fn none(&self) -> Option<&'static str> {
+    #[cfg(test)]
+    pub(crate) fn none(&self) -> Option<&'static str> {
         self.none
     }
 

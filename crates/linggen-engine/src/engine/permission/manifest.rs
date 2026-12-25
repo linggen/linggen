@@ -8,6 +8,7 @@
 //!
 //! See `doc/permission-spec.md` § Session grants.
 use super::model::PermissionMode;
+#[cfg(test)]
 use super::store::SessionPermissions;
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +59,7 @@ pub fn parse_mode_str(m: &str) -> PermissionMode {
 /// Apply every grant in `perm` to `session` via `set_path_mode`, in order.
 /// A session takes its skill's and mission's grants through its preset
 /// grants (`session_spec::PresetGrants`), which write them the same way.
+#[cfg(test)]
 pub fn apply_grants(perm: &Grants, session: &mut SessionPermissions) {
     for (path, mode) in perm.iter_grants() {
         session.set_path_mode(path, mode);

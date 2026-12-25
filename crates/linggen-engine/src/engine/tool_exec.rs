@@ -10,6 +10,7 @@ use crate::engine::render::{
 use crate::engine::tool_render::tool_call_status;
 use crate::engine::tools::{self, ToolCall};
 use crate::message::ChatMessage;
+use crate::state_fs::sessions::ChatMsg;
 use serde_json::Value as JsonValue;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1390,10 +1391,7 @@ impl AgentEngine {
         if self.tools.get_manager().is_none() {
             return block_id;
         }
-        let from = self
-            .agent_id
-            .clone()
-            .unwrap_or_else(|| "unknown".to_string());
+        let from = self.agent_name();
         let target = self.outbound_target();
         // Emit structured ContentBlockStart for the Web UI.
         let compact_args = serde_json::to_string(safe_args).unwrap_or_else(|_| "{}".to_string());
@@ -1422,24 +1420,9 @@ impl AgentEngine {
             .to_string();
             self.save_row(
                 t.session_id,
-                crate::state_fs::sessions::ChatMsg {
-                    run_id: None,
-                    via: None,
-                    via_note: None,
-                    agent_id: from.clone(),
-                    from_id: from,
-                    to_id: target,
-                    content: tool_msg,
-                    timestamp: crate::util::now_ts_secs(),
+                ChatMsg {
                     is_observation: true,
-                    client_id: None,
-                    failed: false,
-                    images: Vec::new(),
-                    place: None,
-                    heard: false,
-                    side: None,
-                    offers: Vec::new(),
-                    card: None,
+                    ..ChatMsg::new(&from, &from, target, tool_msg)
                 },
             )
             .await;
@@ -1550,10 +1533,7 @@ impl AgentEngine {
                     .persist_result(&canonical_tool, &rendered_public, failed, card.clone(), session_id)
                     .await;
                 if self.tools.get_manager().is_some() {
-                    let agent_id = self
-                        .agent_id
-                        .clone()
-                        .unwrap_or_else(|| "unknown".to_string());
+                    let agent_id = self.agent_name();
                     // Emit structured ContentBlockUpdate for the Web UI.
                     // For Edit/Write, include diff data so the frontend can render inline diffs.
                     // For Bash, include output lines so the widget has them even if
@@ -1598,15 +1578,7 @@ impl AgentEngine {
                     .await;
                     self.emit(crate::engine::agent::AgentEvent::StateUpdated)
                         .await;
-                    self.emit(crate::engine::agent::AgentEvent::AgentStatus {
-                        agent_id,
-                        status: "thinking".to_string(),
-                        detail: Some(format!("Thinking ({})", self.model_id)),
-                        parent_id: self.parent_agent_id.clone(),
-                        run_id: self.run_id.clone(),
-                        parent_run_id: self.parent_run_id.clone(),
-                    })
-                    .await;
+                    self.emit_thinking().await;
                 }
 
                 // For file mutations, emit a brief user-visible summary line.
@@ -1726,10 +1698,7 @@ impl AgentEngine {
                     .persist_observation(&canonical_tool, &rendered, true, session_id)
                     .await;
                 if self.tools.get_manager().is_some() {
-                    let agent_id = self
-                        .agent_id
-                        .clone()
-                        .unwrap_or_else(|| "unknown".to_string());
+                    let agent_id = self.agent_name();
                     // Emit structured ContentBlockUpdate (failed) for the Web UI.
                     let err_summary = format!("{}: {}", tool_failed_status, e);
                     self.emit(crate::engine::agent::AgentEvent::ContentBlockUpdate {
@@ -1744,15 +1713,7 @@ impl AgentEngine {
                         parent_run_id: self.parent_run_id.clone(),
                     })
                     .await;
-                    self.emit(crate::engine::agent::AgentEvent::AgentStatus {
-                        agent_id,
-                        status: "thinking".to_string(),
-                        detail: Some(format!("Thinking ({})", self.model_id)),
-                        parent_id: self.parent_agent_id.clone(),
-                        run_id: self.run_id.clone(),
-                        parent_run_id: self.parent_run_id.clone(),
-                    })
-                    .await;
+                    self.emit_thinking().await;
                 }
                 let err_content = self.prompt_store.render_or_fallback(
                     crate::prompts::keys::TOOL_EXEC_FAILED,

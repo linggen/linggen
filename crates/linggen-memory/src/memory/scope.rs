@@ -195,17 +195,6 @@ impl Kin {
             .find(|(k, _)| *k == self)
             .map_or(1.0, |(_, w)| *w)
     }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Same => "same",
-            Self::Child => "child",
-            Self::Parent => "parent",
-            Self::Near => "near",
-            Self::Far => "far",
-            Self::Person => "person",
-        }
-    }
 }
 
 fn depth(p: &Path) -> usize {

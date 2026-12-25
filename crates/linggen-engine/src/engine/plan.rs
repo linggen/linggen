@@ -146,10 +146,7 @@ impl AgentEngine {
             return;
         }
         if self.tools.get_manager().is_some() {
-            let agent_id = self
-                .agent_id
-                .clone()
-                .unwrap_or_else(|| "unknown".to_string());
+            let agent_id = self.agent_name();
             let plan = self.plan.clone().unwrap();
             self.emit(crate::engine::agent::AgentEvent::PlanUpdate { agent_id, plan })
                 .await;

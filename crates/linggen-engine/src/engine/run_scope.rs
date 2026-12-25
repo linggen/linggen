@@ -67,7 +67,7 @@ impl AgentEngine {
         if !self.streamed {
             return;
         }
-        let agent_id = self.agent_id.clone().unwrap_or_else(|| "unknown".to_string());
+        let agent_id = self.agent_name();
         self.emit(event.into_event(agent_id)).await;
     }
 

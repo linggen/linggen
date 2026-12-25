@@ -93,38 +93,24 @@ fn check_tool(
     skill: Option<&Skill>,
     timeout_ms: u64,
 ) -> SkillToolDef {
+    const NAME: &str = "run-if";
+    const WHAT: &str = "A mission's run-if check.";
+    let named = |cmd: String| match skill {
+        Some(skill) => SkillToolDef::command_of(skill, NAME, WHAT, cmd),
+        None => SkillToolDef { cmd, page_only: true, ..SkillToolDef::named(NAME, WHAT) },
+    };
     SkillToolDef {
-        name: "run-if".into(),
-        description: "A mission's run-if check.".into(),
-        cmd,
-        endpoint: None,
-        press: None,
         class: crate::engine::permission::ActionClass::Read,
-        args: Default::default(),
-        returns: None,
         timeout_ms,
         max_output_bytes: 4096,
-        page_only: true,
-        others_read: Vec::new(),
-        sound: None,
-        card: None,
-        pet: false,
-        remote: false,
-        reach: Default::default(),
-        skill_name: skill.map(|s| s.name.clone()),
         skill_dir,
-        sync_dir: skill.and_then(|s| s.sync.as_ref()).map(|s| s.dir.clone()),
-        senses: skill.map(|s| s.senses.clone()).unwrap_or_default(),
-        session_params: Default::default(),
+        ..named(cmd)
     }
 }
 
 /// Run the check (blocking) in `cwd`.
 fn check(tool: &SkillToolDef, cwd: &Path) -> Verdict {
-    let mut env: Vec<(String, String)> = crate::reach::tool_env().into_iter().collect();
-    if let Some(dir) = &tool.skill_dir {
-        env.push(("SKILL_DIR".into(), dir.to_string_lossy().into_owned()));
-    }
+    let env = crate::engine::skill::tools::command_env(tool);
     // A mission's check is this Mac's own use of its app (the dispatch held
     // a mission whose app the account does not reach before asking).
     let reach = tool

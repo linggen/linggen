@@ -313,12 +313,15 @@ mod tests {
         eprintln!("vectors_dump: load {load_ms} ms, wrote {out}");
     }
 
-    /// Empirical probe for the dedup threshold (Phase 1a, sub-step 4).
+    /// How cosine tells a restatement from a related fact (2026-05-15:
+    /// 0.78–0.97 against 0.53–0.65). It cannot tell a restatement from a
+    /// contradiction ("cat is male" / "cat is female", ~0.9), so no code
+    /// merges by it: dedup is by exact content.
     /// Ignored by default — needs the ~1.2 GB Qwen3-Embedding-0.6B weights.
     /// Run with: `cargo test --lib embed::tests::dedup_threshold_probe
     /// -- --ignored --nocapture` and read the printed sims off stderr.
     #[test]
-    #[ignore = "downloads/loads the 1.2GB Qwen3 model; run manually to retune DEDUP_SIMILARITY_THRESHOLD"]
+    #[ignore = "downloads/loads the 1.2GB Qwen3 model; run by hand"]
     fn dedup_threshold_probe() {
         let e = Embedder::new().expect("embedder");
 

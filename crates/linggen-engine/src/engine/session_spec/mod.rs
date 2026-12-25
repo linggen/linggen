@@ -417,20 +417,6 @@ impl SessionSpec {
         };
         spec
     }
-
-    /// Whether its turns carry the world block (`prompt::world::world_rides`).
-    pub fn world(&self) -> bool {
-        let consumer = self
-            .policy
-            .as_ref()
-            .is_some_and(|p| p.prompt_profile.consumer_frame);
-        super::prompt::world::world_rides(self.creator.as_deref(), consumer)
-    }
-
-    /// Whether an action beyond the grants may ask the person.
-    pub fn may_ask_person(&self) -> bool {
-        self.permission == Permission::Interactive
-    }
 }
 
 #[cfg(test)]

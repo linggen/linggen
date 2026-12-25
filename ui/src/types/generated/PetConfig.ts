@@ -18,10 +18,6 @@ enabled: boolean,
  */
 pet: string, 
 /**
- * Show the speech-bubble text alongside her spoken audio.
- */
-show_text: boolean, 
-/**
  * Memories injected per pet turn — kept tight for a snappy companion.
  */
 recall_count: number, 

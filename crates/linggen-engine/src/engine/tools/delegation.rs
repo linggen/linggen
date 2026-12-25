@@ -317,40 +317,66 @@ impl std::fmt::Display for DelegationCancelled {
 
 impl std::error::Error for DelegationCancelled {}
 
-/// Execute a single delegation on a fresh, ephemeral engine.
-///
-/// This is a standalone async function (not a method) so it can be spawned onto
-/// a `JoinSet` for parallel execution.  Each call creates its own `AgentEngine`
-/// via `AgentManager::spawn_delegation_engine`, runs the agent loop, and drops
-/// the engine when done.
+/// One checked `Task` call: what the child is asked, and what it takes over
+/// from the turn that asks.
+pub(crate) struct Delegation {
+    pub manager: Arc<AgentManager>,
+    pub ws_root: PathBuf,
+    pub caller_id: String,
+    /// The model the parent's turn runs on now, and the one the call named.
+    pub model: crate::engine::model_choice::ChildModel,
+    pub target_agent_id: String,
+    pub task: String,
+    pub parent_run_id: Option<String>,
+    /// How deep the parent stands, and how deep a run may.
+    pub depth: usize,
+    pub max_depth: usize,
+    pub ask_user_bridge: Option<Arc<AskUserBridge>>,
+    pub session_id: Option<String>,
+    pub place: Option<crate::engine::turn_place::TurnPlace>,
+    pub policy: Option<crate::engine::session_policy::SessionPolicy>,
+    pub allowed_tools: Option<std::collections::HashSet<String>>,
+    pub path_modes: Vec<crate::engine::permission::PathMode>,
+    pub interactive: bool,
+    pub work: Option<crate::engine::session_spec::Work>,
+    pub ceiling: Option<crate::engine::permission::PermissionMode>,
+    pub read_origin: crate::engine::permission::ReadOrigin,
+    pub beside_app: Option<Vec<PathBuf>>,
+    pub live_authority: Option<crate::engine::session_policy::AuthorityCheck>,
+    /// It runs beside the chat; the call returns at once.
+    pub background: bool,
+}
+
+/// Execute a single delegation on a fresh, ephemeral engine, which is dropped
+/// when the run ends. `started` is told the run's id once it has one.
 pub(crate) async fn run_delegation(
-    manager: Arc<AgentManager>,
-    ws_root: PathBuf,
-    caller_id: String,
-    // The parent's model and the one the call named, if any.
-    model: crate::engine::model_choice::ChildModel,
-    target_agent_id: String,
-    task: String,
-    parent_run_id: Option<String>,
-    delegation_depth: usize,
-    max_delegation_depth: usize,
-    ask_user_bridge: Option<Arc<AskUserBridge>>,
-    session_id: Option<String>,
-    parent_place: Option<crate::engine::turn_place::TurnPlace>,
-    parent_policy: Option<crate::engine::session_policy::SessionPolicy>,
-    parent_allowed_tools: Option<std::collections::HashSet<String>>,
-    parent_path_modes: Vec<crate::engine::permission::PathMode>,
-    parent_interactive: bool,
-    (parent_work, parent_ceiling, read_origin, beside_app): (
-        Option<crate::engine::session_spec::Work>,
-        Option<crate::engine::permission::PermissionMode>,
-        crate::engine::permission::ReadOrigin,
-        Option<Vec<PathBuf>>,
-    ),
-    live_authority: Option<crate::engine::session_policy::AuthorityCheck>,
-    background: bool,
-    started: Option<tokio::sync::oneshot::Sender<String>>,
+    delegation: Delegation,
+    started: tokio::sync::oneshot::Sender<String>,
 ) -> Result<ToolResult> {
+    let Delegation {
+        manager,
+        ws_root,
+        caller_id,
+        model,
+        target_agent_id,
+        task,
+        parent_run_id,
+        depth,
+        max_depth,
+        ask_user_bridge,
+        session_id,
+        place,
+        policy,
+        allowed_tools,
+        path_modes,
+        interactive,
+        work,
+        ceiling,
+        read_origin,
+        beside_app,
+        live_authority,
+        background,
+    } = delegation;
     let run_id = manager
         .begin_delegated_run(
             &ws_root,
@@ -362,9 +388,7 @@ pub(crate) async fn run_delegation(
         )
         .await?;
     let _life = manager.run_life(&run_id);
-    if let Some(started) = started {
-        let _ = started.send(run_id.clone());
-    }
+    let _ = started.send(run_id.clone());
 
     manager
         .send_event(
@@ -418,22 +442,22 @@ pub(crate) async fn run_delegation(
 
     engine.set_parent_agent(Some(caller_id.clone()));
     engine.set_parent_run_id(parent_run_id.clone());
-    engine.set_delegation_depth(delegation_depth + 1, max_delegation_depth);
+    engine.set_delegation_depth(depth + 1, max_depth);
     engine.set_run_id(Some(run_id.clone()));
     engine.set_task(task);
     engine.tools.builtins.set_session_id(session_id.clone());
     // It stands where its parent's turn stands.
-    engine.tools.builtins.stand_with_parent(parent_place);
+    engine.tools.builtins.stand_with_parent(place);
     engine.withhold_session_tools(&manager.global_sessions, session_id.as_deref());
 
     // Inherit consumer restrictions from parent — subagents can only tighten,
     // never widen. A delegated run is a task whatever the parent's session
     // was: the bootstrap message is the subagent's only delivery of its task.
     let mut spec = crate::engine::session_spec::SessionSpec::delegated_child(
-        parent_policy,
-        parent_interactive,
-        parent_work,
-        parent_ceiling,
+        policy,
+        interactive,
+        work,
+        ceiling,
     );
     spec.read_origin = read_origin;
     spec.beside_app = beside_app;
@@ -445,20 +469,20 @@ pub(crate) async fn run_delegation(
         .run_as_child(&model, &format!("subagent '{target_agent_id}'"))
         .await;
     // A separate ceiling survives policy and skill changes in the child.
-    engine.cfg.delegated_allowed_tools = parent_allowed_tools;
+    engine.cfg.delegated_allowed_tools = allowed_tools;
 
     // Replace, rather than merge, the fresh engine's grants. Preserve the
     // snapshot verbatim: set_path_mode prunes more-specific entries and can
     // turn a wildcard or parent grant into an unintended elevation.
-    inherit_permissions(&mut engine.session_permissions, &parent_path_modes, parent_interactive);
+    inherit_permissions(&mut engine.session_permissions, &path_modes, interactive);
     // One chat, one permission set: a subagent of a session uses the chat's
     // own grants, read live — the snapshot above stands only for a run with
     // no session to share.
     if let Some(ref sid) = session_id {
         engine.join_session_permissions(sid);
     }
-    engine.tools.builtins.parent_path_modes = parent_path_modes;
-    engine.tools.builtins.parent_interactive = parent_interactive;
+    engine.tools.builtins.parent_path_modes = path_modes;
+    engine.tools.builtins.parent_interactive = interactive;
 
     // Wire AskUser bridge so the subagent can ask for permissions and questions.
     if let Some(bridge) = ask_user_bridge {
