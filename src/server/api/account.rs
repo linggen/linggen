@@ -285,7 +285,7 @@ mod one_place_tests {
             vec![RULE.to_string(), "src/server/api/account.rs".to_string()],
             "a new reader of the subscription rule: is it asking whether Cloud may be used? Then it asks `cloud_verdict_known`"
         );
-        // The only things that ask whether Cloud may be used: the voice wire, the picture wire, the live lesson's source, and which model Ling's event line runs on.
+        // The only things that ask whether Cloud may be used: the voice wire, the picture wire, the live lesson's source, which model Ling's event line runs on, and whether her greeting has a model to run on.
         assert_eq!(
             uses_of("cloud_verdict_known("),
             vec![
@@ -294,6 +294,7 @@ mod one_place_tests {
                 RULE.to_string(),
                 "crates/linggen-engine/src/live.rs".to_string(),
                 "src/server/chat/light.rs".to_string(),
+                "src/server/welcome.rs".to_string(),
             ],
             "a new asker of the verdict: add it here once it is looked at"
         );
