@@ -1092,6 +1092,11 @@ impl AgentEngine {
         manager.is_run_cancelled(run_id).await
     }
 
+    /// The name the running agent's events and rows carry.
+    pub(crate) fn agent_name(&self) -> String {
+        self.agent_id.clone().unwrap_or_else(|| "unknown".to_string())
+    }
+
     pub(crate) fn outbound_target(&self) -> String {
         self.parent_agent_id
             .clone()

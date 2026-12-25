@@ -997,23 +997,9 @@ mod tests {
     #[test]
     fn user_words_keeps_what_the_person_typed_newest_last() {
         let msg = |from: &str, content: &str, obs: bool| crate::state_fs::sessions::ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: "a".into(),
-            from_id: from.into(),
-            to_id: "a".into(),
-            content: content.into(),
             timestamp: 0,
             is_observation: obs,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..crate::state_fs::sessions::ChatMsg::new("a", from, "a", content)
         };
         let mut history = vec![
             msg("user", "[HIDDEN] [scene] opened", false),
@@ -1054,23 +1040,9 @@ mod tests {
         Arc::get_mut(&mut manager).expect("a fresh manager").global_sessions =
             crate::state_fs::SessionStore::leaked(dir.path().join("sessions"));
         let row = |from: &str, content: &str, obs: bool| crate::state_fs::sessions::ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: "ling".into(),
-            from_id: from.into(),
-            to_id: "ling".into(),
-            content: content.into(),
             timestamp: 0,
             is_observation: obs,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..crate::state_fs::sessions::ChatMsg::new("ling", from, "ling", content)
         };
         for msg in [
             row("user", "hello", false),

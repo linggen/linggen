@@ -350,23 +350,8 @@ pub(crate) fn commit_compaction(
     };
     let timestamp = rows.get(cut).map(|r| r.timestamp).unwrap_or(0);
     let row = ChatMsg {
-        run_id: None,
-        via: None,
-        via_note: None,
-        agent_id: agent_id.to_string(),
-        from_id: COMPACTION_SENDER.to_string(),
-        to_id: "user".to_string(),
-        content: summary,
         timestamp,
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
-        place: None,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new(agent_id.to_string(), COMPACTION_SENDER, "user", summary)
     };
     rows = with_summary(rows, cut, row);
     // The summary sits at `cut`. Only the tail after it is shortened; the
@@ -381,23 +366,8 @@ mod tests {
 
     fn row(from: &str, content: &str) -> ChatMsg {
         ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: "ling".into(),
-            from_id: from.into(),
-            to_id: "user".into(),
-            content: content.into(),
             timestamp: 0,
-            is_observation: false,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("ling", from, "user", content)
         }
     }
 

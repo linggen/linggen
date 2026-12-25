@@ -99,6 +99,7 @@ use streaming::{can_parallel_tool, has_write_path_conflicts};
 use types::{CutAt, KickoffTurn, LoopControl, LoopState, ParsedToolCall, ToolUse};
 
 use crate::message::ChatMessage;
+use crate::state_fs::sessions::ChatMsg;
 use anyhow::Result;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
@@ -213,31 +214,10 @@ impl AgentEngine {
             return false;
         };
         if self.tools.get_manager().is_some() {
-            let agent_id = self
-                .agent_id
-                .clone()
-                .unwrap_or_else(|| "unknown".to_string());
+            let agent_id = self.agent_name();
             self.save_row(
                 session_id,
-                crate::state_fs::sessions::ChatMsg {
-                    run_id: None,
-                    via: None,
-                    via_note: None,
-                    agent_id: agent_id.clone(),
-                    from_id: "user".to_string(),
-                    to_id: agent_id,
-                    content: next.clone(),
-                    timestamp: crate::util::now_ts_secs(),
-                    is_observation: false,
-                    client_id: None,
-                    failed: false,
-                    images: Vec::new(),
-                    place: None,
-                    heard: false,
-                    side: None,
-                    offers: Vec::new(),
-                    card: None,
-                },
+                ChatMsg::new(&agent_id, "user", &agent_id, &next),
             )
             .await;
             self.emit(crate::engine::agent::AgentEvent::StateUpdated)
@@ -416,10 +396,7 @@ impl AgentEngine {
         if self.tools.get_manager().is_none() {
             return;
         }
-        let agent_id = self
-            .agent_id
-            .clone()
-            .unwrap_or_else(|| "unknown".to_string());
+        let agent_id = self.agent_name();
         self.emit(crate::engine::agent::AgentEvent::AgentStatus {
             agent_id,
             status: "working".to_string(),
@@ -485,30 +462,12 @@ impl AgentEngine {
         // observation, which then re-renders on every chat reload.
         if self.tools.get_manager().is_some() {
             if self.tools.builtins.delegation_depth() == 0 && !self.task_unkept {
-                let aid = self
-                    .agent_id
-                    .clone()
-                    .unwrap_or_else(|| "unknown".to_string());
+                let aid = self.agent_name();
                 self.save_row(
                     session_id,
-                    crate::state_fs::sessions::ChatMsg {
-                        run_id: None,
-                        via: None,
-                        via_note: None,
-                        agent_id: aid.clone(),
-                        from_id: "system".to_string(),
-                        to_id: aid,
-                        content: format!("Starting autonomous loop for task: {}", task),
-                        timestamp: crate::util::now_ts_secs(),
+                    ChatMsg {
                         is_observation: true,
-                        client_id: None,
-                        failed: false,
-                        images: Vec::new(),
-                        place: None,
-                        heard: false,
-                        side: None,
-                        offers: Vec::new(),
-                        card: None,
+                        ..ChatMsg::new(&aid, "system", &aid, format!("Starting autonomous loop for task: {}", task))
                     },
                 )
                 .await;
@@ -657,10 +616,7 @@ impl AgentEngine {
             }
 
             if self.tools.get_manager().is_some() {
-                let agent_id = self
-                    .agent_id
-                    .clone()
-                    .unwrap_or_else(|| "unknown".to_string());
+                let agent_id = self.agent_name();
                 self.emit(crate::engine::agent::AgentEvent::AgentStatus {
                     agent_id,
                     status: "thinking".to_string(),
@@ -811,10 +767,7 @@ impl AgentEngine {
                     // An engine-written text is no more shown live in a held
                     // turn than any other (`reply_held`).
                     if self.tools.get_manager().is_some() && !self.reply_held {
-                        let agent_id = self
-                            .agent_id
-                            .clone()
-                            .unwrap_or_else(|| "unknown".to_string());
+                        let agent_id = self.agent_name();
                         self.emit(crate::engine::agent::AgentEvent::TextSegment {
                             agent_id,
                             text: msg.clone(),
@@ -929,10 +882,7 @@ impl AgentEngine {
                     // Pure conversational text — emit as a complete block (a
                     // held reply is the caller's to show).
                     if self.tools.get_manager().is_some() && !self.reply_held {
-                        let agent_id = self
-                            .agent_id
-                            .clone()
-                            .unwrap_or_else(|| "unknown".to_string());
+                        let agent_id = self.agent_name();
                         self.emit(crate::engine::agent::AgentEvent::TextSegment {
                             agent_id: agent_id.clone(),
                             text: raw.clone(),

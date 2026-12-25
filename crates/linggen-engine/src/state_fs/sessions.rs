@@ -468,6 +468,36 @@ pub struct ChatMsg {
 pub use super::row_author::COMPACTION_SENDER;
 
 impl ChatMsg {
+    /// A row written now, with none of the marks a row may carry: what every
+    /// writer starts from (`ChatMsg { failed: true, ..ChatMsg::new(…) }`), so
+    /// a new mark is given its "none" here alone.
+    pub fn new(
+        agent_id: impl Into<String>,
+        from_id: impl Into<String>,
+        to_id: impl Into<String>,
+        content: impl Into<String>,
+    ) -> Self {
+        Self {
+            agent_id: agent_id.into(),
+            from_id: from_id.into(),
+            to_id: to_id.into(),
+            content: content.into(),
+            timestamp: crate::util::now_ts_secs(),
+            is_observation: false,
+            client_id: None,
+            failed: false,
+            via: None,
+            via_note: None,
+            images: Vec::new(),
+            run_id: None,
+            place: None,
+            heard: false,
+            side: None,
+            offers: Vec::new(),
+            card: None,
+        }
+    }
+
     /// The side of Ling that wrote this row: the one reader of `side`.
     pub fn side(&self) -> super::side::Side {
         super::side::Side::of_row(self.side)
@@ -1491,42 +1521,12 @@ mod tests {
         store.add_session(&meta).unwrap();
 
         let msg1 = ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: "ling".into(),
-            from_id: "user".into(),
-            to_id: "ling".into(),
-            content: "Hello".into(),
             timestamp: 1000,
-            is_observation: false,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("ling", "user", "ling", "Hello")
         };
         let msg2 = ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: "ling".into(),
-            from_id: "ling".into(),
-            to_id: "user".into(),
-            content: "Hi there".into(),
             timestamp: 1001,
-            is_observation: false,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("ling", "ling", "user", "Hi there")
         };
         store.add_chat_message("s1", &msg1).unwrap();
         store.add_chat_message("s1", &msg2).unwrap();
@@ -1542,23 +1542,9 @@ mod tests {
     #[test]
     fn a_rows_client_id_round_trips_and_is_optional() {
         let row = |client_id: Option<&str>| ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: "yinyue".into(),
-            from_id: "user".into(),
-            to_id: "yinyue".into(),
-            content: "wish me luck".into(),
             timestamp: 1000,
-            is_observation: false,
             client_id: client_id.map(str::to_string),
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("yinyue", "user", "yinyue", "wish me luck")
         };
         let kept = serde_json::to_string(&row(Some("c-1-ab"))).unwrap();
         let back: ChatMsg = serde_json::from_str(&kept).unwrap();
@@ -1608,23 +1594,8 @@ mod tests {
             .add_chat_message(
                 "s1",
                 &ChatMsg {
-                    run_id: None,
-                    via: None,
-                    via_note: None,
-                    agent_id: "ling".into(),
-                    from_id: "user".into(),
-                    to_id: "ling".into(),
-                    content: "for ling".into(),
                     timestamp: 1000,
-                    is_observation: false,
-                    client_id: None,
-                    failed: false,
-                    images: Vec::new(),
-                    place: None,
-                    heard: false,
-                    side: None,
-                    offers: Vec::new(),
-                    card: None,
+                    ..ChatMsg::new("ling", "user", "ling", "for ling")
                 },
             )
             .unwrap();
@@ -1632,23 +1603,8 @@ mod tests {
             .add_chat_message(
                 "s1",
                 &ChatMsg {
-                    run_id: None,
-                    via: None,
-                    via_note: None,
-                    agent_id: "coder".into(),
-                    from_id: "user".into(),
-                    to_id: "coder".into(),
-                    content: "for coder".into(),
                     timestamp: 1001,
-                    is_observation: false,
-                    client_id: None,
-                    failed: false,
-                    images: Vec::new(),
-                    place: None,
-                    heard: false,
-                    side: None,
-                    offers: Vec::new(),
-                    card: None,
+                    ..ChatMsg::new("coder", "user", "coder", "for coder")
                 },
             )
             .unwrap();
@@ -1695,23 +1651,8 @@ mod tests {
             .add_chat_message(
                 "s1",
                 &ChatMsg {
-                    run_id: None,
-                    via: None,
-                    via_note: None,
-                    agent_id: "ling".into(),
-                    from_id: "user".into(),
-                    to_id: "ling".into(),
-                    content: "hello".into(),
                     timestamp: 1000,
-                    is_observation: false,
-                    client_id: None,
-                    failed: false,
-                    images: Vec::new(),
-                    place: None,
-                    heard: false,
-                    side: None,
-                    offers: Vec::new(),
-                    card: None,
+                    ..ChatMsg::new("ling", "user", "ling", "hello")
                 },
             )
             .unwrap();
@@ -1756,23 +1697,8 @@ mod tests {
             .add_chat_message(
                 "s1",
                 &ChatMsg {
-                    run_id: None,
-                    via: None,
-                    via_note: None,
-                    agent_id: "ling".into(),
-                    from_id: "user".into(),
-                    to_id: "ling".into(),
-                    content: "hello".into(),
                     timestamp: 1000,
-                    is_observation: false,
-                    client_id: None,
-                    failed: false,
-                    images: Vec::new(),
-                    place: None,
-                    heard: false,
-                    side: None,
-                    offers: Vec::new(),
-                    card: None,
+                    ..ChatMsg::new("ling", "user", "ling", "hello")
                 },
             )
             .unwrap();
@@ -1879,23 +1805,8 @@ mod tests {
             .add_chat_message(
                 "auto-created",
                 &ChatMsg {
-                    run_id: None,
-                    via: None,
-                    via_note: None,
-                    agent_id: "ling".into(),
-                    from_id: "user".into(),
-                    to_id: "ling".into(),
-                    content: "hello".into(),
                     timestamp: 1000,
-                    is_observation: false,
-                    client_id: None,
-                    failed: false,
-                    images: Vec::new(),
-                    place: None,
-                    heard: false,
-                    side: None,
-                    offers: Vec::new(),
-                    card: None,
+                    ..ChatMsg::new("ling", "user", "ling", "hello")
                 },
             )
             .unwrap();

@@ -790,10 +790,7 @@ impl AgentEngine {
         actual: &str,
         reason: FallbackReason,
     ) {
-        let agent_id = self
-            .agent_id
-            .clone()
-            .unwrap_or_else(|| "unknown".to_string());
+        let agent_id = self.agent_name();
         self.emit(crate::engine::agent::AgentEvent::ModelFallback {
             agent_id,
             // The names are the model picker's (`ModelManager::display_name`).
@@ -814,10 +811,7 @@ impl AgentEngine {
         &self,
         progress_rx: &mut tokio::sync::mpsc::UnboundedReceiver<(String, String, String)>,
     ) {
-        let agent_id = self
-            .agent_id
-            .clone()
-            .unwrap_or_else(|| "unknown".to_string());
+        let agent_id = self.agent_name();
         while let Ok((tool, stream, line)) = progress_rx.try_recv() {
             self.emit(crate::engine::agent::AgentEvent::ToolProgress {
                 agent_id: agent_id.clone(),

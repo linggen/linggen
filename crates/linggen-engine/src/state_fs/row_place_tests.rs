@@ -6,23 +6,8 @@ use super::turn_place::{TurnPlace, HOME_KEY};
 
 fn row(content: &str) -> ChatMsg {
     ChatMsg {
-        agent_id: "ling".into(),
-        from_id: "user".into(),
-        to_id: "ling".into(),
-        content: content.into(),
         timestamp: 1000,
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        via: None,
-        via_note: None,
-        images: Vec::new(),
-        run_id: None,
-        place: None,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new("ling", "user", "ling", content)
     }
 }
 

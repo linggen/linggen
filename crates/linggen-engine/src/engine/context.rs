@@ -1,5 +1,6 @@
 use super::types::*;
 use crate::message::ChatMessage;
+use crate::state_fs::sessions::ChatMsg;
 use futures_util::StreamExt;
 
 // ---------------------------------------------------------------------------
@@ -102,10 +103,7 @@ impl AgentEngine {
         session_id: Option<&str>,
     ) -> anyhow::Result<()> {
         if self.tools.get_manager().is_some() {
-            let aid = self
-                .agent_id
-                .clone()
-                .unwrap_or_else(|| "unknown".to_string());
+            let aid = self.agent_name();
             // Subagents share the parent's `session_id`, so a raw write
             // would dump every subagent's tool observations into the
             // parent's messages.jsonl — those then leak back into the
@@ -118,24 +116,11 @@ impl AgentEngine {
             }
             self.save_row(
                 session_id,
-                crate::state_fs::sessions::ChatMsg {
-                    run_id: None,
-                    via: None,
-                    via_note: None,
-                    agent_id: aid.clone(),
-                    from_id: "system".to_string(),
-                    to_id: aid,
-                    content: format!("Tool {}: {}", tool, rendered),
-                    timestamp: crate::util::now_ts_secs(),
+                ChatMsg {
                     is_observation: true,
-                    client_id: None,
                     failed,
-                    images: Vec::new(),
-                    place: None,
-                    heard: false,
-                    side: None,
-                    offers: Vec::new(),
                     card,
+                    ..ChatMsg::new(&aid, "system", &aid, format!("Tool {}: {}", tool, rendered))
                 },
             )
             .await;
@@ -154,10 +139,7 @@ impl AgentEngine {
         if text.is_empty() || self.plan_mode || self.reply_held {
             return;
         }
-        let agent_id = self
-            .agent_id
-            .clone()
-            .unwrap_or_else(|| "unknown".to_string());
+        let agent_id = self.agent_name();
         self.emit(crate::engine::agent::AgentEvent::TextSegment {
             agent_id: agent_id.clone(),
             text: text.clone(),
@@ -182,25 +164,7 @@ impl AgentEngine {
         self.keep_answer_pictures(session_id, &text).await;
         self.save_row(
             session_id,
-            crate::state_fs::sessions::ChatMsg {
-                run_id: None,
-                via: None,
-                via_note: None,
-                agent_id: agent_id.clone(),
-                from_id: agent_id,
-                to_id: self.outbound_target(),
-                content: text,
-                timestamp: crate::util::now_ts_secs(),
-                is_observation: false,
-                client_id: None,
-                failed: false,
-                images: Vec::new(),
-                place: None,
-                heard: false,
-                side: None,
-                offers: Vec::new(),
-                card: None,
-            },
+            ChatMsg::new(&agent_id, &agent_id, self.outbound_target(), text),
         )
         .await;
     }
@@ -216,10 +180,7 @@ impl AgentEngine {
             return Ok(());
         }
         if let Some(manager) = self.tools.get_manager() {
-            let agent_id = self
-                .agent_id
-                .clone()
-                .unwrap_or_else(|| "unknown".to_string());
+            let agent_id = self.agent_name();
             // A speaker label is metadata, never part of the words: a model
             // that saw `[Yinyue]: …` lines may echo the habit.
             let mut known = vec![agent_id.clone(), "user".to_string()];
@@ -262,25 +223,7 @@ impl AgentEngine {
                 self.keep_answer_pictures(session_id, content).await;
                 self.save_row(
                     session_id,
-                    crate::state_fs::sessions::ChatMsg {
-                        run_id: None,
-                        via: None,
-                        via_note: None,
-                        agent_id: agent_id.clone(),
-                        from_id: agent_id.clone(),
-                        to_id: target,
-                        content: content.to_string(),
-                        timestamp: crate::util::now_ts_secs(),
-                        is_observation: false,
-                        client_id: None,
-                        failed: false,
-                        images: Vec::new(),
-                        place: None,
-                        heard: false,
-                        side: None,
-                        offers: Vec::new(),
-                        card: None,
-                    },
+                    ChatMsg::new(&agent_id, &agent_id, target, content),
                 )
                 .await;
 
@@ -475,10 +418,7 @@ impl AgentEngine {
             _ => (None, None),
         };
         self.emit(crate::engine::agent::AgentEvent::ContextUsage {
-            agent_id: self
-                .agent_id
-                .clone()
-                .unwrap_or_else(|| "unknown".to_string()),
+            agent_id: self.agent_name(),
             stage: stage.to_string(),
             message_count: messages.len(),
             char_count: Self::estimate_chars_for_messages(messages),
