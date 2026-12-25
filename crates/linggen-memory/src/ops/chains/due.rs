@@ -1,7 +1,7 @@
 //! Review scan: the long-term rows the dream looks at again.
 //!
 //! Every long-term row comes round (`rows` is every one but those that wait
-//! for the solve, `settle::review_scan`): those that read as true for a
+//! for the solve, `settle::scanned`): those that read as true for a
 //! period first — a plan, a price, a version — then the rest, each the
 //! longest untouched first (`updated_at`, else `created_at`). It is a
 //! worklist, never a verdict: the dream reads the evidence and rules.

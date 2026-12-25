@@ -1,8 +1,7 @@
 //! Standard response envelope — every handler returns `{ok, data}` on
 //! success or `{ok:false, error, code}` on failure.
 //!
-//! The shape is the spec's HTTP dispatch contract (see
-//! `../../linggen/doc/memory-spec.md`, § HTTP dispatch contract). Keeping
+//! One shape for every HTTP answer. Keeping
 //! it uniform lets Linggen's dispatcher parse every provider the same way.
 
 use axum::http::StatusCode;

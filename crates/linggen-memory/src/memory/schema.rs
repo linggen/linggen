@@ -94,7 +94,7 @@ pub fn build_schema() -> Arc<Schema> {
         Field::new("account_id", DataType::Utf8, true),
         Field::new("account_name", DataType::Utf8, true),
         // The one-line summary the index shows (2026-10-04,
-        // doc/scope-index-spec.md; `index`). A v1 store names it `hook`
+        // doc/memory-spec.md § Scope & index; `index`). A v1 store names it `hook`
         // (see [`LEGACY_RENAMES`]).
         Field::new("summary", DataType::Utf8, true),
         // `recalled` (2026-11-25, `memory::expiry`): handed to a model. NULL

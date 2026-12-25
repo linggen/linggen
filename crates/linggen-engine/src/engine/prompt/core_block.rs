@@ -5,7 +5,7 @@
 //! `linggen-memory/doc/scope-index-spec.md`). Everything else surfaces by
 //! subject through per-turn recall.
 //!
-//! Per `doc/memory-spec.md` §1/§2 the core tier lives as rows in the
+//! Per `doc/memory-spec.md` § Tiers, the core tier lives as rows in the
 //! `semantic` LanceDB table, not as files on disk. The engine reads
 //! them in-process from the store it hosts (`memory_host`) — the same
 //! store every memory surface reads, reached here as a program rather

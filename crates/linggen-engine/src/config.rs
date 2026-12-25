@@ -442,7 +442,8 @@ pub struct AgentConfig {
     pub compact_instructions: Option<String>,
     /// Episodic-memory retention in days. Episodic rows past this age are
     /// terminally decided by the user-triggered `dream` mission, then swept
-    /// by the evict backstop. Default 7. See `memory-spec.md` §2.
+    /// by the evict backstop. Not read since memory keeps its own setting
+    /// (`ling_mem` `ops/config.rs`; `memory-spec.md` § Expiry).
     #[serde(default = "default_episodic_ttl_days")]
     pub episodic_ttl_days: u64,
 
