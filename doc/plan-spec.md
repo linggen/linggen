@@ -9,122 +9,110 @@ guide: |
 
 # Plan Spec
 
-Redesign of the plan feature, aligned with Claude Code. Separates planning (read-only research) from execution, with user approval gates. Multi-model compatible.
+Plan mode separates research from the work, with the person's yes between
+them. It follows Claude Code and works with any model.
 
-**Plan mode is only for work that will change things** — writing code, writing docs, editing config or files. Questions, research, comparisons, recommendations, shopping and advice change nothing: they are answered directly, never planned.
+**Plan mode is only for work that will change things**: code, docs, config or
+files. Questions, research, comparisons, shopping and advice change nothing;
+they are answered directly, never planned.
 
-**When to plan — as Claude Code does.** The model enters plan mode on its own before non-trivial implementation work: a new feature, a change to existing behavior, several valid approaches, an architectural choice, edits likely to touch more than two or three files, or unclear requirements. It skips plan mode for simple work: a few-line fix, one function with clear requirements, or a task the person has spelled out in detail. The prompt sections and the `EnterPlanMode` / `UpdatePlan` tool descriptions state these rules.
+**When to plan.** The model enters plan mode by itself before non-trivial
+work: a new feature, a change to existing behavior, several valid approaches,
+an architectural choice, edits to more than two or three files, or unclear
+requirements. It skips it for a few-line fix, one function with clear
+requirements, or a task the person spelled out.
 
 ## Related docs
 
-- `agentic-loop.md`: kernel loop, termination.
-- `agent-spec.md`: syscall interface, permissions.
+- `agentic-loop.md`: the loop and how a turn ends.
+- `agent-spec.md`: tools and permissions.
 - `session.md` § Event categories: how the engine reports turn activity.
-- `storage-spec.md`: session message persistence.
+- `storage-spec.md`: message persistence.
 
 ## Design principles
 
-1. **Enforce at infrastructure, not model level.** Remove tools from the API call — don't trust the model to not call them.
-2. **Plans are free-form markdown, not structured JSON.** Any model can write text. No JSON parsing for plan creation.
-3. **Progress tracking is separate from planning.** `update_plan` is for execution-time task tracking, decoupled from plan mode.
-4. **Session-inlined persistence.** Plans are stored as JSON messages in the session's `messages.jsonl`. No separate plan files — the session is the single source of truth. Context compaction handles token cost; compaction is skipped during plan execution.
-5. **Short, self-contained plans.** Claude Code style: one recommended approach, a sentence or two of context, the files to change and functions to reuse, short numbered steps under a Steps heading, and a Verification section. No code listings or line numbers by default; real paths and names so the plan still works after the context is cleared.
-6. **Unified flow.** No `PlanOrigin` enum — all plans use the same approval flow. Plan mode requires user initiation and approval.
-
-## Changes from previous design
-
-### Dropped
-
-- `PlanOrigin` enum — single unified flow, no `ModelManaged` vs `UserRequested` distinction.
-- Per-session plan persistence to separate files — now inlined in session `messages.jsonl`.
-- Plan auto-resume (`load_latest_plan()`) — session resume replaces it.
-- `plan_file_path` field — removed. No separate plan files.
-- `generate_plan_filename()` — removed. No `~/.linggen/plans/` directory.
-- Sidecar `.meta.json` files — removed.
-- Stale `Planned` → `Executing` auto-promotion — no silent approval bypass.
-- Implicit `ExitPlanMode` on a reply — a plan-mode reply without `ExitPlanMode` was turned into a plan (2026-10-22: a coffee-machine shortlist got Start building / Reject). Now it is an answer.
-- Bash in plan mode — blocked entirely for safety.
-- Task blocked in plan mode — now allowed so the model can delegate research to subagents for complex tasks (keeps main context clean).
-
-### Kept
-
-- `PlanUpdate` events.
-- `update_plan` action for execution-time progress (separate feature).
-- `plan_mode: bool` on engine.
-- Status lifecycle: `Planned` → `Approved` → `Executing` → `Completed`. Also `Planned` → `Rejected`; a run that failed → `Failed`; a run the person stopped → `Planned` again.
-
-### Added
-
-- **`ExitPlanMode` tool** — model calls this when plan is ready, triggers approval.
-- **Reply without `ExitPlanMode` is an answer** — the engine leaves plan mode, drops any unsubmitted draft, and shows and saves the text like any reply. Only `ExitPlanMode` submits a plan (CC-aligned).
-- **Direct plan editing** — user can edit plan markdown before approving (Web UI: inline editor).
-- **Approval UI** — inline: "Start building" / "Reject" / custom feedback. Web UI: approve endpoint with `clear_context` option.
-- **Short plan prompts** — plan-mode prompt asks for a scannable plan: context, files, steps, Verification.
-- **Compaction guard** — context compaction is skipped when plan status is `Approved` or `Executing`, ensuring the model retains full tool-result context during plan execution. A request the provider refuses as too long is compacted all the same (`session.md` § Compaction).
+1. **Enforce in the engine, not by asking the model.** Tools that change
+   things are left out of the call.
+2. **Plans are free-form markdown.** Any model can write text.
+3. **Progress is separate from planning.** `UpdatePlan` tracks work with or
+   without plan mode.
+4. **The session is the single source of truth.** A plan is a message in the
+   session's `messages.jsonl`; there are no plan files.
+5. **Short, self-contained plans.** One recommended approach, a sentence or
+   two of context, the files to change and functions to reuse, numbered steps
+   under a Steps heading, and a Verification section. Real paths and names, no
+   code listings.
+6. **One flow.** Every plan is approved by the person the same way; nothing
+   starts by itself.
 
 ## Lifecycle
 
+`Planned` → `Approved` → `Executing` → `Completed`. Also `Planned` →
+`Rejected`; a run that failed → `Failed`; a run the person stopped → `Planned`
+again.
+
 ### Entry
 
-1. `/plan <task>` command in Web UI (user-initiated).
-2. Model emits `enter_plan_mode` → engine enters plan mode directly and runs the plan dispatch loop.
+The model calls `EnterPlanMode`. Its run ends there and planning runs as a run
+of its own on the same task. A person asks for a plan in words; `/plan <task>`
+reaches the model as such a request.
 
 ### Research phase
 
-Tools available: `Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`, `AskUser`, `ExitPlanMode`, `Task`. `UpdatePlan` is not among them: the steps belong in the plan `ExitPlanMode` submits. A model that calls it anyway is told it is not available while planning, and nothing shows.
+Offered: `Read`, `Glob`, `Grep`, `WebSearch`, `ImageSearch`, `VideoSearch`,
+`WebFetch`, `AskUser`, `Task` and `ExitPlanMode`. `Write`, `Edit`, `Bash`,
+`Skill` and `UpdatePlan` are not. `Task` lets a subagent do the reading, so the
+planner's context stays clean.
 
-Tools blocked (removed from API call): `Write`, `Edit`, `Bash`, `Skill`.
-
-Model researches the codebase (directly or by delegating to a subagent via Task for complex tasks), then writes a self-contained markdown plan and calls `ExitPlanMode`. If the request turns out to change nothing, the model just answers; that reply ends plan mode. Delegation keeps the main agent's context clean — research results stay in the subagent's context, and only the analysis is returned.
+The model writes the plan and calls `ExitPlanMode`. Only that submits a plan. A
+reply without it is an answer: the engine leaves plan mode, drops the draft and
+shows the text. One exception: when a model stops answering mid-plan, the
+engine submits what it had gathered.
 
 ### Approval
 
-On submit the plan's checklist is extracted from its numbered step headings or its Steps list, so the model never writes the steps twice (`ExitPlanMode` still accepts a legacy `items` list, unadvertised). Editing the plan before approval rebuilds the checklist.
+The checklist is taken from the plan's numbered step headings or its Steps
+list, so the model never writes the steps twice.
 
-Inline approval (via AskUser bridge):
-- **Start building** — approves the plan and begins execution.
-- **Reject** — plan discarded.
-- **Custom text** — user types feedback; model refines plan and re-submits.
+The plan card offers **Start building**, **Reject** and **Edit**. Editing the
+markdown rebuilds the checklist. To ask for changes, the person writes an
+ordinary message. The conversation is kept when a plan is approved.
 
-Web UI approval (via `/api/plan/approve`):
-- Passes `clear_context: bool` to choose whether to clear conversation history.
-- Clear context → plan is sole context for execution. Keep context → full conversation retained.
-
-While a plan waits, its agent's background-task ends wait behind it (`background-tasks-spec.md`). A message from the person that does not decide the plan lets them go; the plan card still approves or rejects the plan from the session's history.
+While a plan waits, its agent's background-task ends wait behind it
+(`background-tasks-spec.md`). A message that does not decide the plan lets them
+go; the card still works from the session's history.
 
 ### Execution
 
-Plan text and its checklist are injected into the system prompt. Model executes with full tools and updates the existing checklist with `update_plan` as it goes, one item in progress at a time. Context compaction is skipped during execution to preserve tool-result context.
+The plan and its checklist are in the system prompt. The model works with its
+full tools and updates the checklist with `UpdatePlan`, one item in progress at
+a time. Compaction is skipped while a plan is approved or executing, so the
+model keeps its tool results; a request the provider refuses as too long is
+compacted all the same (`session.md` § Compaction).
 
 ### Completion
 
-When a run ends (typed chat, `agent_run`, a mission) and its plan is executing or approved with every checklist item done, the plan becomes `Completed` and a `PlanUpdate` goes out, so the block reads done. A partial checklist stays open for the next turn. An approved plan's execution also ends `Completed` and rewrites its saved plan message — `Failed` when its run failed, and `Planned` again when the person stopped it, so it can be approved again (a checklist already done stays `Completed`).
-
-A checklist-only plan (`update_plan` with no plan text) shows its checklist as its text, rebuilt on every update; a real plan's text is kept.
+An approved plan's run ends `Completed`, also with items left open; `Failed`
+when it failed; `Planned` again when the person stopped it, so it can be
+approved again. A plan updated in any other run completes when every item is
+done; a partial checklist stays open for the next turn.
 
 ## Progress tracking
 
-`update_plan` remains as an independent feature — not coupled to plan mode. It follows Claude Code's todo rules:
+`UpdatePlan` works without plan mode and drives the task list on screen. It
+follows Claude Code's todo rules:
 
-- **Use** for file-changing work of three or more distinct steps, several tasks given at once, or other non-trivial changes. **Skip** for a single trivial step or a question.
-- Exactly one item in progress; each marked completed the moment it is done, never batched; never completed while tests fail or work is partial — a new item names the blocker.
-- Items are specific; stale ones are removed. Not available while planning.
-- Each item has a title ("Run tests") and an optional **active form** ("Running tests"). While a plan is approved or executing, the in-progress item's active form is the run status line under the chat and its label in the checklist. Plans saved before the active form existed load unchanged.
+- **Use** it for file-changing work of three or more steps, several tasks at
+  once, or other non-trivial changes. **Skip** it for one trivial step or a
+  question.
+- One item in progress. Each is marked done the moment it is done, never while
+  tests fail or work is partial; a new item names the blocker.
+- An item has a title ("Run tests") and may have an **active form** ("Running
+  tests"), shown as the status line while it is in progress.
 
-Drives the task list UI. Both `plan_text` and `items` are optional — the model can update either or both.
+A checklist with no plan text shows the checklist as its text.
 
-## Storage
+## Limits
 
-Plans are persisted as JSON messages in the session's `messages.jsonl`:
-
-```json
-{"type":"plan","plan":{"summary":"...","status":"planned","plan_text":"...","items":[...]}}
-```
-
-No separate plan files. The session is the single source of truth. On reload, the UI parses these messages and renders them as PlanBlock components via `tryRenderSpecialBlock`.
-
-## Model compatibility
-
-A plan is submitted only by `ExitPlanMode`, for every model: a model able to call `EnterPlanMode` can call `ExitPlanMode`. A plan-mode reply without it is an answer. If a model stops responding mid-plan (empty-response streak), the engine still finalizes what it gathered as a plan — a reliability bailout, not a reply.
-
-Future: `capability_tier` config field to fine-tune per-model behavior (e.g., disabling `UpdatePlan` for small models).
+- A subagent's plan is its own, never the session's.
+- A live voice has no plan mode.
