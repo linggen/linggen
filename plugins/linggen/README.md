@@ -74,7 +74,7 @@ It asks that machine to connect; click Allow in Linggen there and the token
 arrives on its own. That writes `~/.linggen/client.json` — where *this* host
 goes looking — probes the address, and mirrors it into Claude Code's
 `settings.json` (and Codex's `config.toml`) so the MCP server follows.
-Another machine's Linggen shows this host the five memory tools; agents and
+Another machine's Linggen shows this host the six memory tools; agents and
 browser control stay with the machine they run on. Restart
 Claude Code afterwards; MCP URLs resolve at startup. Nothing is installed or
 started locally: the hooks speak MCP over HTTP, so there is one store, not two.

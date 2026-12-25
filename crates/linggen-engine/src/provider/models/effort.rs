@@ -9,7 +9,7 @@
 //! 1. the internal turn's own intent (the light turn's "low"), told to no one
 //! 2. the session's choice (`SessionMeta::effort`)
 //! 3. the agent spec's (legacy)
-//! 4. `[uses] chat_effort`, asked for interactive chat only
+//! 4. `[uses.model_effort]`, asked for interactive chat only
 //! 5. the model row's `reasoning_effort` (legacy)
 //! 6. the model's default level ([`default_level`]), sent like any other
 //!
@@ -40,7 +40,7 @@ pub struct EffortAsk<'a> {
     pub forced: Option<&'a str>,
     pub session: Option<&'a str>,
     pub agent: Option<&'a str>,
-    /// `[uses] chat_effort`; the caller passes it for interactive chat only.
+    /// `[uses.model_effort]`; the caller passes it for interactive chat only.
     pub remembered: Option<&'a std::collections::BTreeMap<String, String>>,
 }
 

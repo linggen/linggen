@@ -117,14 +117,14 @@ Apps drop into a folder and run.
 | Thread / Fork | Subagent delegation — concurrent child execution |
 | Syscall | Tool call — built-in tools are the kernel API |
 | Dynamic library | Skill — loaded at runtime, no code changes |
-| Cron job | Mission — scheduled agent / app / script |
-| Driver | Model provider — Ollama, Claude, GPT, Gemini, Bedrock |
+| Cron job | Mission — a scheduled agent run |
+| Driver | Model provider — Linggen Cloud, Claude, GPT, Gemini, Ollama and more |
 | Filesystem | Memory store — LanceDB, hosted by the engine |
 | Process privilege | Permission modes (chat / read / edit / admin) + path scoping |
-| Network share | Rooms — share models with peers over P2P WebRTC |
+| Network share | Rooms — share models with peers over WebRTC (off by default) |
 
 Full table and design principles in [`doc/product-spec.md`](doc/product-spec.md);
-vision and roadmap in [`doc/insight.md`](doc/insight.md).
+why it exists in [`doc/insight.md`](doc/insight.md).
 
 ---
 
@@ -174,7 +174,7 @@ your machine; no VPN, no port forwarding.
 ## Hand work to Linggen from Claude Code or Codex (MCP)
 
 The daemon is one MCP server at `http://127.0.0.1:9527/mcp`, with the
-tools listed in `doc/mcp-spec.md`: memory, agents, browser, apps and notes. Its `agent_run`
+tools listed in `doc/mcp-spec.md`: memory, agents, browser and apps. Its `agent_run`
 tool lets another agent hand a task to a local Linggen agent:
 
 - **A different model does the work.** The Linggen agent runs on whatever you
@@ -234,7 +234,7 @@ Any other MCP client just points at the endpoint. Details in
 
 - [Design docs](doc/) — architecture, specs, internals
 - [Product spec](doc/product-spec.md) — system definition + design principles
-- [Insight](doc/insight.md) — vision, roadmap, problems Linggen solves
+- [Insight](doc/insight.md) — why Linggen exists, the problems it solves
 - [Skill spec](doc/skill-spec.md) — how to write skills
 - [Full docs](https://linggen.dev/docs) — guides and reference
 

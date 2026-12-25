@@ -491,7 +491,7 @@ Claude Code   claude plugin marketplace add linggen/linggen --sparse .claude-plu
 Codex         codex plugin marketplace add linggen/linggen
               codex plugin add linggen@linggen
 Any MCP agent  add http://127.0.0.1:9527/mcp as an MCP server (tools only;
-               another machine's Linggen shows it the five memory tools)
+               another machine's Linggen shows it the six memory tools)
 ```
 
 Linggen (`ling`) is installed on first use (SHA-256 verified) by the

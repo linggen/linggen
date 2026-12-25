@@ -276,7 +276,7 @@ async fn offer_poll_loop(link: &Link, state: Arc<ServerState>) {
             }
             Ok(resp) if resp.status() == 401 || resp.status() == 403 => {
                 warn!(
-                    "Relay auth rejected ({}). Re-run `ling login` to fix. Stopping relay.",
+                    "Relay auth rejected ({}). Run `ling account login` to fix. Stopping relay.",
                     resp.status()
                 );
                 if resp.status() == 401 {

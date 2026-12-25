@@ -171,7 +171,7 @@ pub struct SessionMeta {
     pub model_fallback: Option<bool>,
     /// How much this conversation thinks, for every member and whatever
     /// model answers: a value the model offers (`ModelManager::effort_choices`).
-    /// None: inherit the chat default (`[uses] chat_effort`). Kept even when
+    /// None: inherit the chat default (`[uses.model_effort]`). Kept even when
     /// a later model lacks the value; that call goes to the provider's default
     /// (`provider::models::effort`, the one resolver).
     #[serde(default, skip_serializing_if = "Option::is_none")]
