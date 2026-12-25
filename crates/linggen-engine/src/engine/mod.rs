@@ -130,6 +130,28 @@ Edit).]"
 /// limit.
 const MAX_CUT_REPLIES: usize = 3;
 
+/// The steps of one run: how many it took, and how many it may.
+struct Steps {
+    taken: usize,
+    limit: usize,
+}
+
+impl Steps {
+    /// Something new came in: there is a step left to answer it with.
+    fn leave_one(&mut self) {
+        self.taken = self.taken.min(self.limit.saturating_sub(1));
+    }
+}
+
+/// What a reply that calls no tool leaves the loop to do
+/// ([`AgentEngine::after_reply`]).
+enum AfterReply {
+    GoOn,
+    Over,
+    /// The closing question ended the run (a cancel on the way).
+    Exit(AgentOutcome),
+}
+
 impl AgentEngine {
     /// Convert native ParsedToolCalls into calls for dispatch, each with
     /// its own id. "Done" calls are filtered out — the loop stops when no
@@ -581,21 +603,20 @@ impl AgentEngine {
         self.last_ask_answered = false;
         let log_run = self.run_id.clone().unwrap_or_else(|| "root".to_string());
 
-        let mut iterations = 0;
         let mut cut_streak = 0;
-        let step_limit = self.step_limit();
+        let mut steps = Steps { taken: 0, limit: self.step_limit() };
         loop {
-            if iterations >= step_limit {
+            if steps.taken >= steps.limit {
                 if self
                     .close_or_receive_run_messages(&mut state.messages, None)
                     .await
                 {
-                    iterations = step_limit.saturating_sub(1);
+                    steps.leave_one();
                 } else {
                     break;
                 }
             }
-            iterations += 1;
+            steps.taken += 1;
             if let (Some(manager), Some(run)) = (self.tools.get_manager(), self.run_id.as_deref()) {
                 for message in manager.drain_run_messages(run) {
                     self.push_tracked_message(
@@ -616,16 +637,7 @@ impl AgentEngine {
             }
 
             if self.tools.get_manager().is_some() {
-                let agent_id = self.agent_name();
-                self.emit(crate::engine::agent::AgentEvent::AgentStatus {
-                    agent_id,
-                    status: "thinking".to_string(),
-                    detail: Some(format!("Thinking ({})", self.model_id)),
-                    parent_id: self.parent_agent_id.clone(),
-                    run_id: self.run_id.clone(),
-                    parent_run_id: self.parent_run_id.clone(),
-                })
-                .await;
+                self.emit_thinking().await;
             }
 
             // Skip compaction while executing an approved plan — the model
@@ -823,30 +835,15 @@ impl AgentEngine {
                     self.keep_last_reply(&raw);
                     let done_ids: Vec<String> =
                         native_tool_calls.iter().map(|tc| tc.id.clone()).collect();
-                    match self
-                        .try_closing_ask(state, session_id, &raw, true, &done_ids)
-                        .await?
-                    {
-                        ClosingAsk::Answered => continue,
-                        ClosingAsk::Exit(outcome) => return Ok(outcome),
-                        ClosingAsk::Unanswered => {
+                    let ask = Some((true, done_ids.as_slice()));
+                    match self.after_reply(state, session_id, &raw, ask, None, &mut steps).await? {
+                        AfterReply::GoOn => continue,
+                        AfterReply::Exit(outcome) => return Ok(outcome),
+                        AfterReply::Over => {
                             self.active_skill.clear();
                             return Ok(AgentOutcome::None);
                         }
-                        ClosingAsk::NotNeeded => {}
                     }
-                    if self.try_drain_kickoff(state, session_id, &raw).await {
-                        continue;
-                    }
-                    if self
-                        .close_or_receive_run_messages(&mut state.messages, None)
-                        .await
-                    {
-                        iterations = iterations.min(step_limit.saturating_sub(1));
-                        continue;
-                    }
-                    self.active_skill.clear();
-                    return Ok(AgentOutcome::None);
                 }
 
                 state.invalid_json_streak = 0;
@@ -906,30 +903,15 @@ impl AgentEngine {
                     self.chat_history
                         .push(ChatMessage::new("assistant", raw.clone()));
                     self.keep_last_reply(&raw);
-                    match self
-                        .try_closing_ask(state, session_id, &raw, true, &[])
-                        .await?
-                    {
-                        ClosingAsk::Answered => continue,
-                        ClosingAsk::Exit(outcome) => return Ok(outcome),
-                        ClosingAsk::Unanswered => {
+                    let ask = Some((true, &[][..]));
+                    match self.after_reply(state, session_id, &raw, ask, Some(&raw), &mut steps).await? {
+                        AfterReply::GoOn => continue,
+                        AfterReply::Exit(outcome) => return Ok(outcome),
+                        AfterReply::Over => {
                             self.active_skill.clear();
                             return Ok(AgentOutcome::None);
                         }
-                        ClosingAsk::NotNeeded => {}
                     }
-                    if self.try_drain_kickoff(state, session_id, &raw).await {
-                        continue;
-                    }
-                    if self
-                        .close_or_receive_run_messages(&mut state.messages, Some(&raw))
-                        .await
-                    {
-                        iterations = iterations.min(step_limit.saturating_sub(1));
-                        continue;
-                    }
-                    self.active_skill.clear();
-                    return Ok(AgentOutcome::None);
                 }
                 // Fall through to legacy JSON action parser
             }
@@ -983,26 +965,12 @@ impl AgentEngine {
                         if self.reply_held {
                             self.keep_last_reply(&raw);
                         }
-                        match self
-                            .try_closing_ask(state, session_id, &raw, native_tools.is_some(), &[])
-                            .await?
-                        {
-                            ClosingAsk::Answered => continue,
-                            ClosingAsk::Exit(outcome) => return Ok(outcome),
-                            ClosingAsk::Unanswered => return Ok(AgentOutcome::None),
-                            ClosingAsk::NotNeeded => {}
+                        let ask = Some((native_tools.is_some(), &[][..]));
+                        match self.after_reply(state, session_id, &raw, ask, Some(&raw), &mut steps).await? {
+                            AfterReply::GoOn => continue,
+                            AfterReply::Exit(outcome) => return Ok(outcome),
+                            AfterReply::Over => return Ok(AgentOutcome::None),
                         }
-                        if self.try_drain_kickoff(state, session_id, &raw).await {
-                            continue;
-                        }
-                        if self
-                            .close_or_receive_run_messages(&mut state.messages, Some(&raw))
-                            .await
-                        {
-                            iterations = iterations.min(step_limit.saturating_sub(1));
-                            continue;
-                        }
-                        return Ok(AgentOutcome::None);
                     }
                     // Either malformed JSON or short/incomplete plain text — nudge.
                     state.invalid_json_streak += 1;
@@ -1016,18 +984,14 @@ impl AgentEngine {
                             )
                         };
                         let _ = self.persist_assistant_message(&message, session_id).await;
-                        if self.try_drain_kickoff(state, session_id, &message).await {
-                            continue;
+                        match self.after_reply(state, session_id, &message, None, Some(&message), &mut steps).await? {
+                            AfterReply::GoOn => continue,
+                            AfterReply::Exit(outcome) => return Ok(outcome),
+                            AfterReply::Over => {
+                                self.active_skill.clear();
+                                return Ok(AgentOutcome::None);
+                            }
                         }
-                        if self
-                            .close_or_receive_run_messages(&mut state.messages, Some(&message))
-                            .await
-                        {
-                            iterations = iterations.min(step_limit.saturating_sub(1));
-                            continue;
-                        }
-                        self.active_skill.clear();
-                        return Ok(AgentOutcome::None);
                     }
                     let nudge =
                         self.tool_result_msg(self.prompt_store.render_or_fallback(
@@ -1059,8 +1023,41 @@ impl AgentEngine {
             }
         }
 
-        self.emit_loop_limit_bailout(step_limit, session_id).await;
+        self.emit_loop_limit_bailout(steps.limit, session_id).await;
         Ok(AgentOutcome::None)
+    }
+
+    /// A reply that calls no tool is kept: whether the turn is over with it.
+    /// The question a tool left for the end of the turn comes first (`ask`:
+    /// whether the model calls tools natively, and the ids of the calls this
+    /// reply made; `None` when it is not to be asked), then the next kickoff
+    /// message, then what was sent to the run meanwhile. `kept` is the reply
+    /// as those last ones find it in the talk, when it is not there yet.
+    async fn after_reply(
+        &mut self,
+        state: &mut LoopState,
+        session_id: Option<&str>,
+        reply: &str,
+        ask: Option<(bool, &[String])>,
+        kept: Option<&str>,
+        steps: &mut Steps,
+    ) -> Result<AfterReply> {
+        if let Some((native, done_ids)) = ask {
+            match self.try_closing_ask(state, session_id, reply, native, done_ids).await? {
+                ClosingAsk::Answered => return Ok(AfterReply::GoOn),
+                ClosingAsk::Exit(outcome) => return Ok(AfterReply::Exit(outcome)),
+                ClosingAsk::Unanswered => return Ok(AfterReply::Over),
+                ClosingAsk::NotNeeded => {}
+            }
+        }
+        if self.try_drain_kickoff(state, session_id, reply).await {
+            return Ok(AfterReply::GoOn);
+        }
+        if self.close_or_receive_run_messages(&mut state.messages, kept).await {
+            steps.leave_one();
+            return Ok(AfterReply::GoOn);
+        }
+        Ok(AfterReply::Over)
     }
 
     /// The loop would end. A delegated run whose own background work still

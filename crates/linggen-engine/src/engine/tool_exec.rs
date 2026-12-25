@@ -1578,15 +1578,7 @@ impl AgentEngine {
                     .await;
                     self.emit(crate::engine::agent::AgentEvent::StateUpdated)
                         .await;
-                    self.emit(crate::engine::agent::AgentEvent::AgentStatus {
-                        agent_id,
-                        status: "thinking".to_string(),
-                        detail: Some(format!("Thinking ({})", self.model_id)),
-                        parent_id: self.parent_agent_id.clone(),
-                        run_id: self.run_id.clone(),
-                        parent_run_id: self.parent_run_id.clone(),
-                    })
-                    .await;
+                    self.emit_thinking().await;
                 }
 
                 // For file mutations, emit a brief user-visible summary line.
@@ -1721,15 +1713,7 @@ impl AgentEngine {
                         parent_run_id: self.parent_run_id.clone(),
                     })
                     .await;
-                    self.emit(crate::engine::agent::AgentEvent::AgentStatus {
-                        agent_id,
-                        status: "thinking".to_string(),
-                        detail: Some(format!("Thinking ({})", self.model_id)),
-                        parent_id: self.parent_agent_id.clone(),
-                        run_id: self.run_id.clone(),
-                        parent_run_id: self.parent_run_id.clone(),
-                    })
-                    .await;
+                    self.emit_thinking().await;
                 }
                 let err_content = self.prompt_store.render_or_fallback(
                     crate::prompts::keys::TOOL_EXEC_FAILED,

@@ -1097,6 +1097,19 @@ impl AgentEngine {
         self.agent_id.clone().unwrap_or_else(|| "unknown".to_string())
     }
 
+    /// The status line says the model is at work again.
+    pub(crate) async fn emit_thinking(&self) {
+        self.emit(crate::engine::agent::AgentEvent::AgentStatus {
+            agent_id: self.agent_name(),
+            status: "thinking".to_string(),
+            detail: Some(format!("Thinking ({})", self.model_id)),
+            parent_id: self.parent_agent_id.clone(),
+            run_id: self.run_id.clone(),
+            parent_run_id: self.parent_run_id.clone(),
+        })
+        .await;
+    }
+
     pub(crate) fn outbound_target(&self) -> String {
         self.parent_agent_id
             .clone()
