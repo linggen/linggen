@@ -5,10 +5,10 @@
 // two sockets in the browser): no key, no request leaves this machine.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import { test as base, expect, expectWebRtc, expectTurnOver, chat, shown, type Reply, type World } from '../support/world';
+import { test as base, expect, expectWebRtc, expectTurnOver, chat, composer, shown, type Reply, type World } from '../support/world';
 import { standInForShell } from '../support/shell';
 
 const ANSWER = 'The pace is right now.';
@@ -148,3 +148,23 @@ test.describe('an app she opens in the desktop app', () => {
     await expect(page.getByText('Voice call')).toHaveCount(0);
   });
 });
+
+// A browser opens a new tab only for the person's own click. Refused one, the
+// window says nothing, so she is told the page did not come up.
+for (const refused of [true, false]) {
+  test.describe(`a browser that ${refused ? 'refuses' : 'opens'} the new tab`, () => {
+    test.use({ steps: [[{ tool: 'use_tool', args: { name: 'dice/open' } }], { option: true }] });
+    test('she is told what came of it', async ({ page, world, httpRequests }) => {
+      if (refused) await page.addInitScript(() => { window.open = () => null; });
+      await page.goto(`${world.url}/?session=${await projectChat(world)}`);
+      await expectWebRtc(page, httpRequests);
+      await composer(chat(page)).fill('Open the dice table.');
+      await composer(chat(page)).press('Enter');
+      await expect(shown(page, ANSWER)).toHaveCount(1);
+      const told = readdirSync(path.join(world.linggenHome, 'sessions'))
+        .map((id) => path.join(world.linggenHome, 'sessions', id, 'messages.jsonl'))
+        .filter(existsSync).map((file) => readFileSync(file, 'utf8')).join('');
+      expect(told).toContain(refused ? 'no Linggen window has shown the page of' : 'is open in front of them');
+    });
+  });
+}
