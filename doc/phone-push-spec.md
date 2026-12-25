@@ -9,19 +9,10 @@ guide: |
 
 # Phone push — the doorbell and the sealed note
 
-Built 2026-10-27. When a line the Mac's missions found must reach a phone that
-is closed, the Mac rings APNs through a relay on linggen.dev. The Mac decides,
-the Mac's Yinyue writes the words, the Mac seals them for that one phone. The
-relay only checks who is asking and forwards. Data still rides WebRTC; push
-carries one sealed line and nothing else.
-
-```
-skill declares a line ─► mission ends / app raises ─► engine queue (persisted)
-   ─► due, not told, line on, budget left ─► her words (one model call)
-   ─► AES-256-GCM sealed with the phone's key ─► POST linggen.dev/api/push/send
-   ─► relay: Mac's account owns that token? ─► APNs (HTTP/2, ES256 JWT)
-   ─► phone: Notification Service Extension opens it, or shows the fallback
-```
+When a line must reach a phone that is closed, the Mac rings APNs through a
+relay on linggen.dev. The Mac decides, its Yinyue writes the words, and the Mac
+seals them for that one phone. The relay only checks who is asking and forwards.
+Data still rides WebRTC; push carries one sealed line and nothing else.
 
 ## Who holds what
 
@@ -31,20 +22,19 @@ skill declares a line ─► mission ends / app raises ─► engine queue (pers
 | Mac | per paired phone: token, environment, key, language, fallback line, morning hour, lines switched on, what the phone has told |
 | Relay | token → account (KV), the `.p8` as `APNS_KEY`. Never a key, never plaintext |
 
-The push key is made on the phone and handed to its Mac over the paired
-WebRTC channel — the channel pairing set up, so the key never leaves the two
-devices. A phone paired before push existed hands it over on its next connect.
+The push key is made on the phone and handed to its Mac over the paired WebRTC
+channel, so it never leaves the two devices.
 
 ## Phone → Mac (WebRTC `http_request`, actor-stamped)
 
-- `POST /api/push/device` — `{token, env: "sandbox"|"production", key: base64(32 bytes), language, fallback, morning: "HH:MM", lines: {"<app>.<line>": bool}}`. Sent on every connect (identify), so a switch flipped on the phone reaches the Mac next time it can. `env` is read from the signed profile's `aps-environment`, never from the build configuration.
+- `POST /api/push/device` — `{token, env: "sandbox"|"production", key: base64(32 bytes), language, fallback, morning: "HH:MM", lines: {"<app>.<line>": bool}}`. Sent on every connect and when a switch or the language changes. `env` is read from the signed profile, never from the build configuration.
 - `DELETE /api/push/device` — push off for this phone.
-- `POST /api/push/told` — `{told: ["<app>.<line>:<key>", …]}`: lines the phone said or scheduled itself, or a push already told. The Mac never pushes a told line.
-- `GET /api/push/status` — what the settings line shows: registered or not, the last push and how it went.
+- `POST /api/push/told` — `{told: ["<app>.<line>:<key>", …]}`: lines the phone said or scheduled itself, or a push already told. The Mac never pushes a told line. At most 64 a call; told keys are kept 30 days.
+- `GET /api/push/status` — registered or not, the last push and how it went.
 
 ## Declaring and raising a line (any skill)
 
-A skill declares its lines in `SKILL.md`, beside its tools:
+A skill declares its lines in `SKILL.md`, beside its tools. The engine names no app.
 
 ```yaml
 notices:
@@ -55,37 +45,39 @@ notices:
     facts: perl scripts/market.pl watch-notice   # optional: prints the notice
 ```
 
-`facts` prints one JSON object — `{key, facts, route?, until?}` — or nothing,
-which means there is nothing to say. Code may also raise a declared line at
-any time: `POST /api/push/notice {app, line, key, facts, route?, until?}`
-(loopback only). The engine names no app; it carries the declaration.
+`facts` prints one JSON object, `{key, facts, route?, until?}`, or nothing, which
+means there is nothing to say. Code may also raise a declared line with
+`POST /api/push/notice` and the same fields plus `app` and `line` (loopback only).
+The queue is kept on disk; a line already waiting is not raised twice.
 
 ## When the Mac pushes
 
+The Mac looks once a minute.
+
 - **Only to its account's phones.** A line is its account's (`product-spec.md`
-  design principle 9): raised on this Mac, it is for the account signed in
-  here, and it names that account (none for the home account's). It rings a
-  phone only when the phone's account is the line's — never another account's
-  phone, never a signed-out one.
-- **warning / hand** — two minutes after it is raised. A phone that is
-  connected picks the line up live, acks it, and the push never goes.
-- **record** (the morning line) — at the phone's morning hour when the line
-  was raised before it, else thirty minutes after it was raised. The phone's
-  02:00 wake usually takes the brief and schedules its own morning line; its
-  ack stops the push. The push is the case where the wake never came.
-- Never after `until` (default: noon for a record line raised before noon,
-  else six hours). `apns-expiration` is set from it.
+  design principle 9): raised here, it is for the account signed in here. It never
+  rings another account's phone, nor a signed-out one.
+- **Only a line the phone says is on.** One the phone does not list is never pushed.
+- **warning / hand**: two minutes after it is raised. A connected phone picks the
+  line up live and acks it, and no push goes.
+- **record** (the morning line): at the phone's morning hour (07:00 if it named
+  none) when the line was raised before it, else thirty minutes after. The phone's
+  night wake usually takes the brief and schedules its own line; its ack stops the
+  push. The push is for the night the wake never came.
+- Never after `until` (default: noon for a record line raised before noon, else six
+  hours). `apns-expiration` is set from it.
 - Two lines a day per phone, a warning never counted.
-- Her words come from one model call: her identity (the same `agents/yinyue.md`
-  the phone reads), the skill's prompt, the facts as data, in the phone's
-  language. Reply `{"title", "text"}`. No reply, no push — it waits for the
-  next tick until `until`.
+- **Her words** come from one model call: her soul (the same `agents/yinyue.md` the
+  phone reads), the skill's prompt, the facts as data, in the phone's language.
+  They are written once per language and kept on the line. Signed out, or before
+  she is met, she writes none (`agent-spec.md` § Appearing only once met).
+- No words, or a refused send: tried again ten minutes later, until `until`.
 
 ## The sealed note
 
 Plaintext: `{v: 1, app, line, key, told: "<app>.<line>:<key>", title, text, route, tier, at}`.
 Sealed: AES-256-GCM, 12-byte random nonce, AAD `linggen-push-v1`, sent as
-base64 of `nonce ‖ ciphertext ‖ tag` (CryptoKit `AES.GCM.SealedBox(combined:)`).
+base64 of `nonce ‖ ciphertext ‖ tag`.
 At most 3000 base64 characters.
 
 ## Mac → relay
@@ -98,14 +90,14 @@ At most 3000 base64 characters.
 ```
 
 `priority` 10 for warning and hand, 5 for record. `collapse_id` is a hash of
-the told key, so it names nothing. Answers:
+the told key, so it names nothing. Whatever is not sent is tried again. Answers:
 
 | Status | `code` | Mac does |
 | --- | --- | --- |
 | 200 | — (`apns_id`) | marks told |
-| 401 | `unauthorized` | waits (signed out) |
+| 401 | `unauthorized` | waits (signed out here, it does not ask at all) |
 | 404 | `not_registered` | waits; the phone re-registers on its next connect |
-| 410 | `gone` | drops the token (APNs said Unregistered, or the phone was unpaired) |
+| 410 | `gone` | drops the phone's registration (APNs no longer knows it, or it was unpaired) |
 | 429 | `rate_limited` | waits |
 | 503 | `not_configured` | waits (no `.p8` yet) |
 | 502 | `apns_error` (`reason`) | waits, logs the reason |
@@ -115,8 +107,8 @@ the told key, so it names nothing. Answers:
 `POST /api/push/register {token, env, instance?}` and `DELETE` the same,
 authorized by the phone's relay grant for its Mac (`instance` = that Mac's
 id) or by an account token signed in on the phone. The relay keeps
-`token → {account, env, grant}` in KV; a send checks the grant still exists,
-so unpairing a phone stops its pushes too.
+`token → {account, env, grant}` for 120 days, renewed by each registration; a send
+checks the grant still exists, so unpairing a phone stops its pushes too.
 
 ## The relay's payload to APNs
 
@@ -129,8 +121,8 @@ JWT ES256, cached 40 minutes. Rate: 30 an hour, 200 a day per account.
 ## On the phone
 
 The Notification Service Extension opens the note with the key, sets title,
-body, thread (the app), route, and the level from the tier — record passive,
-hand active with sound. It writes `{told, title, text, route, at}` to the app
+body, thread (the app), route, and the level from the tier: record passive,
+hand and warning active with sound. It writes `{told, title, text, route, at, tier}` to the app
 group (`push/told.json`). It cannot suppress: when opening fails the fallback
 line shows, nothing private. The app reads that file before telling a line
 itself: a line a push told goes to her thread in the push's words and is not
