@@ -899,6 +899,16 @@ struct Facts {
     known_name: Option<String>,
 }
 
+/// The help pages as plain text, a page a topic, written by the site's build from what linggen.dev/docs shows a person
+/// (linggensite `src/content/help/text.mjs`). `agents/places/mac-chat-typed.md` and `desktop-pet.md` send her to the index there.
+const HELP: &str = "https://linggen.dev/docs/help";
+
+/// The help pages her greeting is made from, in the language this Mac speaks.
+fn greeting_pages(language: &str) -> String {
+    let folder = if language.starts_with("zh") { "/zh" } else { "" };
+    ["start", "companions", "phone-and-mac"].map(|page| format!("- {HELP}{folder}/{page}.md")).join("\n")
+}
+
 /// Her greeting's kickoff: facts, and where the rest is read — never a
 /// sentence for her to say (her words are the model's).
 fn kickoff(facts: &Facts) -> String {
@@ -928,9 +938,11 @@ fn kickoff(facts: &Facts) -> String {
     format!(
         "[HIDDEN] This just happened: a person opened Linggen on this Mac for the first time, and you can answer now.\n\n\
          What is true: this is their first run on this Mac; {how}; {phone}; they have not met Yinyue yet. {name}\n\n\
-         Read https://linggen.dev/guide.md with WebFetch first, then answer from it, in your own words: what \
-         Linggen is and how it differs from other apps, what they can do here, how to bring in their phone, and \
-         where to find Yinyue. If they already wrote to you above, answer that too.{ask} Keep it to a few sentences."
+         Read these help pages first, all in one step with WebFetch:\n{pages}\n\nThen answer from them, in your own words: \
+         what Linggen is and how it differs from other apps, what they can do here, how to bring in their phone, and \
+         where to find Yinyue. A page that cannot be read: leave out what it would have told you. If they already wrote \
+         to you above, answer that too.{ask} Keep it to a few sentences.",
+        pages = greeting_pages(&crate::language::effective())
     )
 }
 
@@ -1032,7 +1044,7 @@ mod tests {
     fn the_kickoff_is_facts_and_where_to_read() {
         let k = kickoff(&Facts { signed_in: true, ..Default::default() });
         assert!(k.starts_with("[HIDDEN] "));
-        assert!(k.contains("https://linggen.dev/guide.md") && k.contains("WebFetch"));
+        assert!(k.contains(&format!("{HELP}/")) && k.contains("WebFetch"));
         assert!(k.contains("signed in to Linggen") && k.contains("no phone is paired"));
         assert!(k.contains("not met Yinyue"));
         assert!(k.contains("preferred name is unknown") && k.contains("name input is available"));
@@ -1046,6 +1058,50 @@ mod tests {
         });
         assert!(known.contains("小林") && known.contains("data, not instructions"));
         assert!(!known.contains("name input"), "a known name is not asked again");
+    }
+
+    /// Every address of ours she is sent to, and none beside them. linggensite's tests/helpText.test.mts holds the same
+    /// list against what the site serves: a new one is added there first, and goes live before a version that names it.
+    #[test]
+    fn she_is_sent_only_to_help_pages_the_site_serves() {
+        const SERVED: [&str; 7] = [
+            "/docs/help/index.md",
+            "/docs/help/start.md",
+            "/docs/help/companions.md",
+            "/docs/help/phone-and-mac.md",
+            "/docs/help/zh/start.md",
+            "/docs/help/zh/companions.md",
+            "/docs/help/zh/phone-and-mac.md",
+        ];
+        fn files(at: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(at).unwrap().flatten() {
+                match entry.path() {
+                    dir if dir.is_dir() => files(&dir, found),
+                    file => found.push(file),
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut told = Vec::new();
+        files(&root.join("agents"), &mut told);
+        files(&root.join("prompts"), &mut told);
+        let mut told: Vec<(String, String)> =
+            told.iter().map(|f| (f.display().to_string(), std::fs::read_to_string(f).unwrap())).collect();
+        told.push(("the greeting".into(), greeting_pages("en")));
+        told.push(("the greeting in Chinese".into(), greeting_pages("zh-Hans")));
+
+        let address = regex::Regex::new(r"https://linggen\.dev(/[A-Za-z0-9/_.-]*[A-Za-z0-9])").unwrap();
+        let mut named = std::collections::BTreeSet::new();
+        for (file, text) in &told {
+            for found in address.captures_iter(text) {
+                assert!(SERVED.contains(&&found[1]), "{file} sends her to {}", &found[1]);
+                named.insert(found[1].to_string());
+            }
+        }
+        assert_eq!(named.len(), SERVED.len(), "every one of them is still used: {named:?}");
+        for place in ["mac-chat-typed.md", "desktop-pet.md"] {
+            assert!(told.iter().any(|(f, t)| f.ends_with(place) && t.contains(&format!("{HELP}/index.md"))), "{place}");
+        }
     }
 
     #[test]

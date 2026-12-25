@@ -414,11 +414,11 @@ by the same rule of the day ([The phone](agent-spec.md#the-phone)).
 
 Scene L1 of [Speaking first](agent-spec.md#speaking-first). A person new on this
 Mac finds Ling's welcome in the empty home chat: who she is, the apps, where
-Yinyue is, and a sign-in while no model can answer. Once a model can, Ling greets
-them once by a hidden, facts-only kickoff that has her read
-`https://linggen.dev/guide.md`, in the chat the page shows or the day's. The three
-questions not yet asked sit under the thread. `server/welcome.rs` decides it, on a
-record kept per account:
+Yinyue is, and a sign-in while no model can answer. Once a model can, Ling
+greets them once by a hidden, facts-only kickoff that has her read three of the
+[help pages](agent-spec.md#the-help-she-answers-from), in the chat the page
+shows or the day's. The three questions not yet asked sit under the thread.
+`server/welcome.rs` decides it, on a record kept per account:
 
 - **Who is new** is settled at engine start: a Mac signed in, a home account kept,
   a session with rows, or Yinyue met is an existing user. An account first seen

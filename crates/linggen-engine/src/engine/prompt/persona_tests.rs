@@ -397,3 +397,20 @@ fn neither_companion_is_a_romantic_partner() {
     at(YINYUE, "romance or anything sexual");
     at(LING, "You are not a romantic partner.");
 }
+
+/// A person hears of her before they meet her: a turn that names her says to read who she is, and only such a turn.
+#[test]
+fn a_turn_that_names_the_companion_not_met_sends_ling_to_the_help() {
+    let beside = |met: bool, words: &str| {
+        let mut ling = engine_as("ling", LING);
+        with_manager(&mut ling, met);
+        let manager = ling.tools.get_manager().unwrap();
+        manager.met.called([("yinyue".to_string(), vec!["yinyue".into(), "银月".into()])].into());
+        let messages = ling.prepare_loop_messages(words, true, crate::engine::prompt::PromptPurpose::Preview).0;
+        messages.iter().any(|m| m.content.contains("Read Linggen's help first"))
+    };
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
+    assert!(beside(false, "Where is Yinyue?") && beside(false, "银月在哪里？"));
+    assert!(!beside(false, "Where is my phone?") && !beside(false, "[HIDDEN] they have not met Yinyue yet"));
+    assert!(!beside(true, "Where is Yinyue?"), "met: her soul says who she is");
+}

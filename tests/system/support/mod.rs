@@ -446,9 +446,9 @@ pub fn snap_text(name: &str, w: &World, text: &str) {
     settings.add_filter(r"\b(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, )?\d{4}-\d{2}-\d{2}\b", "[DATE]");
     settings.add_filter(r"\b\d{1,2}:\d{2}(:\d{2})?\b", "[CLOCK]");
     settings.add_filter(r"call_[A-Za-z0-9_-]+", "[CALL_ID]");
-    // The machine the test runs on.
+    // The machine the test runs on, and the version it tests.
     settings.add_filter(
-        r"(?m)^- (Platform|OS|Timezone|Locale): .*$",
+        r"(?m)^- (Linggen|Platform|OS|Timezone|Locale): .*$",
         "- $1: [MACHINE]",
     );
     // This machine's own disk, as the world block reads it each turn.

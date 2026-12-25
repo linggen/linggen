@@ -1,6 +1,6 @@
 //! Ling's welcome at the Mac's first open (`server::welcome`, doc/session.md
 //! § A first open on the Mac): a newcomer is greeted once, by a hidden
-//! kickoff that reads the guide — whose fetch asks nothing; an existing home
+//! kickoff that reads the help pages — whose fetch asks nothing; an existing home
 //! never is; a line typed while no model could answer leaves the welcome.
 
 use crate::support::model::Agent;
@@ -18,17 +18,17 @@ fn record(w: &World) -> Value {
     serde_json::from_str(&text).expect("record json")
 }
 
-/// A stand-in for linggen.dev's guide, counting its reads.
-async fn guide_site() -> (std::net::SocketAddr, Arc<AtomicUsize>) {
+/// A stand-in for linggen.dev's help pages, counting their reads.
+async fn help_site() -> (std::net::SocketAddr, Arc<AtomicUsize>) {
     let reads = Arc::new(AtomicUsize::new(0));
     let counted = reads.clone();
     let app = Router::new().route(
-        "/guide.md",
+        "/docs/help/start.md",
         get(move || {
             let counted = counted.clone();
             async move {
                 counted.fetch_add(1, Ordering::SeqCst);
-                "# Linggen guide\nLinggen is one app with your AI companions."
+                "# Get started\nLinggen is a personal assistant who knows you."
             }
         }),
     );
@@ -61,9 +61,9 @@ async fn chat(w: &World, session: Option<&str>, body: Value) -> Value {
 }
 
 #[tokio::test]
-async fn a_newcomer_with_a_model_is_greeted_once_and_reading_the_guide_asks_nothing() {
-    let (site, reads) = guide_site().await;
-    let guide = format!("http://{site}/guide.md");
+async fn a_newcomer_with_a_model_is_greeted_once_and_reading_the_help_asks_nothing() {
+    let (site, reads) = help_site().await;
+    let page = format!("http://{site}/docs/help/start.md");
     let w = World::start(Setup {
         fixture: Some("fresh"),
         fetch_fixture: Some(site),
@@ -72,7 +72,7 @@ async fn a_newcomer_with_a_model_is_greeted_once_and_reading_the_guide_asks_noth
     .script(
         Agent::Ling,
         vec![
-            tool("WebFetch", json!({ "url": guide })),
+            tool("WebFetch", json!({ "url": page })),
             text("Hello, I'm Ling. Linggen is one app with your AI companions."),
             text("Yinyue waits in Lingjing."),
             text("Glad you're here."),
@@ -89,15 +89,18 @@ async fn a_newcomer_with_a_model_is_greeted_once_and_reading_the_guide_asks_noth
         matches!(end, crate::support::engine::RunEnd::Finished),
         "the greeting's turn stopped on a question (a permission card for WebFetch?): {end:?}"
     );
-    assert_eq!(reads.load(Ordering::SeqCst), 1, "she read the guide once");
+    assert_eq!(reads.load(Ordering::SeqCst), 1, "she read the page once");
     let first = &w.model.calls_of(Agent::Ling)[0];
     let kickoff = first.thread().into_iter().map(|(_, t)| t).collect::<Vec<_>>().join("\n");
-    assert!(kickoff.contains("https://linggen.dev/guide.md"), "{kickoff}");
+    for page in ["start", "companions", "phone-and-mac"] {
+        assert!(kickoff.contains(&format!("/{page}.md")), "{kickoff}");
+    }
     assert!(kickoff.contains("not signed in; a model of their own"), "{kickoff}");
     assert_eq!(record(&w)["stage"], "asking");
-    // Typed Ling there is pointed at the same guide (agents/places/mac-chat.md).
+    // Typed Ling there is pointed at the same help (agents/places/mac-chat-typed.md), and knows which version she runs in.
     let at_home = w.api.export(&day(&w).await, "ling", "").await.to_string();
-    assert!(at_home.contains("https://linggen.dev/guide.md"), "Ling's home block has no guide line");
+    assert!(at_home.contains("https://linggen.dev/docs/help/index.md"), "Ling's home block has no help line");
+    assert!(at_home.contains(concat!("- Linggen: ", env!("CARGO_PKG_VERSION"))), "her prompt names no version");
 
     // A second ring (another window, a reload) starts nothing.
     let calls = w.model.calls_of(Agent::Ling).len();
@@ -150,11 +153,11 @@ async fn a_line_typed_while_no_model_could_answer_leaves_the_welcome() {
 
 /// She greets in the chat the page shows, where the card stood — a plain
 /// chat of theirs, here (mac-3: the line typed signed out made it) — and her
-/// read of the guide asks nothing there either.
+/// read of the help asks nothing there either.
 #[tokio::test]
 async fn the_greeting_lands_in_the_chat_the_page_shows() {
-    let (site, reads) = guide_site().await;
-    let guide = format!("http://{site}/guide.md");
+    let (site, reads) = help_site().await;
+    let page = format!("http://{site}/docs/help/start.md");
     let w = World::start(Setup {
         fixture: Some("fresh"),
         fetch_fixture: Some(site),
@@ -162,7 +165,7 @@ async fn the_greeting_lands_in_the_chat_the_page_shows() {
     }
     .script(
         Agent::Ling,
-        vec![tool("WebFetch", json!({ "url": guide })), text("Hello, I'm Ling."), text("Glad you're here.")],
+        vec![tool("WebFetch", json!({ "url": page })), text("Hello, I'm Ling."), text("Glad you're here.")],
     ))
     .await;
     let shown = w.api.create_session(json!({ "title": "a new chat" })).await;
@@ -233,8 +236,8 @@ async fn a_mac_signed_in_at_start_is_never_welcomed() {
 /// a second tap is refused, and the answer is never kept in the record.
 #[tokio::test]
 async fn round_two_offers_the_survey_once_and_keeps_no_answer() {
-    let (site, _reads) = guide_site().await;
-    let guide = format!("http://{site}/guide.md");
+    let (site, _reads) = help_site().await;
+    let page = format!("http://{site}/docs/help/start.md");
     let w = World::start(Setup {
         fixture: Some("fresh"),
         fetch_fixture: Some(site),
@@ -243,7 +246,7 @@ async fn round_two_offers_the_survey_once_and_keeps_no_answer() {
     .script(
         Agent::Ling,
         vec![
-            tool("WebFetch", json!({ "url": guide })),
+            tool("WebFetch", json!({ "url": page })),
             text("Hello, I'm Ling."),
             text("Glad you're here."),
         ],
@@ -280,8 +283,8 @@ async fn round_two_offers_the_survey_once_and_keeps_no_answer() {
 /// for the account (not in the welcome record), and the survey follows it.
 #[tokio::test]
 async fn round_two_asks_a_signed_in_newcomers_name_once() {
-    let (site, _reads) = guide_site().await;
-    let guide = format!("http://{site}/guide.md");
+    let (site, _reads) = help_site().await;
+    let page = format!("http://{site}/docs/help/start.md");
     let w = World::start(Setup {
         fixture: Some("fresh"),
         fetch_fixture: Some(site),
@@ -290,7 +293,7 @@ async fn round_two_asks_a_signed_in_newcomers_name_once() {
     .script(
         Agent::Ling,
         vec![
-            tool("WebFetch", json!({ "url": guide })),
+            tool("WebFetch", json!({ "url": page })),
             text("Hello, I'm Ling."),
             text("Glad you're here."),
         ],

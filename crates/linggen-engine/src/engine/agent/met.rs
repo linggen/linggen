@@ -81,6 +81,8 @@ struct Book {
     declared: HashMap<String, MetWhen>,
     /// The latches seen so far; never removed.
     latched: HashMap<String, Met>,
+    /// What a person may call each of them (`AgentSpecFile::mention_names`).
+    names: HashMap<String, Vec<String>>,
 }
 
 impl Book {
@@ -140,6 +142,20 @@ impl MetGate {
         book.declared = declared;
     }
 
+    /// Take what a person may call the declaring agents.
+    pub fn called(&self, names: HashMap<String, Vec<String>>) {
+        self.book.lock_ok().names = names;
+    }
+
+    /// The agent `said` names, as said there, that is not here: a person hears of a companion before they meet one.
+    pub fn absent_named_in(&self, said: &str) -> Option<String> {
+        let said = said.to_lowercase();
+        let book = self.book.lock_ok();
+        let away = |id: &str| book.declared.contains_key(id) && book.standing(id, self.signed_in) != Standing::Here;
+        let mut names = book.names.iter().filter(|(id, _)| away(id)).flat_map(|(_, names)| names);
+        names.find(|name| says(&said, &name.to_lowercase())).cloned()
+    }
+
     /// Test seam: `ids` declare a trigger and are unmet, whatever this
     /// machine has latched on disk.
     #[cfg(test)]
@@ -193,6 +209,15 @@ impl MetGate {
         out.sort_by(|a, b| a.id.cmp(&b.id));
         out
     }
+}
+
+/// Whether `said` has `name` in it, not as a piece of a longer Latin word ("her" in "where"). Chinese has no spaces to go by.
+fn says(said: &str, name: &str) -> bool {
+    let part_of_word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    said.match_indices(name).any(|(at, _)| {
+        let (before, after) = (&said[..at], &said[at + name.len()..]);
+        !(part_of_word(before.chars().next_back()) || part_of_word(after.chars().next()))
+    })
 }
 
 fn latch_file(dir: &Path, agent: &str) -> PathBuf {
@@ -302,6 +327,9 @@ impl AgentManager {
         let Ok(specs) = self.agents.list(crate::paths::linggen_home()).await else {
             return;
         };
+        let declaring = specs.iter().filter(|s| s.spec.met_when.is_some());
+        let names = declaring.map(|s| (s.agent_id.clone(), s.mention_names().into_iter().map(String::from).collect()));
+        self.met.called(names.collect());
         let declared = specs
             .into_iter()
             .filter_map(|s| s.spec.met_when.map(|w| (s.agent_id, w)))
@@ -413,6 +441,21 @@ mod tests {
 
         SIGNED_IN.store(true, Ordering::Relaxed);
         assert!(g.present("her"));
+    }
+
+    /// Named by any of its names while it is not here, and never once it is.
+    #[test]
+    fn an_agent_not_here_is_known_by_the_names_a_person_says() {
+        let dir = tempfile::tempdir().unwrap();
+        let g = gate(dir.path(), &["her"]);
+        let called = |id: &str, names: &[&str]| (id.to_string(), names.iter().map(|n| n.to_string()).collect());
+        g.called([called("her", &["her", "银月", "Luna"]), called("ling", &["ling"])].into());
+        assert_eq!(g.absent_named_in("银月在哪里？").as_deref(), Some("银月"));
+        assert_eq!(g.absent_named_in("where is luna?").as_deref(), Some("Luna"));
+        assert_eq!(g.absent_named_in("where is ling?"), None, "declares nothing: here");
+        assert_eq!(g.absent_named_in("where is my phone?"), None, "\"her\" is not in \"where\"");
+        g.latch("her", MetReason::Trigger);
+        assert_eq!(g.absent_named_in("银月在哪里？"), None);
     }
 
     /// Set once: the first date and reason stand, on disk and in memory, and
