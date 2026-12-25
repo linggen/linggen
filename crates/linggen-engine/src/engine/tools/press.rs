@@ -38,7 +38,7 @@ impl Tools {
         };
         let open = || {
             let page = skill.as_ref().and_then(|s| Some((s, s.app.as_ref()?)));
-            page.is_some_and(|(s, a)| self.send_launch(s, a, page_url(s, a)))
+            page.is_some_and(|(s, a)| self.send_launch(s, a, page_url(s, a), None))
         };
         let seat = Seat {
             app: app.to_string(),

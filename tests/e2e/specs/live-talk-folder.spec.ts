@@ -9,6 +9,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Page, WebSocketRoute } from '@playwright/test';
 import { test as base, expect, expectWebRtc, expectTurnOver, chat, shown, type Reply, type World } from '../support/world';
+import { standInForShell } from '../support/shell';
 
 const ANSWER = 'The pace is right now.';
 
@@ -119,5 +120,31 @@ test.describe('a chat picked in the list', () => {
     await expectWebRtc(page, httpRequests);
     await page.getByText('Run log').first().click();
     await talkThroughTheWork(page, voice, world);
+  });
+});
+
+// She opens an app by voice: its tab comes to the front, and the call is
+// neither cut nor hidden: its bar stands over the app, with End on it.
+test.describe('an app she opens in the desktop app', () => {
+  test.use({ steps: [[{ tool: 'use_tool', args: { name: 'dice/open' } }, bash('ls')], { option: true }] });
+  test('comes to the front with nobody asked, and the talk goes on over it', async ({ page, world, httpRequests }) => {
+    const voice = await playVoice(page);
+    await standInForShell(page);
+    await page.goto(`${world.url}/?session=${await projectChat(world)}`);
+    await expectWebRtc(page, httpRequests);
+    await chat(page).getByRole('button', { name: 'Start voice chat' }).click();
+    await page.getByRole('button', { name: 'OK', exact: true }).click();
+    await expect(page.getByText('Listening…')).toBeVisible();
+
+    voice.says('Open the dice table.');
+    const tabs = page.getByRole('navigation', { name: 'Tabs' });
+    await expect(tabs.getByRole('button', { name: 'dice', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(chat(page)).toBeHidden();
+    await expect.poll(() => voice.spoken.join(' '), 'her answer is read aloud over the app').toContain(ANSWER);
+    await expect(page.getByTestId('permission-card')).toHaveCount(0);
+
+    await expect(page.getByText('Voice call')).toHaveCount(1);
+    await page.getByRole('button', { name: 'End call' }).click();
+    await expect(page.getByText('Voice call')).toHaveCount(0);
   });
 });

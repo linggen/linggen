@@ -109,13 +109,17 @@ export function openApp(launch: AppLaunch): boolean {
   } else if (event && (!launch.launchedBy || launch.launchedBy === 'global' || launch.launchedBy !== useSessionStore.getState().activeSessionId)) {
     return false;
   }
-  showInTab(launch);
-  return true;
+  return showInTab(launch);
 }
 
-function showInTab({ url, tab }: AppLaunch): void {
-  if (tab && !tab.closed) tab.location.replace(browserUrl(url));
-  else window.open(browserUrl(url), '_blank');
+/** False when the browser refused the new tab: it opens one only for the
+ *  person's own click or key, moments ago. */
+function showInTab({ url, tab }: AppLaunch): boolean {
+  if (tab && !tab.closed) {
+    tab.location.replace(browserUrl(url));
+    return true;
+  }
+  return !!window.open(browserUrl(url), '_blank');
 }
 
 /** Open `skill` at a page the engine is still to name. Call it in the click:

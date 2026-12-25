@@ -24,6 +24,8 @@ export interface ChatWidgetProps {
   projectRoot?: string;
   mode?: 'full' | 'compact' | 'mobile';
   voiceVisible?: boolean;
+  /** Where an open talk's bar stands while this chat is out of sight. */
+  voiceSlot?: HTMLElement | null;
   /** Sit flush in the shell rather than as a card (ChatPanel `flush`). */
   flush?: boolean;
   /** How far one line of folded tool calls reaches (lib/toolFold.mts). */
@@ -36,6 +38,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   projectRoot,
   mode,
   voiceVisible,
+  voiceSlot,
   flush,
   foldScope = 'stretch',
 }) => {
@@ -139,6 +142,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
         onSwitchModel={switchModel}
         mobile={mode === 'mobile'}
         voiceVisible={voiceVisible}
+        voiceSlot={voiceSlot}
         flush={flush}
         scrollToBottom={scrollToBottom}
         showScrollButton={showScrollButton}

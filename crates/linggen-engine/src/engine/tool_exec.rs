@@ -764,6 +764,31 @@ impl AgentEngine {
         Ok(Some(called))
     }
 
+    /// Whether the call only brings an app's own page to the front, in the
+    /// owner's own talk: a screen change, as a click on the app's tab is. It
+    /// touches no file and runs nothing, so nobody is asked. A `bash` app runs
+    /// its script and a `url` app leaves Linggen: those stay judged, and so
+    /// does every launch from a turn nobody sits at (a mission, a delegate,
+    /// a device under a ceiling) and Yinyue's.
+    async fn only_opens_a_page(&self, t: &ToolTurn<'_>) -> bool {
+        let tools = &self.tools.builtins;
+        if t.canonical != "RunApp"
+            || self.session_spec.ceiling.is_some()
+            || self.active_mission.is_some()
+            || !tools.in_the_owners_talk()
+        {
+            return false;
+        }
+        let Some(name) = t.args.get("skill").or_else(|| t.args.get("name")).and_then(JsonValue::as_str) else {
+            return false;
+        };
+        let Some(manager) = tools.get_manager() else {
+            return false;
+        };
+        let skill = manager.skills.get_skill(name).await;
+        skill.and_then(|s| s.app).is_some_and(|app| app.launcher == "web")
+    }
+
     /// The path/tier permission gate (permission-spec.md), asking the user
     /// when the call exceeds the session's grant.
     async fn gate_permission(
@@ -780,6 +805,9 @@ impl AgentEngine {
         // synthesizes cwd as the file_path_arg and classifies unknown tools
         // as Admin tier. Skip the gate entirely for pure data tools.
         if self.tools.is_skill_data_tool(t.canonical) {
+            return None;
+        }
+        if self.only_opens_a_page(t).await {
             return None;
         }
         // Protected reads the person already allowed in this session.

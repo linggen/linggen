@@ -277,6 +277,8 @@ pub(super) struct AppLaunchedData {
     pub title: String,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// The window that opens it answers with this (`POST /api/apps/launched`).
+    pub launch: Option<String>,
 }
 
 /// `working_folder`.

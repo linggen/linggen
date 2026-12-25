@@ -59,9 +59,13 @@ fn world_granting(work: &std::path::Path, pending: &Pending, agent: &str, admin:
 /// The gate's answer to an `AppTool` call: `None` it passes; else what the
 /// model is told.
 async fn gate(engine: &mut AgentEngine, tool: &str) -> Option<String> {
-    let args = serde_json::json!({"app": "jukebox", "tool": tool});
+    gate_call(engine, "AppTool", serde_json::json!({"app": "jukebox", "tool": tool})).await
+}
+
+/// [`gate`] for any tool's call.
+async fn gate_call(engine: &mut AgentEngine, tool: &str, args: serde_json::Value) -> Option<String> {
     let id = Some("c1".to_string());
-    let t = ToolTurn { tool: "AppTool", canonical: "AppTool", args: &args, session_id: None, tool_call_id: &id };
+    let t = ToolTurn { tool, canonical: tool, args: &args, session_id: None, tool_call_id: &id };
     let mut messages = Vec::new();
     let out = engine.gate_permission(&t, &mut messages, &mut Vec::new()).await;
     out.map(|_| messages.last().map(|m| m.content.clone()).unwrap_or_default())
@@ -323,4 +327,49 @@ async fn an_account_that_does_not_reach_an_app_takes_none_of_it() {
     SessionPolicy::person(vec!["jukebox".into()], vec![], Some(crate::account::data::this_mac())).apply(&mut other);
     other.tools.execute(call("Play", serde_json::json!({}))).await.expect("runs");
     assert!(mark.exists());
+}
+
+/// "Open the jukebox": its page comes to the front with nobody asked, in a
+/// session that may only read. An app that runs a script is asked about, and
+/// so is a page nobody at this Mac asked for: a delegate's, a device's under
+/// its level, Yinyue's.
+#[tokio::test]
+async fn opening_an_apps_own_page_asks_nobody() {
+    let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+    let pending: Pending = Default::default();
+    let install = |engine: &mut AgentEngine, launcher: &str, agent: &str| {
+        let mut app = jukebox(work.path(), "read");
+        app.app = Some(serde_json::from_value(serde_json::json!({"launcher": launcher, "entry": "index.html"})).unwrap());
+        let (manager, _events) = AgentManager::new(
+            crate::config::Config::default(),
+            None,
+            Arc::new(crate::engine::test_registries::Installed(vec![app])),
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            crate::engine::InterfaceMode::Web,
+        );
+        engine.tools.builtins.set_context(manager, agent.into());
+    };
+    let at = |launcher: &str, agent: &str| {
+        let mut engine = world(work.path(), &pending, agent, false);
+        install(&mut engine, launcher, agent);
+        engine
+    };
+    let open = serde_json::json!({"skill": "jukebox"});
+    let told = gate_call(&mut at("web", "ling"), "RunApp", open.clone()).await;
+    assert_eq!(told, None, "a page is opened as a tab is clicked");
+
+    let mut phone = at("web", "ling");
+    phone.respec(|spec| spec.ceiling = Some(PermissionMode::Edit));
+    let mut handed = at("web", "ling");
+    handed.tools.builtins.delegated_session = true;
+    for (who, mut engine) in [
+        ("a script", at("bash", "ling")),
+        ("a device under its level", phone),
+        ("a delegate", handed),
+        ("Yinyue", at("web", "yinyue")),
+    ] {
+        assert!(gate_call(&mut engine, "RunApp", open.clone()).await.is_some(), "{who}");
+    }
+    assert!(no_question(&pending));
 }

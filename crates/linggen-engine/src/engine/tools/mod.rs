@@ -530,6 +530,12 @@ impl Tools {
         self.person_spoke && !self.delegated_session && self.delegation_depth == 0
     }
 
+    /// Whether this is Ling's own run in a talk of the person this Mac is
+    /// signed in as: typed, spoken, or beside a live talk; no delegate's run.
+    pub(crate) fn in_the_owners_talk(&self) -> bool {
+        !self.is_companion() && !self.delegated_session && self.delegation_depth == 0 && self.host_is_theirs()
+    }
+
     pub fn delegation_depth(&self) -> usize {
         self.delegation_depth
     }
