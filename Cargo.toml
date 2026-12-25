@@ -9,7 +9,7 @@ repository = "https://github.com/linggen/linggen"
 # One workspace, one Cargo.lock. The root package is the `ling` binary (its
 # server, CLI and the embedded web UI); `crates/linggen-engine` is the rest
 # of the engine, and memory (`crates/linggen-memory`, imported from the
-# linggen-memory repo) is hosted by it — see doc/architecture-review.md § 2.
+# linggen-memory repo) is hosted by it. The engine never calls up into the binary.
 # A bare `cargo build`/`test`/`clippy` covers the binary and the engine.
 [workspace]
 members = [".", "crates/linggen-engine", "crates/linggen-memory"]
@@ -77,8 +77,8 @@ urlencoding = "2.1.3"
 flate2 = "1.1.9"
 # Memory, hosted in this process (`memory_host`).
 linggen-memory = { path = "crates/linggen-memory", default-features = false }
-# Everything but the server, the CLI and `main` (doc/architecture-review.md
-# § 2). Its telemetry follows this package's `telemetry` feature.
+# Everything but the server, the CLI and `main`. Its telemetry follows this
+# package's `telemetry` feature.
 linggen-engine = { path = "crates/linggen-engine", default-features = false }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]

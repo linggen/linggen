@@ -1,5 +1,5 @@
 //! The Linggen engine: everything the `ling` binary runs but its HTTP/RTC
-//! server, its CLI and `main` (doc/architecture-review.md § 2, step 3.2).
+//! server, its CLI and `main`.
 
 pub mod account;
 pub mod agent_ids;

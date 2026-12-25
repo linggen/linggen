@@ -6,7 +6,7 @@
 //! Both `SkillPermission` and `MissionPermission` are now type aliases
 //! over `Grants` — they're the same thing in disk format and in memory.
 //!
-//! See `doc/permission-spec.md` → Skill invocation.
+//! See `doc/permission-spec.md` § Session grants.
 use super::model::PermissionMode;
 use super::store::SessionPermissions;
 use serde::{Deserialize, Serialize};
