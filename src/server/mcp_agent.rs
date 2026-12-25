@@ -345,25 +345,12 @@ pub async fn run(
     // Persist the prompt as the first user turn so the session reads naturally.
     let _ = store.add_chat_message(
         &session_id,
-        &crate::state_fs::sessions::ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: agent_id.clone(),
-            from_id: "user".to_string(),
-            to_id: agent_id.clone(),
-            content: prompt.to_string(),
-            timestamp: crate::util::now_ts_secs(),
-            is_observation: false,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
-        },
+        &crate::state_fs::sessions::ChatMsg::new(
+            agent_id.clone(),
+            "user",
+            agent_id.clone(),
+            prompt,
+        ),
     );
 
     // The run outlives the call: a caller's tool timeout must not drop it
@@ -1569,23 +1556,9 @@ mod wait_ready_tests {
 
     fn row(from: &str, content: &str, observation: bool) -> crate::state_fs::sessions::ChatMsg {
         crate::state_fs::sessions::ChatMsg {
-            agent_id: "ling".into(),
-            from_id: from.into(),
-            to_id: "ling".into(),
-            content: content.into(),
             timestamp: 0,
             is_observation: observation,
-            client_id: None,
-            failed: false,
-            via: None,
-            via_note: None,
-            images: vec![],
-            run_id: None,
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..crate::state_fs::sessions::ChatMsg::new("ling", from, "ling", content)
         }
     }
 

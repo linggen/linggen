@@ -6,6 +6,7 @@ use crate::engine::agent::turn_line::{HeldTurn, TurnLine};
 use crate::engine::agent::AgentManager;
 use crate::engine::AgentOutcome;
 use crate::server::{ServerEvent, ServerState};
+use crate::state_fs::sessions::ChatMsg;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -185,19 +186,8 @@ pub(crate) async fn persist_and_emit_message(
             .send_event(line, session_id.map(str::to_string))
             .await;
     } else {
-        let _ = events_tx.send(ServerEvent::Message {
-            from: from.to_string(),
-            to: to.to_string(),
-            content: content.to_string(),
-            session_id: session_id.map(|s| s.to_string()),
-            run_id: None,
-            parent_agent_id: None,
-            client_id: None,
-            via: None,
-            via_note: None,
-            images: Vec::new(),
-            offers: Vec::new(),
-        });
+        let row = ChatMsg::new(agent_id, from, to, content);
+        let _ = events_tx.send(shown_live(row, session_id, Vec::new()));
     }
     persist_message_only(
         manager,
@@ -284,24 +274,14 @@ pub(crate) async fn persist_and_emit_with_images(
         .iter()
         .map(|n| crate::state_fs::session_images::url(sid, n))
         .collect();
-    let msg = crate::state_fs::sessions::ChatMsg {
-        run_id: None,
-        agent_id: agent_id.to_string(),
-        from_id: from.to_string(),
-        to_id: to.to_string(),
-        content: content.to_string(),
-        timestamp: crate::util::now_ts_secs(),
+    let msg = ChatMsg {
         is_observation,
         client_id,
-        failed: false,
         via: via.map(str::to_string),
         via_note: via_note.map(str::to_string),
         images: kept,
-        place: None,
         heard: heard_mark(heard, from, via),
-        side: None,
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new(agent_id, from, to, content)
     };
     keep_and_show((store, events_tx), session_id, msg, images)
 }
@@ -326,7 +306,7 @@ pub(crate) fn persist_spoken_line(
         true => (agent_id, None),
         false => ("user", run_id),
     };
-    let row = crate::state_fs::sessions::ChatMsg {
+    let row = ChatMsg {
         client_id: Some(client_id.to_string()),
         heard: heard_mark(true, from, None),
         side: crate::engine::side::Side::Voice.on_row(),
@@ -347,7 +327,7 @@ pub(crate) fn persist_voice_call(
     (tool, args): (&str, &serde_json::Value),
     (result, failed): (&str, bool),
 ) -> bool {
-    let voices = |ids, content: &str, failed| crate::state_fs::sessions::ChatMsg {
+    let voices = |ids, content: &str, failed| ChatMsg {
         side: crate::engine::side::Side::Voice.on_row(),
         failed,
         ..chat_row(ids, content, true, run_id)
@@ -377,27 +357,34 @@ fn keep_and_show(
         &crate::engine::event_bus::EventBus,
     ),
     session_id: Option<&str>,
-    msg: crate::state_fs::sessions::ChatMsg,
+    msg: ChatMsg,
     images: Vec<String>,
 ) -> bool {
     if let Err(e) = store.add_chat_message(session_id.unwrap_or("default"), &msg) {
         tracing::warn!("Failed to persist chat message to mission store: {}", e);
         return false;
     }
-    let _ = events_tx.send(ServerEvent::Message {
-        from: msg.from_id,
-        to: msg.to_id,
-        content: msg.content,
-        session_id: session_id.map(|s| s.to_string()),
-        run_id: msg.run_id,
+    let _ = events_tx.send(shown_live(msg, session_id, images));
+    true
+}
+
+/// `row` as a page is told it while it is open. `images`: the pictures by
+/// their URLs. Her own rows, with their offers, are sent by their one writer
+/// (`resident::spoken::keep_row`).
+pub(super) fn shown_live(row: ChatMsg, session_id: Option<&str>, images: Vec<String>) -> ServerEvent {
+    ServerEvent::Message {
+        from: row.from_id,
+        to: row.to_id,
+        content: row.content,
+        session_id: session_id.map(str::to_string),
+        run_id: row.run_id,
         parent_agent_id: None,
-        client_id: msg.client_id,
-        via: msg.via,
-        via_note: msg.via_note,
+        client_id: row.client_id,
+        via: row.via,
+        via_note: row.via_note,
         images,
         offers: Vec::new(),
-    });
-    true
+    }
 }
 
 /// Persist to the global flat-file session store without emitting an SSE event.
@@ -426,7 +413,7 @@ pub(crate) fn persist_user_line(
     session_id: Option<&str>,
     heard: bool,
 ) {
-    let row = crate::state_fs::sessions::ChatMsg {
+    let row = ChatMsg {
         heard: heard_mark(heard, "user", None),
         ..chat_row((agent_id, "user", agent_id), content, false, None)
     };
@@ -439,32 +426,18 @@ fn chat_row(
     content: &str,
     is_observation: bool,
     run_id: Option<&str>,
-) -> crate::state_fs::sessions::ChatMsg {
-    crate::state_fs::sessions::ChatMsg {
+) -> ChatMsg {
+    ChatMsg {
         run_id: run_id.map(str::to_string),
-        via: None,
-        via_note: None,
-        agent_id: agent_id.to_string(),
-        from_id: from.to_string(),
-        to_id: to.to_string(),
-        content: content.to_string(),
-        timestamp: crate::util::now_ts_secs(),
         is_observation,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
-        place: None,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new(agent_id, from, to, content)
     }
 }
 
 fn file_row(
     manager: &Arc<AgentManager>,
     session_id: Option<&str>,
-    row: &crate::state_fs::sessions::ChatMsg,
+    row: &ChatMsg,
 ) {
     let sid = session_id.unwrap_or("default");
     if let Err(e) = manager.global_sessions.add_chat_message(sid, row) {
@@ -563,51 +536,20 @@ pub(crate) async fn emit_outcome_event(
     let from_id = ctx.agent_id.as_str();
     let sid = ctx.session_id.clone();
     let run = run_id.map(str::to_string);
-    match outcome {
-        AgentOutcome::Plan(plan) => {
-            let _ = events_tx.send(ServerEvent::Message {
-                from: from_id.to_string(),
-                to: "user".to_string(),
-                content: serde_json::json!({
-                    "type": "plan",
-                    "plan": plan
-                })
-                .to_string(),
-                session_id: sid.clone(),
-                run_id: run.clone(),
-                parent_agent_id: None,
-                client_id: None,
-                via: None,
-                via_note: None,
-                images: Vec::new(),
-                offers: Vec::new(),
-            });
-        }
-        AgentOutcome::PlanApproved(plan) => {
-            let _ = events_tx.send(ServerEvent::Message {
-                from: from_id.to_string(),
-                to: "user".to_string(),
-                content: serde_json::json!({
-                    "type": "plan",
-                    "plan": plan
-                })
-                .to_string(),
-                session_id: sid.clone(),
-                run_id: run.clone(),
-                parent_agent_id: None,
-                client_id: None,
-                via: None,
-                via_note: None,
-                images: Vec::new(),
-                offers: Vec::new(),
-            });
-            let _ = events_tx.send(ServerEvent::PlanUpdate {
-                agent_id: from_id.to_string(),
-                plan: plan.clone(),
-                session_id: sid.clone(),
-            });
-        }
-        _ => {}
+    if let AgentOutcome::Plan(plan) | AgentOutcome::PlanApproved(plan) = outcome {
+        let plan = serde_json::json!({ "type": "plan", "plan": plan }).to_string();
+        let row = ChatMsg {
+            run_id: run.clone(),
+            ..ChatMsg::new(from_id, from_id, "user", plan)
+        };
+        let _ = events_tx.send(shown_live(row, sid.as_deref(), Vec::new()));
+    }
+    if let AgentOutcome::PlanApproved(plan) = outcome {
+        let _ = events_tx.send(ServerEvent::PlanUpdate {
+            agent_id: from_id.to_string(),
+            plan: plan.clone(),
+            session_id: sid.clone(),
+        });
     }
     // Always emit an Outcome event so the UI transitions the run from
     // RUNNING to completed and resets status to idle.

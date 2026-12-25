@@ -4,9 +4,10 @@ use crate::engine::turn_place::entrance::{
 };
 use crate::engine::{AgentEngine, Plan, PlanStatus};
 use crate::server::chat::helpers::{
-    emit_outcome_event, persist_message_only,
+    emit_outcome_event, persist_message_only, shown_live,
 };
 use crate::server::{ServerEvent, ServerState};
+use crate::state_fs::sessions::ChatMsg;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -135,19 +136,11 @@ pub(super) async fn run_plan_execution(
             if matches!(out, crate::engine::AgentOutcome::None) {
                 if let Some(text) = &engine.last_assistant_text {
                     if !text.is_empty() {
-                        let _ = ctx.events_tx.send(ServerEvent::Message {
-                            from: ctx.agent_id.clone(),
-                            to: "user".to_string(),
-                            content: text.clone(),
-                            session_id: ctx.session_id.clone(),
-                            run_id: None,
-                            parent_agent_id: None,
-                            client_id: None,
-                            via: None,
-                            via_note: None,
-                            images: Vec::new(),
-                            offers: Vec::new(),
-                        });
+                        let agent = ctx.agent_id.as_str();
+                        let line = ChatMsg::new(agent, agent, "user", text.clone());
+                        let _ = ctx
+                            .events_tx
+                            .send(shown_live(line, ctx.session_id.as_deref(), Vec::new()));
                     }
                 }
             }
@@ -225,39 +218,13 @@ async fn say_of_plan(
 ) {
     let sid = session_id.unwrap_or("default");
     let place = stamp.clone();
-    let row = crate::state_fs::sessions::ChatMsg {
-        run_id: None,
-        via: None,
-        via_note: None,
-        agent_id: agent_id.to_string(),
-        from_id: from.to_string(),
-        to_id: to.to_string(),
-        content: line.to_string(),
-        timestamp: crate::util::now_ts_secs(),
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
+    let row = ChatMsg {
         place,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new(agent_id, from, to, line)
     };
-    let event = ServerEvent::Message {
-        from: from.to_string(),
-        to: to.to_string(),
-        content: line.to_string(),
-        session_id: session_id.map(str::to_string),
-        run_id: None,
-        parent_agent_id: None,
-        client_id: None,
-        via: None,
-        via_note: None,
-        images: Vec::new(),
-        offers: Vec::new(),
-    };
-    let _ = state.events_tx.send(event);
+    let _ = state
+        .events_tx
+        .send(shown_live(row.clone(), session_id, Vec::new()));
     if let Err(e) = state.manager.global_sessions.add_chat_message(sid, &row) {
         tracing::warn!("[plan] could not keep a line of {sid}: {e}");
     }
@@ -556,24 +523,9 @@ async fn persist_plan_message(
 ) {
     let plan_json = serde_json::json!({ "type": "plan", "plan": plan });
     let place = stamp.clone();
-    let msg = crate::state_fs::sessions::ChatMsg {
-        run_id: None,
-        via: None,
-        via_note: None,
-        agent_id: agent_id.to_string(),
-        from_id: agent_id.to_string(),
-        to_id: "user".to_string(),
-        content: plan_json.to_string(),
-        timestamp: crate::util::now_ts_secs(),
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
+    let msg = ChatMsg {
         place,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new(agent_id, agent_id, "user", plan_json.to_string())
     };
     manager.add_chat_message(root, session_id, &msg).await;
 }

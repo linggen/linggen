@@ -30,23 +30,11 @@ fn row(from: &str, to: &str, content: &str, line: &Value) -> ChatMsg {
     };
     let text = |key: &str| line[key].as_str().map(str::to_string);
     ChatMsg {
-        agent_id: "ling".into(),
-        from_id: from.into(),
-        to_id: to.into(),
-        content: content.into(),
         timestamp: line["when"].as_u64().unwrap_or(0),
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        via: None,
-        via_note: None,
-        images: Vec::new(),
         run_id: text("run"),
         place: text("place"),
-        heard: false,
         side: side.on_row(),
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new("ling", from, to, content)
     }
 }
 

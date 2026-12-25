@@ -492,10 +492,6 @@ impl Turned {
         Self { text, origin: start.origin(), asked_aloud: start.asked_aloud() }
     }
 
-    pub(crate) fn chars(&self) -> usize {
-        self.text.chars().count()
-    }
-
     /// The decision of a turn the engine started — or, for a person's, the
     /// answer path's; picked by the origin.
     pub(super) fn finalize(&self) -> Option<Event> {
@@ -858,23 +854,9 @@ async fn keep_row(
     let content = line.text().to_string();
     let her = crate::engine::agent::COMPANION_AGENT_ID;
     let msg = crate::state_fs::sessions::ChatMsg {
-        run_id: None,
-        via: None,
-        via_note: None,
-        agent_id: her.to_string(),
-        from_id: her.to_string(),
-        to_id: "user".to_string(),
-        content: content.clone(),
-        timestamp: crate::util::now_ts_secs(),
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
         place: place.map(str::to_string),
-        heard: false,
-        side: None,
         offers: shown.to_vec(),
-        card: None,
+        ..crate::state_fs::sessions::ChatMsg::new(her, her, "user", content.clone())
     };
     if let Err(e) = state.manager.global_sessions.add_chat_message(session, &msg) {
         tracing::warn!("[yinyue] her line was not kept as a row: {e}");

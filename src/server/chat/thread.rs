@@ -23,7 +23,7 @@
 use crate::state_fs::RowAuthor;
 use super::restored_tools::{self, ToolReplay, ToolRow};
 use super::ChatRunCtx;
-use crate::engine::compaction::{since_compaction, COMPACTION_SENDER};
+use crate::engine::compaction::since_compaction;
 use crate::engine::side::Side;
 use crate::engine::{shown_images, AgentEngine, ThreadMark};
 use crate::message::ChatMessage;
@@ -639,26 +639,13 @@ fn cut(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::compaction::COMPACTION_SENDER;
 
     fn row(agent: &str, from: &str, to: &str, content: &str, obs: bool) -> ChatMsg {
         ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: agent.into(),
-            from_id: from.into(),
-            to_id: to.into(),
-            content: content.into(),
             timestamp: 0,
             is_observation: obs,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new(agent, from, to, content)
         }
     }
 

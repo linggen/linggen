@@ -3,23 +3,9 @@ use super::*;
 /// A row of the session as its writers keep it.
 fn row(from: &str, to: &str, content: &str, side: Side) -> ChatMsg {
     ChatMsg {
-        agent_id: "ling".into(),
-        from_id: from.into(),
-        to_id: to.into(),
-        content: content.into(),
         timestamp: 0,
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        via: None,
-        via_note: None,
-        images: Vec::new(),
-        run_id: None,
-        place: None,
-        heard: false,
         side: side.on_row(),
-        offers: Vec::new(),
-        card: None,
+        ..ChatMsg::new("ling", from, to, content)
     }
 }
 

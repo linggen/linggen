@@ -6,11 +6,12 @@ use crate::engine::turn_place::entrance::{
 };
 use crate::engine::turn_place::running::Meets;
 use crate::server::chat::helpers::{
-    emit_queue_updated, persist_and_emit_with_images, queue_key, queue_preview, take_turn_place,
-    take_turn_place_beside_the_talk,
+    emit_queue_updated, persist_and_emit_with_images, queue_key, queue_preview, shown_live,
+    take_turn_place, take_turn_place_beside_the_talk,
 };
 use crate::server::resident::GivesWay;
 use crate::server::{AgentStatusKind, QueuedChatItem, ServerEvent, ServerState};
+use crate::state_fs::sessions::ChatMsg;
 use crate::util::is_cjk;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use std::path::{Path, PathBuf};
@@ -796,19 +797,10 @@ async fn dispatch_turn(
         .filter(|_| manager.agent_present(crate::engine::agent::COMPANION_AGENT_ID));
     if let Some(muted) = voice {
         let line = crate::server::api::yinyue::run_voice_command(&ctx.state, muted).await;
-        let _ = ctx.events_tx.send(ServerEvent::Message {
-            from: "system".to_string(),
-            to: "user".to_string(),
-            content: line.to_string(),
-            session_id: ctx.session_id.clone(),
-            run_id: None,
-            parent_agent_id: None,
-            client_id: None,
-            via: None,
-            via_note: None,
-            images: Vec::new(),
-            offers: Vec::new(),
-        });
+        let line = ChatMsg::new(ctx.agent_id.clone(), "system", "user", line);
+        let _ = ctx
+            .events_tx
+            .send(shown_live(line, ctx.session_id.as_deref(), Vec::new()));
         return;
     }
     if clean_msg.trim_start().starts_with('/') {
@@ -1231,7 +1223,7 @@ async fn route_chat_session(
     mut req: ChatRequest,
 ) -> Result<ChatRequest, crate::server::person::Refused> {
     use crate::server::day_session as day;
-    use crate::server::person::{Person, Refused};
+    use crate::server::person::Person;
 
     let person = Person::from_wire(req.user_id.as_deref());
     let meta = req.session_id.as_deref().and_then(|sid| {
@@ -2178,8 +2170,6 @@ mod tests {
                     ..Default::default()
                 })
                 .unwrap();
-            let cfg =
-                EngineConfig::from_app_config(&config, root.path().into(), InterfaceMode::Web);
             let models = Arc::new(crate::provider::models::ModelManager::new_with_credentials(
                 vec![],
                 &crate::credentials::Credentials::default(),

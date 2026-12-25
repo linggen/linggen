@@ -475,23 +475,9 @@ mod tests {
 
     fn row(from: &str, to: &str, content: &str, obs: bool, ts: u64) -> ChatMsg {
         ChatMsg {
-            run_id: None,
-            via: None,
-            via_note: None,
-            agent_id: "ling".into(),
-            from_id: from.into(),
-            to_id: to.into(),
-            content: content.into(),
             timestamp: ts,
             is_observation: obs,
-            client_id: None,
-            failed: false,
-            images: Vec::new(),
-            place: None,
-            heard: false,
-            side: None,
-            offers: Vec::new(),
-            card: None,
+            ..ChatMsg::new("ling", from, to, content)
         }
     }
     fn user(text: &str, ts: u64) -> ChatMsg {
@@ -510,7 +496,6 @@ mod tests {
     /// A failed call's result row, as saved since the row carries the flag.
     fn failed(name: &str, text: &str, ts: u64) -> ChatMsg {
         ChatMsg {
-            run_id: None,
             failed: true,
             ..row("system", "ling", &format!("Tool {name}: {text}"), true, ts)
         }

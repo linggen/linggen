@@ -279,12 +279,6 @@ async fn auto_recall_memory(
     // cuts a prompt too short to search ("ok") the same way.
     let query = if top_k == 0 { NO_SEARCH } else { prompt.trim() };
 
-    // Memory is a configured MCP server now; no `active_provider("memory")`
-    // gate. If it isn't reachable, the call errors and recall bails below —
-    // fail-soft is a hard requirement here, since the engine runs with
-    // `--idle-shutdown-secs`, so an absent daemon is an ordinary condition
-    // and not an exception.
-
     // The session's recall scope, sent to the daemon as `scope_root` so it
     // shapes the RANKING (rows from elsewhere can't crowd the wanted ones out
     // of the top N; a filter applied to the returned list can only shrink an
@@ -584,25 +578,12 @@ fn keep_world(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
     let Some(block) = engine.keep_world() else {
         return;
     };
-    let row = crate::state_fs::sessions::ChatMsg {
-        run_id: None,
-        via: None,
-        via_note: None,
-        agent_id: ctx.agent_id.clone(),
-        from_id: crate::engine::prompt::world::WORLD_SENDER.to_string(),
-        to_id: ctx.agent_id.clone(),
-        content: block,
-        timestamp: crate::util::now_ts_secs(),
-        is_observation: false,
-        client_id: None,
-        failed: false,
-        images: Vec::new(),
-        place: None,
-        heard: false,
-        side: None,
-        offers: Vec::new(),
-        card: None,
-    };
+    let row = crate::state_fs::sessions::ChatMsg::new(
+        ctx.agent_id.clone(),
+        crate::engine::prompt::world::WORLD_SENDER,
+        ctx.agent_id.clone(),
+        block,
+    );
     let sid = ctx.session_id.as_deref().unwrap_or("default");
     if let Err(e) = ctx.manager.global_sessions.add_chat_message(sid, &row) {
         tracing::warn!("Failed to keep the world block: {e}");
