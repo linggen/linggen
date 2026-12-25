@@ -92,10 +92,8 @@ pub struct SkillToolDef {
     /// event for app skill UIs without running anything.
     #[serde(default)]
     pub cmd: String,
-    /// HTTP endpoint path on the skill's daemon, e.g. `/api/memory/search`.
-    /// Present makes this an **HTTP tool** — Linggen POSTs the args as JSON
-    /// to `http://127.0.0.1:<daemon.port>{endpoint}`. The owning skill
-    /// must declare a `daemon:` block (see `doc/skill-spec.md`).
+    /// Present makes this an **HTTP tool**, which Linggen does not run
+    /// ([`SkillToolKind::Http`]).
     #[serde(default)]
     pub endpoint: Option<String>,
     /// `press: <button>` — the tool is a button of the app's open page, by
@@ -108,7 +106,7 @@ pub struct SkillToolDef {
     /// `SKILL.md` (`read` | `edit` | `admin`) and held as a class from the
     /// moment it is read (`permission::ActionClass`: the one place the
     /// word is read, and the one place that says what a tool with none
-    /// is). Applies to HTTP and shell tools. Data tools ignore it (no side
+    /// is). Applies to shell tools and presses. Data tools ignore it (no side
     /// effect to gate).
     #[serde(default, rename = "tier")]
     pub class: crate::engine::permission::ActionClass,
@@ -161,9 +159,7 @@ pub struct SkillToolDef {
     /// (`skill::reach`). Never together with `page_only`.
     #[serde(default)]
     pub reach: crate::engine::skill::reach::Reach,
-    /// Name of the skill that declared this tool. Set at skill-load time so
-    /// dispatch can resolve the daemon (via `SkillLoader`) without another
-    /// lookup. Not serialized — populated from the containing skill's name.
+    /// Name of the skill that declared this tool, set at skill-load time.
     #[serde(skip)]
     pub skill_name: Option<String>,
     /// Directory containing the skill file; set at load time.
