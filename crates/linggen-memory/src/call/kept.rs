@@ -9,7 +9,7 @@
 //!
 //! - Kept: `add`, `add_batch` and an `update` with new words that come after a warm-up was
 //!   started and before it succeeded and everything kept earlier was
-//!   applied (a failed warm-up keeps them for the next start). In the
+//!   applied (a load that failed is tried again; an engine stopped first keeps them for its next start). In the
 //!   warm-up's first `WARM_WAIT` a write waits for it first, so after an
 //!   ordinary restart it still lands with its id — but it is kept before its
 //!   caller stops waiting ([`ANSWER_MARGIN`]): a caller that hears nothing

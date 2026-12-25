@@ -290,7 +290,8 @@ door, the `ling mem` CLI). There is no separate daemon.
   waits as a write does, 20 s from the model's start, so several in a turn hold it
   once; then a model is told memory is getting ready and to answer without it
   (`call::getting_ready`), and a turn's recall says so in one line. A program
-  gets `WARMING_UP` (503). A load that failed is an error. Not searched by words alone
+  gets `WARMING_UP` (503), with why the last try failed. A load that failed is tried
+  again, after 15 s and then up to every 5 minutes, with no restart. Not searched by words alone
   meanwhile: rows found so would be ranked by another rule, a miss would read as
   "nothing known", and a new Mac has no rows yet.
 

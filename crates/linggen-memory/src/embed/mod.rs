@@ -31,7 +31,7 @@ mod fake;
 mod load_once;
 mod model_fetch;
 pub use load_once::{LoadOnce, Patience, WARM_WAIT};
-pub(crate) use load_once::WarmingUp;
+pub(crate) use load_once::{next_try, WarmingUp};
 pub use model_fetch::ensure_model_cached;
 
 use std::sync::Arc;

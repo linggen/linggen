@@ -1,8 +1,8 @@
 //! What a model is told of a search that came before the embedding model was
 //! ready (loading, or a first fetch of about 1.2 GB): nothing was searched,
 //! which is neither a failure nor "nothing found". Whether it is ready is
-//! decided in `embed::load_once` (`Warmup::ready`) alone; a warm-up that
-//! FAILED is not this, and stays the call's error.
+//! decided in `embed::load_once` (`Warmup::ready`) alone; a load that
+//! failed is tried again, so it is still this.
 //!
 //! - Every tool door of a model (chat, voice, `/mcp`, a phone's turn on this
 //!   Mac) reads memory's answer through `catalog::memory::read_envelope`,

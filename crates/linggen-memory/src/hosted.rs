@@ -173,15 +173,19 @@ fn spawn_links_backfill(state: &SharedState) -> Option<tokio::task::JoinHandle<(
 }
 
 fn start_embedding_warmup(state: &SharedState) -> Option<tokio::task::JoinHandle<()>> {
+    warm_up(state, crate::embed::next_try)
+}
+
+fn warm_up(state: &SharedState, pause: fn(u32) -> std::time::Duration) -> Option<tokio::task::JoinHandle<()>> {
     let warmup = state
         .embedder
-        .start_warmup(|model| model.embed_query("memory warm-up").map(drop))?;
+        .start_warmup(pause, |model| model.embed_query("memory warm-up").map(drop))?;
     Some(then_apply_kept(state, warmup))
 }
 
 /// The warm-up, then — once it succeeded — the writes kept meanwhile, so
-/// a test's warm-up and the engine's end the same way. A failed warm-up
-/// leaves them kept for the next start.
+/// a test's warm-up and the engine's end the same way. An engine that stops
+/// before leaves them kept for the next start.
 fn then_apply_kept(
     state: &SharedState,
     warmup: tokio::task::JoinHandle<()>,
@@ -228,7 +232,7 @@ pub async fn hold_embedding_warmup(
     let (release, held) = tokio::sync::oneshot::channel();
     let warmup = state
         .embedder
-        .start_warmup_waiting(wait, move |model| {
+        .start_warmup_once(wait, move |model| {
             entered.send(()).unwrap();
             // Dropping `release` also unblocks the worker if an assertion fails.
             let _ = held.blocking_recv();
@@ -648,26 +652,45 @@ mod tests {
         assert_eq!(hits[0]["content"], "a row to keep");
     }
 
-    /// Only a model still loading is no failure: one whose load failed is an
-    /// error at the same door, and the turn's recall fails as before.
+    /// A load that failed (a new Mac whose network dropped) is tried again
+    /// with no restart: until then memory is getting ready, a program sees
+    /// why, and what was said meanwhile is found once it loads.
     #[tokio::test]
-    async fn a_load_that_failed_stays_an_error() {
+    async fn a_load_that_failed_is_tried_again() {
         use crate::catalog::{memory, Resolved, View};
+        use crate::Who;
         use serde_json::json;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
 
-        let dir = tempfile::tempdir().unwrap();
-        let state = open_with(dir.path(), String::new(), || anyhow::bail!("no network")).await.unwrap();
-        start_embedding_warmup(&state).unwrap().await.unwrap();
-        for (tool, args) in [
-            ("memory_search", json!({"query": "anything about the person"})),
-            ("memory_upkeep", json!({"op": "recall", "query": "anything about the person", "skip_if_warming": true})),
-        ] {
-            let Resolved::Call { branch, args } = memory::catalog().resolve(View::Local, tool, args) else {
-                panic!("{tool} did not resolve")
-            };
-            let error = memory::run(&state, branch, args).await.unwrap_err();
-            assert!(error.message.contains("no network"), "{error:?}");
+        static ONLINE: AtomicBool = AtomicBool::new(false);
+        fn load() -> Result<Embedder> {
+            anyhow::ensure!(ONLINE.load(Ordering::SeqCst), "no network");
+            Embedder::fake()
         }
+        let dir = tempfile::tempdir().unwrap();
+        let state = open_with(dir.path(), String::new(), load).await.unwrap();
+        let warmup = warm_up(&state, |_| Duration::from_millis(20)).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let query = json!({"query": "tomatoes", "skip_if_warming": true});
+        let refused = state.call(&Who::Owner, "search", query.clone()).await.unwrap_err();
+        assert_eq!(refused.code.code(), "WARMING_UP");
+        assert!(refused.message.contains("no network"), "{refused:?}");
+        let Resolved::Call { branch, args } = memory::catalog().resolve(View::Local, "memory_upkeep", json!({"op": "recall", "query": "tomatoes", "skip_if_warming": true})) else {
+            panic!("no recall")
+        };
+        let said = memory::run(&state, branch, args).await.unwrap();
+        assert_eq!(said["block"], crate::call::getting_ready::RECALL_LINE);
+        let add = state.call(&Who::Owner, "add", json!({"content": "Alex grows tomatoes"}));
+        let (kept, ()) = tokio::join!(add, async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            ONLINE.store(true, Ordering::SeqCst);
+        });
+        kept.unwrap();
+        warmup.await.unwrap();
+        let hits = state.call(&Who::Owner, "search", json!({"query": "Alex grows tomatoes"})).await.unwrap().into_result().unwrap();
+        assert_eq!(hits[0]["content"], "Alex grows tomatoes");
     }
 
     /// The engine's own warm-up applies what a previous start kept.
