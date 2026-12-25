@@ -12,7 +12,7 @@ import { sameSentMessage } from './sentMessage.mts';
 import { sortByTime } from './timeOrder.mts';
 import { stripOfferMarkers } from './petOffers.mts';
 import { dropLiveEchoes, idsDecide, normalizeFrom, normalizeMessageTextForDedup, sameMessageContent } from './rowIdentity.mts';
-import { dedupeActivityEntries, isProgressLineText, summarizeCollapsedActivity } from '../components/chat/utils/activity';
+import { dedupeActivityEntries, exploredSummary, isProgressLineText, summarizeCollapsedActivity } from '../components/chat/utils/activity';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -215,17 +215,8 @@ export const summarizeActivityEntries = (entries: string[], inProgress = false):
     .filter(Boolean);
   const uniqueTools = Array.from(new Set(tools));
   const phases = entries.filter((line) => !/^Calling tool:/i.test(line));
-  const normalized = entries.map((line) => line.toLowerCase());
-  const readCount = normalized.filter((v) => v.startsWith('read ') || v.includes('reading file')).length;
-  const searchCount = normalized.filter((v) => v.startsWith('searched for ') || v.includes('searching') || v.includes('grep')).length;
-  const listCount = normalized.filter((v) => v.startsWith('listed files') || v.includes('listing files') || v.includes('glob')).length;
-  if (readCount > 0 || searchCount > 0 || listCount > 0) {
-    const parts: string[] = [];
-    if (readCount > 0) parts.push(`${readCount} file${readCount > 1 ? 's' : ''}`);
-    if (searchCount > 0) parts.push(`${searchCount} search${searchCount > 1 ? 'es' : ''}`);
-    if (listCount > 0) parts.push(`${listCount} list${listCount > 1 ? 's' : ''}`);
-    return `${inProgress ? 'Exploring' : 'Explored'} ${parts.join(', ')}`;
-  }
+  const explored = exploredSummary(entries.map((line) => line.toLowerCase()), inProgress);
+  if (explored) return explored;
   const phaseSummary =
     phases.length > 1 ? `${phases[0]} -> ${phases[phases.length - 1]}` : phases[0] || '';
   const toolSummary =
