@@ -35,6 +35,10 @@ pub struct AppConfig {
     /// the skill's own name. The app declares it; the engine names no app.
     #[serde(default)]
     pub title: Option<String>,
+    /// `title` in other languages, by the page's language tag:
+    /// `{ zh-Hans: 灵语 }`. A language not here shows `title`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub titles: std::collections::BTreeMap<String, String>,
     /// Suggested panel width in pixels.
     #[serde(default)]
     pub width: Option<u32>,

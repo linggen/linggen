@@ -1,7 +1,14 @@
-/** The launcher's name for an app: what its SKILL.md `app.title` declares,
- *  else the skill's own name. The engine names no app (skill-spec § App skills). */
-export const appLabel = (s: { name: string; app?: { title?: string } | null }): string =>
-  s.app?.title?.trim() || s.name;
+/** An app as a list names it: what its SKILL.md declares under `app`. */
+type Named = { name: string; app?: { title?: string | null; titles?: Record<string, string> } | null };
+
+/** The page's language, as `i18n.ts` set it on the document at start. */
+const pageLanguage = (): string => globalThis.document?.documentElement.lang ?? '';
+
+/** The launcher's name for an app: what its SKILL.md declares for the page's
+ *  language (`app.titles`), else its `app.title`, else the skill's own name.
+ *  The engine and the page name no app (skill-spec § App skills). */
+export const appLabel = (s: Named, lang: string = pageLanguage()): string =>
+  s.app?.titles?.[lang]?.trim() || s.app?.title?.trim() || s.name;
 
 /** Whether the launcher lists an app: `list: false` in its SKILL.md keeps an
  *  unfinished app out of the sidebar's tab bar and out of the People page.
@@ -16,7 +23,7 @@ const orderIndex = (name: string) => {
   return i === -1 ? Number.MAX_SAFE_INTEGER : i;
 };
 
-type AppLike = { name: string; app?: { title?: string; launcher?: string; list?: boolean } | null };
+type AppLike = Named & { app?: { launcher?: string; list?: boolean } | null };
 
 /** The web apps in the launcher's order: the tab bar's list, and the one the
  *  welcome card's pills are drawn from. */

@@ -10,6 +10,7 @@
  * so another place's turn folds while it streams. Rows without one — any
  * other session — are never folded.
  */
+import { appLabel } from '../apps/appLabel.mts';
 
 export const HOME_PLACE = ':home';
 
@@ -24,13 +25,14 @@ export function pagePlace(skill: string | null | undefined): string {
 }
 
 /** A skill as the page lists it: its name, and its app's title if it has one. */
-type NamedSkill = { name: string; app?: { title?: string | null } | null };
+type NamedSkill = Parameters<typeof appLabel>[0];
 
 /** What a place is called: its app's display name (its title, else its
  *  name), or Linggen for home. */
 export function placeName(place: string, skills: ReadonlyArray<NamedSkill> = []): string {
   if (place === HOME_PLACE) return 'Linggen';
-  return skills.find((s) => s.name === place)?.app?.title || place;
+  const app = skills.find((s) => s.name === place);
+  return app ? appLabel(app) : place;
 }
 
 /** The place the engine told for each run (on its events, its page-state

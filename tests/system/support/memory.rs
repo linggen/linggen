@@ -117,6 +117,51 @@ impl Memory {
     }
 }
 
+/// A model that never finishes loading: its `config.json` is a pipe the
+/// engine's load waits on, as it waits for a first download. Call before the
+/// engine starts. [`release_model`] ends the wait.
+pub fn hold_model(home: &Home) {
+    let snapshot = if embedder_available() {
+        clone_model(home);
+        held_snapshot(home)
+    } else {
+        let model = home.model_cache().join("hub").join(MODEL_DIR);
+        std::fs::create_dir_all(model.join("refs")).expect("refs");
+        std::fs::write(model.join("refs/main"), "held").expect("a ref");
+        let snapshot = model.join("snapshots/held");
+        std::fs::create_dir_all(&snapshot).expect("a snapshot");
+        for name in ["tokenizer.json", "model.safetensors"] {
+            pipe(&snapshot.join(name));
+        }
+        snapshot
+    };
+    let _ = std::fs::remove_file(snapshot.join("config.json"));
+    pipe(&snapshot.join("config.json"));
+}
+
+/// Hand a held load the model's real config, so it goes on and ends. Only on
+/// a machine that has the model ([`embedder_available`]).
+pub fn release_model(home: &Home) {
+    let config = std::fs::read_dir(embedding_model_cache().expect("the model").join("snapshots"))
+        .expect("snapshots")
+        .map(|e| e.expect("a snapshot").path().join("config.json"))
+        .find(|p| p.exists())
+        .expect("the model's config");
+    std::fs::write(held_snapshot(home).join("config.json"), std::fs::read(config).expect("config")).expect("release");
+}
+
+/// The snapshot the home's model cache points at.
+fn held_snapshot(home: &Home) -> PathBuf {
+    let model = home.model_cache().join("hub").join(MODEL_DIR);
+    let main = std::fs::read_to_string(model.join("refs/main")).expect("the model's ref");
+    model.join("snapshots").join(main.trim())
+}
+
+fn pipe(at: &Path) {
+    let made = std::process::Command::new("/usr/bin/mkfifo").arg(at).status().expect("mkfifo");
+    assert!(made.success(), "no pipe at {}", at.display());
+}
+
 /// The person's cached model, cloned into `<home>/.cache/huggingface/hub`:
 /// `refs/` and each snapshot file as a real file of its own (the snapshot's
 /// blob resolved), so nothing memory writes there — a lock, a fetch, a

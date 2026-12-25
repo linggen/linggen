@@ -184,7 +184,7 @@ mod tests {
     }
 
     /// During the warm-up (past its bound, a short one here) a search with
-    /// a query is the RPC error with the warming fact; a write answers at
+    /// a query answers that memory is getting ready; a write answers at
     /// once that it is kept — what Ling reads, so she may say it is saved;
     /// reads that do not embed answer as usual.
     #[tokio::test]
@@ -219,10 +219,10 @@ mod tests {
             let answer: Value = serde_json::from_slice(&bytes).unwrap();
             match then {
                 Then::Warming => {
-                    assert_eq!(answer["error"]["code"], -32001, "{body}: {answer}");
-                    let message = answer["error"]["message"].as_str().unwrap();
-                    assert!(message.starts_with("Memory is warming up ("), "{message}");
-                    assert!(message.ends_with("s elapsed)."), "{message}");
+                    assert_ne!(answer["result"]["isError"], true, "{body}: {answer}");
+                    let text = answer["result"]["content"][0]["text"].as_str().unwrap();
+                    let said: Value = serde_json::from_str(text).unwrap();
+                    assert_eq!(said, crate::call::getting_ready::answer(), "{text}");
                 }
                 Then::Kept => {
                     assert_ne!(answer["result"]["isError"], true, "{body}: {answer}");

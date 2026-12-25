@@ -219,8 +219,9 @@ pub(super) async fn memory(verb: &'static str, mut args: Value, timeout_ms: u64)
         },
     };
     // Like other hosted tool refusals, this is isError, not an RPC failure.
-    // Preserve the elapsed-time fact without treating a warming store as down.
-    match read_envelope(envelope) {
+    // A search before memory's model is ready is an answer, no refusal
+    // (`ling_mem::call::getting_ready`, read by `read_envelope`).
+    match read_envelope(verb, envelope) {
         Ok(mut data) => {
             finish(verb, &mut data);
             tool_content(data.to_string(), false)

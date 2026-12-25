@@ -542,16 +542,14 @@ mod tests {
             .await
             .unwrap();
         let answer: Value = serde_json::from_slice(&bytes).unwrap();
-        let warming = crate::ErrorCode::WarmingUp.mcp_status();
-        assert_eq!(answer["error"]["code"], warming, "{answer}");
-        let message = answer["error"]["message"].as_str().unwrap();
-        assert!(message.starts_with("Memory is warming up ("), "{message}");
+        let said: Value = serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(said, crate::call::getting_ready::answer(), "{answer}");
         release.send(()).unwrap();
         warmup.await.unwrap();
     }
 
-    /// A turn's recall while memory warms answers at once with no rows and
-    /// still says the next-todo line (`ops::reminders`): it needs no
+    /// A turn's recall while memory warms answers at once with no rows, says
+    /// memory is getting ready, and still says the next-todo line (`ops::reminders`): it needs no
     /// embedding. Here the only task is active, so there is none to name.
     #[tokio::test]
     async fn a_turns_recall_during_warmup_still_says_the_open_tasks() {
@@ -593,7 +591,8 @@ mod tests {
         let text = answer["result"]["content"][0]["text"].as_str().unwrap_or_default();
         let said: Value = serde_json::from_str(text).unwrap_or_else(|_| panic!("{answer}"));
         assert_eq!(said["rows"], json!([]), "{said}");
-        assert_eq!(said["block"], "", "an active task alone names no todo: {said}");
+        let line = crate::call::getting_ready::RECALL_LINE;
+        assert_eq!(said["block"], line, "an active task alone names no todo: {said}");
         release.send(()).unwrap();
         warmup.await.unwrap();
     }
@@ -647,6 +646,28 @@ mod tests {
             .into_result()
             .unwrap();
         assert_eq!(hits[0]["content"], "a row to keep");
+    }
+
+    /// Only a model still loading is no failure: one whose load failed is an
+    /// error at the same door, and the turn's recall fails as before.
+    #[tokio::test]
+    async fn a_load_that_failed_stays_an_error() {
+        use crate::catalog::{memory, Resolved, View};
+        use serde_json::json;
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = open_with(dir.path(), String::new(), || anyhow::bail!("no network")).await.unwrap();
+        start_embedding_warmup(&state).unwrap().await.unwrap();
+        for (tool, args) in [
+            ("memory_search", json!({"query": "anything about the person"})),
+            ("memory_upkeep", json!({"op": "recall", "query": "anything about the person", "skip_if_warming": true})),
+        ] {
+            let Resolved::Call { branch, args } = memory::catalog().resolve(View::Local, tool, args) else {
+                panic!("{tool} did not resolve")
+            };
+            let error = memory::run(&state, branch, args).await.unwrap_err();
+            assert!(error.message.contains("no network"), "{error:?}");
+        }
     }
 
     /// The engine's own warm-up applies what a previous start kept.

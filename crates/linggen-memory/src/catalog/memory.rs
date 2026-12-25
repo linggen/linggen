@@ -12,7 +12,7 @@
 //! catalogue.
 
 use super::{Branch, Card, CardArg, Catalog, Retired, Stamp, ToolDoc, Views};
-use crate::call::Who;
+use crate::call::{getting_ready, Who};
 use crate::http::envelope::ApiError;
 use crate::http::state::SharedState;
 use crate::memory::Status;
@@ -873,11 +873,16 @@ pub(crate) async fn read_answer(verb: &str, response: Response) -> Result<Value,
         ))
     })?;
     let code = crate::ErrorCode::from_wire(value["code"].as_str(), status.as_u16());
-    read_envelope(value).map_err(|message| ApiError { code, message })
+    read_envelope(verb, value).map_err(|message| ApiError { code, message })
 }
 
-/// Memory's `{ok, data}` envelope: the data, or the error it carries.
-pub fn read_envelope(value: Value) -> Result<Value, String> {
+/// Memory's `{ok, data}` envelope of `verb`, as a model reads it: the data, or
+/// the error it carries. A search that came before memory's model was ready
+/// is an answer that says so, not an error (`call::getting_ready`).
+pub fn read_envelope(verb: &str, value: Value) -> Result<Value, String> {
+    if getting_ready::is_refusal(verb, &value) {
+        return Ok(getting_ready::answer());
+    }
     if value.get("ok").and_then(|v| v.as_bool()) == Some(true) {
         Ok(value.get("data").cloned().unwrap_or(Value::Null))
     } else {

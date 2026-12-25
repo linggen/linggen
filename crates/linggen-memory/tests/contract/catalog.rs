@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 async fn route(m: &Mem, verb: &str, mut args: Value) -> Result<Value, String> {
     prepare(&mut args);
     let (_, env) = m.call(verb, args).await;
-    let mut data = read_envelope(env)?;
+    let mut data = read_envelope(verb, env)?;
     finish(verb, &mut data);
     Ok(data)
 }

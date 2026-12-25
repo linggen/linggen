@@ -47,6 +47,14 @@ const ANSWER_MARGIN: Duration = Duration::from_secs(1);
 /// bound.
 pub(crate) const FULL_WAIT: Duration = crate::embed::WARM_WAIT.saturating_add(ANSWER_MARGIN);
 
+/// How a call whose caller waits `wait` waits for the warm-up: to the bound
+/// counted from the warm-up's start, and answered before the caller stops
+/// waiting. A write past it is kept; a search is answered that memory is
+/// getting ready (`call::getting_ready`).
+pub(super) fn patience_within(wait: Duration) -> Patience {
+    Patience::WaitFromStart { at_most: wait.saturating_sub(ANSWER_MARGIN) }
+}
+
 /// Whether a write is kept while the model warms: one that brings words to
 /// embed. An update that changes no words (status, tier, summary, scope)
 /// needs no model and runs at once, warming or not; one with a `log_line`
@@ -117,11 +125,7 @@ pub(crate) async fn keep_or_run(
     }
     // In the warm-up's first moments (an ordinary restart warms in about
     // 12 s) a write waits for it and lands with its id, as before.
-    let at_most = wait.saturating_sub(ANSWER_MARGIN);
-    let _ = state
-        .embedder
-        .warming(Patience::WaitFromStart { at_most })
-        .await;
+    let _ = state.embedder.warming(patience_within(wait)).await;
     let mut drained = state.kept.drained.lock().await;
     if *drained {
         return Ok(None);
