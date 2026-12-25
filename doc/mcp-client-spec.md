@@ -38,7 +38,7 @@ The entry `memory` points at the engine's own `/mem/mcp`. An entry of the person
 
 The engine fills in what a model cannot know: which host speaks, the session that wrote a row, and where the session stands (`cwd`, `root`, `scope_root`; an app's session stands in its skill's folder, which keeps an app to its own rows). It does so only for a server named `memory`, and only for fields that server's schema declares for the operation called, so no other server is ever handed them. It also refuses to replace the person's own words unless they have just answered an `AskUser` (`engine/tools/memory_mcp.rs`).
 
-Auto-recall runs before the model and is not a tool choice, so nothing gates it. It asks memory directly, for the same `recall` a plugin's hook asks for, so every host shows a model the same words. It must fail soft: with memory out of reach the turn goes on without it, and the log says so once.
+Auto-recall runs before the model and is not a tool choice, so nothing gates it. The engine calls the `memory` server itself, for the same `recall` a plugin's hook asks for, so every host shows a model the same words: a model is needed to *choose* a tool, not to call one. It must fail soft: with no answer in 3 seconds the turn goes on without it, and the log says so once.
 
 **Another computer** with only the plugin uses the owner's memory by calling the owner's Linggen on the local network, `http://<that Mac>:9527/mcp`, with its device token, and sees the memory tools only (`mcp-spec.md` § Views). A computer with Linggen of its own shares memory as a replica (`memory-spec.md` § Across machines).
 
