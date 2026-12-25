@@ -22,7 +22,7 @@ refuses, and what a call cost.
 
 | How a person gets a model | `provider` | Sign-in or key |
 |:---------|:-----|:-----|
-| Linggen Cloud | | linggen.dev account |
+| Linggen Cloud | set by the engine | linggen.dev account |
 | ChatGPT subscription | `chatgpt` | `ling auth login`, or Settings → Models |
 | Claude | `anthropic` | API key, or the Claude subscription sign-in |
 | OpenAI, Google Gemini, DeepSeek, Qwen Cloud, OpenRouter, Groq | `openai`, `gemini`, `deepseek`, `qwen`, `openrouter`, `groq` | API key |
