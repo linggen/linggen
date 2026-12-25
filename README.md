@@ -5,29 +5,29 @@
 <h1 align="center">Linggen</h1>
 
 <p align="center">
-  <strong>Your personal AI assistant, on your own Mac and iPhone.</strong><br>
-  Ling and Yinyue look after a few parts of your life — music, money, health
-  and play — and remember you across all of them. Local-first: it runs on
-  your machine, with the model you choose.
+  <strong>A personal assistant who knows you and stays with you.</strong><br>
+  For iPhone and Mac. Tell it once about your sore knee, your favourite song or
+  the lunch you owe, and it brings it up when it helps.
 </p>
 
 <p align="center">
   <a href="https://linggen.dev">Website</a> &middot;
-  <a href="https://linggen.dev/#inside">Apps</a> &middot;
-  <a href="https://linggen.dev/docs">Docs</a>
+  <a href="https://linggen.dev/zh">中文</a> &middot;
+  <a href="https://linggen.dev/docs/help/start">Help</a> &middot;
+  <a href="https://linggen.dev/developers">Developers</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/linggen/linggen/releases"><img src="https://img.shields.io/github/v/release/linggen/linggen?style=flat-square" alt="Release" /></a>
   <a href="https://github.com/linggen/linggen/blob/main/LICENSE"><img src="https://img.shields.io/github/license/linggen/linggen?style=flat-square" alt="Apache 2.0 License" /></a>
-  <a href="https://github.com/linggen/linggen/stargazers"><img src="https://img.shields.io/github/stars/linggen/linggen?style=flat-square" alt="Stars" /></a>
+  <a href="https://github.com/linggen/linggen"><img src="https://img.shields.io/github/stars/linggen/linggen?style=flat-square" alt="Stars" /></a>
 </p>
 
 <p align="center">
-  <img src="doc/media/demo.gif" width="800" alt="Linggen — CFO catches a double charge in locally-parsed statements, Apple Shifu scores your Mac's health, DJ runs karaoke with synced lyrics" />
+  <a href="https://linggen.dev/#films"><img src="doc/media/home.webp" width="800" alt="Ink-wash painting: a young man and a white fox at a tea table under an old tree" /></a>
 </p>
 <p align="center">
-  <sub><strong>CFO</strong> catches a $389 double charge (statements never leave your Mac) · <strong>Apple Shifu</strong> scores your Mac's health · <strong>DJ</strong> runs karaoke night. <a href="https://linggen.dev">Full demo →</a></sub>
+  <sub><a href="https://linggen.dev/#films">Eight short films</a>: small troubles in a student dorm, and the real app helping with each.</sub>
 </p>
 
 ---
@@ -52,42 +52,22 @@ ling
 
 ## What it looks after
 
-Linggen is not a general chatbot and not an app store. It is one assistant
-that takes a few parts of everyday life and does them well. Two share the
-job: **Ling** does the work, **Yinyue** keeps you company and speaks up when
-something matters — the same two on your Mac and your iPhone.
+You talk to **Ling**, by typing or aloud. She remembers what you tell her and
+does the work, on your Mac and your iPhone. **Yinyue**, a fox spirit you meet
+in the story, keeps you company after that.
 
-- **Music · DJ** — tell it a vibe and it curates a set, builds your local music library with clean tags, syncs tracks to your phone, and does karaoke with synced, translated lyrics.
-- **Money · CFO** — a personal CFO that reads your statements on your Mac; the files are never uploaded. Drop in bank/card CSV or PDF exports: deterministic local code parses them into a spend report — monthly trends, subscriptions, commitments, transfer detection, duplicate-charge checks. The AI layer only explains and reviews: it sees your totals, holdings and transactions (date, merchant, amount), with account numbers removed first. [60-second demo](https://linggen.dev/cfo-demo.mp4).
-- **Health** — your iPhone reads Apple Health and keeps your body data on the device. Ask what a week did to you or why a number moved, and get the answer in your own numbers. Wellness only.
-- **Play · 灵境 (Lingjing)** — a cultivation story with ink-wash scenes, card duels and small games. Plays on the Mac and the iPhone; your save syncs through your account.
-- **Play · Games** — Chinese Chess and Gomoku where the model actually plays you, plus Snake, Pong, and Tetris.
-- **Your devices · Apple Shifu** — AI health analyst for your Mac: disk, security, performance, dormant apps, buyer's guide. Recommends; never acts on its own.
+- **Health** — reads Apple Health on your iPhone, compares you with your own usual, and tells you what changed. Wellness only.
+- **Music · DJ** — name a mood or a song. Your music from the Mac plays on the phone, offline, with lyrics and karaoke.
+- **Languages · Lingyu** — practise English or Chinese by talking with Ling. After class a card shows what you said and a better way to say it. On the Mac today; on the iPhone with version 3.2.
+- **Money · CFO** — give it a bank or card statement (CSV or PDF), no bank login. The file stays on your device; the AI reads totals and the transactions it needs, account numbers removed.
+- **Play · Lingjing (灵境)** — a cultivation story you play: ink-wash scenes, small games, card duels. In beta.
+- **Your devices · Shifu** — finds what fills your phone or Mac. It recommends; you confirm before anything is deleted.
+- **Memory** — one memory for all of them, kept on your own devices. Read it, change it or delete it at any time.
 
-It remembers you: one memory on your machine, shared by Ling and Yinyue.
-
----
-
-## Yinyue — your desktop companion
-
-A VRM avatar and conversational companion built into the runtime — the face the
-agents wear. She reads the room (whether you're typing, reading, or away), voices
-the moments that matter in her own words, and gives the agents a way to talk to
-each other and to you.
-
-- **She heralds your agents.** When one is blocked waiting on you, fails, or
-  finishes a background job, Yinyue says so — and stays quiet on the routine.
-- **Relay an answer.** When an agent is parked on a question or a permission,
-  just tell Yinyue "approve" — she carries your word back and it unblocks.
-- **`agent_chat`.** Agents message each other. Ask Yinyue to have Ling introduce
-  itself and the message lands in your chat (`[Yinyue]: …`) and Ling replies;
-  tell Ling to make Yinyue dance and she dances. A loop-break keeps you in the loop.
-- **She's present.** Gestures and moods (`Express`), occasional unprompted
-  remarks, a local voice with lip-sync.
-
-She's an ordinary Linggen session on the `yinyue` agent — swap her model, edit
-her persona, or build another companion the same way. See
-[`doc/agent-spec.md`](doc/agent-spec.md#yinyues-behavior).
+It is free with your own model: a ChatGPT plan you already have, or on the Mac
+a local model or an API key. [What the plan adds](https://linggen.dev/docs/help/price)
+· [where your data goes](https://linggen.dev/docs/help/privacy)
+· [common questions](https://linggen.dev/docs/help/questions)
 
 ---
 
@@ -155,7 +135,6 @@ and Codex too.
 
 - **Local-first.** Runtime, data, and inference (when you pick local models) live on your machine. Cloud is opt-in via your own API keys.
 - **Model-agnostic.** Any model — Ollama, Claude, GPT, Gemini, DeepSeek, Groq, OpenRouter. Routing policies (`local-first`, `cloud-first`, custom) decide which model handles each request.
-- **Curated, not general.** One personal assistant for a few parts of life — music, money, health, play.
 - **P2P, not centralized.** Remote access and model sharing flow over WebRTC data channels. `linggen.dev` acts as a signaling relay; it does not see chat content.
 - **Skills as the contract.** Apps follow the open Agent Skills standard.
 
@@ -236,6 +215,7 @@ Any other MCP client just points at the endpoint. Details in
 - [Product spec](doc/product-spec.md) — system definition + design principles
 - [Insight](doc/insight.md) — vision, roadmap, problems Linggen solves
 - [Skill spec](doc/skill-spec.md) — how to write skills
+- [Help](https://linggen.dev/docs/help/start) — for people who use Linggen
 - [Full docs](https://linggen.dev/docs) — guides and reference
 
 ## Credits
