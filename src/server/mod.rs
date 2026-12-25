@@ -59,21 +59,17 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::info;
 
-struct ServerHandle {
-    task: tokio::task::JoinHandle<anyhow::Result<()>>,
-    port: u16,
-}
-
-async fn prepare_server(
+pub async fn start_server(
     manager: Arc<AgentManager>,
     skills: Arc<crate::extensions::skills::SkillLoader>,
     missions: Arc<crate::extensions::missions::MissionLoader>,
     host: &str,
     port: u16,
     dev_mode: bool,
-    idle_shutdown_secs: Option<u64>,
     agent_events_rx: background::AgentEvents,
-) -> anyhow::Result<ServerHandle> {
+) -> anyhow::Result<()> {
+    // Every session settles on a folder; a plain chat's is this one.
+    crate::paths::ensure_default_workspace();
     info!("linggen server starting on {}:{}...", host, port);
 
     // Events can be bursty (tool/status steps). Use a larger buffer to reduce lag drops.
@@ -97,9 +93,7 @@ async fn prepare_server(
         dev_mode,
         port,
         bound_host: host.to_string(),
-        active_peer_count: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        last_activity: Arc::new(AtomicU64::new(unix_secs_now())),
-        last_user_turn_at: Arc::new(AtomicU64::new(unix_secs_now())),
+        last_user_turn_at: Arc::new(AtomicU64::new(crate::util::now_ts_secs())),
         events_tx,
         skills,
         mac_tools_refresh: Default::default(),
@@ -152,12 +146,7 @@ async fn prepare_server(
     // (an upgrade keeps her), or when its trigger already reads set.
     state.manager.settle_met().await;
 
-    background::spawn_background_tasks(
-        &state,
-        pet_cfg.enabled,
-        idle_shutdown_secs,
-        agent_events_rx,
-    );
+    background::spawn_background_tasks(&state, pet_cfg.enabled, agent_events_rx);
 
     // LAN gate: outermost layer — see `lan_gate`.
     let actual_port = listener.local_addr()?.port();
@@ -184,20 +173,18 @@ async fn prepare_server(
         telemetry.bump("engine.start");
     }
 
-    let task = tokio::spawn(async move {
+    // Its own task: accepting runs on a worker, whatever thread started it.
+    tokio::spawn(async move {
         axum::serve(
             listener,
             app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
         )
-        .await?;
-        Ok(())
-    });
-
-    Ok(ServerHandle {
-        task,
-        port: actual_port,
+        .await
     })
+    .await??;
+    Ok(())
 }
+
 
 /// Why a loopback request is refused, if it is: a Host that isn't this machine
 /// (DNS rebinding), a browser Origin from another site, or a browser request
@@ -305,41 +292,6 @@ fn wants_page(req: &axum::extract::Request) -> bool {
             .get(axum::http::header::ACCEPT)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|a| a.contains("text/html"))
-}
-
-pub async fn start_server(
-    manager: Arc<AgentManager>,
-    skills: Arc<crate::extensions::skills::SkillLoader>,
-    missions: Arc<crate::extensions::missions::MissionLoader>,
-    host: &str,
-    port: u16,
-    dev_mode: bool,
-    idle_shutdown_secs: Option<u64>,
-    agent_events_rx: background::AgentEvents,
-) -> anyhow::Result<()> {
-    // Every session settles on a folder; a plain chat's is this one.
-    crate::paths::ensure_default_workspace();
-    let handle = prepare_server(
-        manager,
-        skills,
-        missions,
-        host,
-        port,
-        dev_mode,
-        idle_shutdown_secs,
-        agent_events_rx,
-    )
-    .await?;
-    handle.task.await??;
-    Ok(())
-}
-
-/// Seconds since the Unix epoch (0 on the impossible clock-before-epoch error).
-pub(crate) fn unix_secs_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

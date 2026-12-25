@@ -313,15 +313,9 @@ async fn create_peer_inner(
     tracing::debug!("SDP answer: {sdp_summary}");
     tracing::trace!("SDP answer full:\n{answer_sdp}");
 
-    // Spawn the peer event loop. Track peer lifetime in active_peer_count
-    // so the idle-shutdown watcher knows when no clients remain.
     let events_rx = state.events_tx.listen();
     // Unique id for the Yinyue presenter registry (FCFS singleton lock).
     let peer_id = state.mint_peer_id();
-    state
-        .active_peer_count
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let counter = state.active_peer_count.clone();
     let cleanup_state = state.clone();
     // Who this peer turns out to be, once `identify` lands. Owned out here so
     // the teardown below still knows which device just went away — a departure
@@ -354,7 +348,6 @@ async fn create_peer_inner(
             let whose = crate::server::person::standing_of(&actor.device).person().data_account();
             crate::perception::devices::left(&actor.device, peer_id, whose.as_ref());
         }
-        counter.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         // Release the Yinyue presenter lock on disconnect (no-op if this peer
         // never subscribed); if it held the lock, the next subscriber is promoted.
         cleanup_state.yinyue_release(peer_id);

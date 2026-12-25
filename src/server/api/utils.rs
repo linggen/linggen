@@ -1,9 +1,7 @@
 //! Small daemon utilities: health, the user's name, a folder picker.
 
-use crate::server::ServerState;
 use axum::response::IntoResponse;
 use serde_json::json;
-use std::sync::Arc;
 
 /// GET /api/user/name — the name to label the asker's own messages with.
 /// For the owner it is the name core memory states: core is the one authority
@@ -48,15 +46,7 @@ pub(crate) async fn get_user_language() -> impl IntoResponse {
     }))
 }
 
-pub(crate) async fn health_handler(
-    axum::extract::State(state): axum::extract::State<Arc<ServerState>>,
-) -> impl IntoResponse {
-    // A health ping is a sign of life: bundled-app shells ping this every ~60s
-    // while their window is open, which keeps the idle-shutdown clock fresh.
-    state.last_activity.store(
-        crate::server::unix_secs_now(),
-        std::sync::atomic::Ordering::Relaxed,
-    );
+pub(crate) async fn health_handler() -> impl IntoResponse {
     // With the contract numbers a phone checks this Mac against (`rtc::contract`).
     let mut body = crate::server::rtc::contract::numbers();
     body["ok"] = true.into();

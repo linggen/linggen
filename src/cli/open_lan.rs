@@ -12,10 +12,13 @@ use anyhow::{Context, Result};
 use serde_json::json;
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(clap::Subcommand, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// Anyone on this network may use this Linggen, as the owner
     On,
+    /// Back to pairing: only paired devices and this machine
     Off,
+    /// Say whether it is on
     Show,
 }
 

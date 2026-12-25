@@ -15,24 +15,58 @@ async fn notify_reload(config: &Config) {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(clap::Subcommand, Debug)]
 pub enum SkillsAction {
+    /// Install a skill
     Add {
+        /// Skill name
         name: String,
+
+        /// GitHub repository URL
+        #[arg(long)]
         repo: Option<String>,
+
+        /// Git ref (branch/tag)
+        #[arg(long, alias = "ref")]
         git_ref: Option<String>,
+
+        /// Install globally (~/.linggen/skills/)
+        #[arg(long, default_value_t = false)]
         global: bool,
+
+        /// Overwrite existing installation
+        #[arg(long, default_value_t = false)]
         force: bool,
+
+        /// Source registry (e.g. "clawhub")
+        #[arg(long)]
         source: Option<String>,
     },
+    /// Remove an installed skill
     Remove {
+        /// Skill name
         name: String,
+
+        /// Remove from global scope
+        #[arg(long, default_value_t = false)]
         global: bool,
     },
+    /// List installed skills
     List,
+    /// Search the marketplace
     Search {
+        /// Search query
         query: String,
     },
+}
+
+/// Where skill `name` lives: this machine's skills, or the project's here.
+fn target_dir(name: &str, global: bool) -> Result<PathBuf> {
+    if global {
+        return marketplace::skill_target_dir(name, SkillScope::Global, None);
+    }
+    let project = crate::paths::resolve_workspace_root(None)?;
+    marketplace::skill_target_dir(name, SkillScope::Project, Some(&project))
 }
 
 pub async fn run(action: SkillsAction, config: &Config) -> Result<()> {
@@ -45,17 +79,7 @@ pub async fn run(action: SkillsAction, config: &Config) -> Result<()> {
             force,
             source,
         } => {
-            let scope = if global {
-                SkillScope::Global
-            } else {
-                SkillScope::Project
-            };
-            let project_root = if !global {
-                Some(crate::paths::resolve_workspace_root(None)?)
-            } else {
-                None
-            };
-            let target_dir = marketplace::skill_target_dir(&name, scope, project_root.as_deref())?;
+            let target_dir = target_dir(&name, global)?;
 
             let msg = marketplace::install_skill(
                 &name,
@@ -70,17 +94,7 @@ pub async fn run(action: SkillsAction, config: &Config) -> Result<()> {
             notify_reload(config).await;
         }
         SkillsAction::Remove { name, global } => {
-            let scope = if global {
-                SkillScope::Global
-            } else {
-                SkillScope::Project
-            };
-            let project_root = if !global {
-                Some(crate::paths::resolve_workspace_root(None)?)
-            } else {
-                None
-            };
-            let target_dir = marketplace::skill_target_dir(&name, scope, project_root.as_deref())?;
+            let target_dir = target_dir(&name, global)?;
 
             let msg = marketplace::delete_skill(&name, &target_dir)?;
             println!("{}", msg);

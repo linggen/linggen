@@ -23,15 +23,6 @@ pub struct ServerState {
     /// "0.0.0.0"). Config changes don't move it until restart — Settings →
     /// Phone compares this against the config to show "restart to apply".
     pub bound_host: String,
-    /// Connected WebRTC peer count. Drives the idle-shutdown watcher when
-    /// `idle_shutdown_secs` is set. Bumped in `rtc::peer::create_peer_inner`.
-    pub active_peer_count: Arc<std::sync::atomic::AtomicUsize>,
-    /// Unix-seconds of the last sign of life — a connected peer OR a health
-    /// ping (bundled-app shells ping `/api/health` while their window is open).
-    /// The idle-shutdown watcher exits only after `idle_shutdown_secs` of no
-    /// peers AND no activity, so a daemon never quits while a window is open
-    /// even when the WebRTC peer has transiently dropped.
-    pub last_activity: Arc<AtomicU64>,
     /// Last user-initiated chat turn (anything posting /api/chat). Seeded
     /// with boot time so background catch-up work waits out a fresh daemon's
     /// first quiet window instead of firing one tick after start.
