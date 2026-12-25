@@ -186,6 +186,11 @@ fn an_ask_is_answered_by_what_names_it() {
         .as_str()
         .unwrap()
         .starts_with("[your text side] for your ask a0"));
+    // The answer comes with the word to say it; a correction, and what she
+    // reads back herself, without.
+    assert!(pushed[1].1["text"].as_str().unwrap().ends_with(SAY_THE_ANSWER));
+    assert!(!pushed[0].1["text"].as_str().unwrap().contains(SAY_THE_ANSWER));
+    assert!(!view.render().contains(SAY_THE_ANSWER));
     assert!(view
         .untold(&ids.iter().map(|id| id.to_string()).collect())
         .is_empty());

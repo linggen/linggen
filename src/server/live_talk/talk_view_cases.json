@@ -490,7 +490,7 @@
             "id": "f8",
             "section": "found",
             "weight": "tell",
-            "text": "[your text side] for your ask a0 (\"a Spanish podcast\"): Coffee Break Spanish",
+            "text": "[your text side] for your ask a0 (\"a Spanish podcast\"): Coffee Break Spanish\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a0",
             "waits": false
@@ -617,7 +617,7 @@
             "id": "ea2",
             "section": "did",
             "weight": "tell",
-            "text": "[your text side] could not finish your ask a2 (\"book a table\")",
+            "text": "[your text side] could not finish your ask a2 (\"book a table\")\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a2",
             "waits": false
@@ -626,7 +626,7 @@
             "id": "ea4",
             "section": "did",
             "weight": "tell",
-            "text": "[your text side] done with your ask a4 (\"find a flight\"); anything to show is in the chat",
+            "text": "[your text side] done with your ask a4 (\"find a flight\"); anything to show is in the chat\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a4",
             "waits": false
@@ -810,7 +810,7 @@
             "id": "d2",
             "section": "did",
             "weight": "tell",
-            "text": "[your text side] changed notes.md",
+            "text": "[your text side] changed notes.md\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a0",
             "waits": true
@@ -1582,7 +1582,7 @@
             "id": "f8",
             "section": "found",
             "weight": "tell",
-            "text": "[your text side] for your ask a2 (\"save the draft\"): The draft is saved.",
+            "text": "[your text side] for your ask a2 (\"save the draft\"): The draft is saved.\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a2",
             "waits": false
@@ -1609,7 +1609,7 @@
             "id": "d2",
             "section": "did",
             "weight": "tell",
-            "text": "[your text side] changed notes.md",
+            "text": "[your text side] changed notes.md\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a0",
             "waits": true
@@ -1871,7 +1871,7 @@
             "id": "f8",
             "section": "found",
             "weight": "tell",
-            "text": "[your text side] for your ask a2 (\"they like dates\"): I could not keep that they like dates.",
+            "text": "[your text side] for your ask a2 (\"they like dates\"): I could not keep that they like dates.\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a2",
             "waits": false
@@ -1898,7 +1898,7 @@
             "id": "d2",
             "section": "did",
             "weight": "tell",
-            "text": "[your text side] could not keep in memory: \"likes figs\"",
+            "text": "[your text side] could not keep in memory: \"likes figs\"\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a0",
             "waits": false
@@ -1980,7 +1980,7 @@
             "id": "f4",
             "section": "found",
             "weight": "tell",
-            "text": "[your text side] for your ask a0 (\"find my dentist's number and keep it\"): The number is in your contacts.",
+            "text": "[your text side] for your ask a0 (\"find my dentist's number and keep it\"): The number is in your contacts.\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a0",
             "waits": false
@@ -2197,7 +2197,7 @@
             "id": "ea4",
             "section": "did",
             "weight": "tell",
-            "text": "[your text side] done with your ask a4 (\"their weak points\"); anything to show is in the chat",
+            "text": "[your text side] done with your ask a4 (\"their weak points\"); anything to show is in the chat\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a4",
             "waits": false
@@ -2215,7 +2215,7 @@
             "id": "f17",
             "section": "found",
             "weight": "tell",
-            "text": "[your text side] for your ask a2 (\"a word for very tired\"): exhausted",
+            "text": "[your text side] for your ask a2 (\"a word for very tired\"): exhausted\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a2",
             "waits": false
@@ -2269,7 +2269,7 @@
             "id": "f5",
             "section": "found",
             "weight": "tell",
-            "text": "[your text side] for your ask a0 (\"note their level\"): Kept: level B1.",
+            "text": "[your text side] for your ask a0 (\"note their level\"): Kept: level B1.\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.",
             "open": false,
             "answers": "a0",
             "waits": false

@@ -132,7 +132,7 @@
       "gets": {
         "section": "found",
         "weight": "tell",
-        "text": "[your text side] for your ask a1 (\"play 听海\"): Playing 听海 now."
+        "text": "[your text side] for your ask a1 (\"play 听海\"): Playing 听海 now.\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it."
       }
     },
     {
@@ -218,7 +218,7 @@
       "gets": {
         "section": "did",
         "weight": "tell",
-        "text": "[your text side] did dj_play: 张惠妹 - 听海.mp3"
+        "text": "[your text side] did dj_play: 张惠妹 - 听海.mp3\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it."
       }
     },
     {

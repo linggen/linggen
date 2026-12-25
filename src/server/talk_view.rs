@@ -42,6 +42,11 @@ pub(crate) const FOR_THEM: &str = "them";
 /// What every item told to the voice begins with: her voice prompt says
 /// what it means.
 pub(crate) const MARKER: &str = "[your text side]";
+/// Said with the answer to work she handed over, as it is pushed to her: these
+/// are the words they wait for. Without it her reply to the answer itself was
+/// "I'm looking that up" (the phone, 2026-12-22; the Mac, 2026-12-25). Said
+/// here alone: the phone takes it from the case file.
+pub(crate) const SAY_THE_ANSWER: &str = "\nThat work is over: nobody is on it any more. Your next words tell them what this says, in the language they speak, never that you are checking or on it.";
 /// The most a render for the voice holds.
 pub(crate) const RENDER_CHARS: usize = 1_500;
 /// The running background tasks Doing shows beside the text side's turn.
@@ -141,6 +146,17 @@ impl Section {
         }
     }
 
+    /// What is said with `item` as it is pushed: [`SAY_THE_ANSWER`] with one
+    /// that is told and ends an ask of hers, never with a question or with
+    /// work that goes on.
+    fn said_with(self, item: &Item) -> &'static str {
+        let ends = item.answers.is_some() && !item.goes_on;
+        match (self, self.weight(item)) {
+            (Section::Found | Section::Did, Weight::Tell) if ends => SAY_THE_ANSWER,
+            _ => "",
+        }
+    }
+
     fn word(self) -> &'static str {
         match self {
             Section::Doing => "doing",
@@ -173,6 +189,8 @@ pub(crate) struct Item {
     pub(crate) call: Option<String>,
     /// It answers an ask an item before it answered already.
     pub(crate) again: bool,
+    /// The ask it answers goes on in a background task: not its end.
+    pub(crate) goes_on: bool,
     /// A memory kept or changed: a Did that is always quiet. One that could
     /// not be is an ordinary Did, told when it answers her ask.
     pub(crate) memory: bool,
@@ -198,6 +216,7 @@ impl Item {
             for_them: false,
             call: None,
             again: false,
+            goes_on: false,
             memory: false,
             waits: false,
             progress: false,
@@ -218,7 +237,8 @@ impl Item {
     /// The item as a `state` event carries it to the page.
     pub(crate) fn told(&self) -> Value {
         let weight = self.section.weight(self);
-        json!({"id": self.id, "section": self.section, "weight": weight, "text": format!("{MARKER} {}", self.text)})
+        let says = self.section.said_with(self);
+        json!({"id": self.id, "section": self.section, "weight": weight, "text": format!("{MARKER} {}{says}", self.text)})
     }
 }
 
@@ -712,7 +732,7 @@ impl Ask {
             _ => format!("e{}", self.id),
         };
         let item = Item::new(id, Section::Did, text, usize::MAX - 1);
-        Item { answers: Some(self.id.clone()), ..item }
+        Item { answers: Some(self.id.clone()), goes_on: !failed && behind.is_some(), ..item }
     }
 }
 
