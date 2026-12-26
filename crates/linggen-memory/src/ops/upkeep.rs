@@ -44,10 +44,10 @@ const CHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 /// was opened to serve one urgent request answers it first.
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(90);
 
-/// Require this much quiet before rewriting a table. Compaction holds the
-/// table's write lock, so running it under load would stall a recall — and
-/// a rewrite that lands mid-turn is exactly the surprise this design is
-/// supposed to avoid.
+/// This much without a request is a quiet moment. Compaction holds the
+/// table's write lock, so a write that comes meanwhile waits; a quiet
+/// moment is the better time for it. Not a condition: a table that is
+/// overdue is rewritten in use (`Footprint::due_now`).
 const IDLE_FOR: Duration = Duration::from_secs(5 * 60);
 
 /// Spawn the maintenance loop. Returns immediately; the task lives as long
@@ -79,13 +79,9 @@ async fn run_if_due(state: &Memory) {
     // waits for a lull.
     prune_backups(state).await;
 
-    if !idle_long_enough(state) {
-        tracing::debug!("maintenance: skipped, daemon busy");
-        return;
-    }
-
+    let quiet = state.idle_for() >= IDLE_FOR;
     for store in [&state.store, &state.episodic] {
-        maintain_table(state, store).await;
+        maintain_table(state, store, quiet).await;
     }
 }
 
@@ -106,24 +102,20 @@ async fn prune_backups(state: &Memory) {
     }
 }
 
-/// Whether memory has been quiet long enough to rewrite tables.
-fn idle_long_enough(state: &Memory) -> bool {
-    state.idle_for() >= IDLE_FOR
-}
-
 /// Measure one table, and if it is due, compact + prune it.
-async fn maintain_table(state: &Memory, store: &Arc<MemoryStore>) {
+async fn maintain_table(state: &Memory, store: &Arc<MemoryStore>, quiet: bool) {
     let table = store.table_name().to_string();
 
     let before = match footprint(state, store).await {
         Some(f) => f,
         None => return,
     };
-    if !before.maintenance_due() {
+    if !before.due_now(quiet) {
         tracing::debug!(
             table = %table,
             rows = before.rows,
             fragments = before.fragments,
+            quiet,
             "maintenance: not due"
         );
         return;
@@ -138,18 +130,20 @@ async fn maintain_table(state: &Memory, store: &Arc<MemoryStore>) {
         "maintenance: starting"
     );
 
+    let began = std::time::Instant::now();
     let prune_older_than = chrono::Duration::days(PRUNE_OLDER_THAN_DAYS);
     if let Err(e) = store.optimize_storage(prune_older_than).await {
         tracing::warn!(table = %table, error = %e, "maintenance: failed");
         return;
     }
 
+    let ms = began.elapsed().as_millis() as u64;
     let Some(after) = footprint(state, store).await else {
-        tracing::info!(table = %table, "maintenance: done");
+        tracing::info!(table = %table, ms, "maintenance: done");
         return;
     };
     let report = Report { before, after };
-    tracing::info!(table = %table, "maintenance: done — {report}");
+    tracing::info!(table = %table, ms, "maintenance: done — {report}");
 }
 
 /// Current footprint of a table, or `None` if it can't be read — in which
@@ -176,4 +170,41 @@ async fn footprint(state: &Memory, store: &Arc<MemoryStore>) -> Option<Footprint
         fragments as u64,
         small as u64,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::{Memory as Row, MemoryType, Origin};
+
+    async fn write_one_by_one(store: &MemoryStore, rows: usize) {
+        for i in 0..rows {
+            let mut row = Row::new(format!("row {i}"), MemoryType::Fact, Origin::Agent);
+            row.vector = Some((0..crate::memory::VECTOR_DIM as usize).map(|d| ((i * 31 + d) % 97) as f32).collect());
+            store.insert(&[row]).await.unwrap();
+        }
+    }
+
+    async fn small(store: &MemoryStore) -> usize {
+        store.fragment_stats().await.unwrap().1
+    }
+
+    /// A store asked something every moment is still compacted: left alone
+    /// while it is only due, rewritten once it is overdue, every row kept.
+    #[tokio::test]
+    async fn a_store_never_quiet_is_still_compacted() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::handle::scratch_state(dir.path(), "127.0.0.1:9".parse().unwrap()).await;
+
+        write_one_by_one(&state.episodic, 100).await;
+        state.mark_request();
+        run_if_due(&state).await;
+        assert!(small(&state.episodic).await >= 100, "in use and only due: it waits");
+
+        write_one_by_one(&state.episodic, 200).await;
+        state.mark_request();
+        run_if_due(&state).await;
+        assert!(small(&state.episodic).await < 10, "overdue: it no longer waits");
+        assert_eq!(state.episodic.count().await.unwrap(), 300);
+    }
 }

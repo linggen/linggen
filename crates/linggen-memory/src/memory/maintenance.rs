@@ -28,9 +28,9 @@
 //!
 //! ## Where the policy lives
 //!
-//! Exactly here. [`Footprint::maintenance_due`] is the single decision
-//! point; the daemon loop and any future caller both ask it rather than
-//! re-deriving thresholds, so there is nothing to drift.
+//! Exactly here. [`Footprint::due_now`] is the single decision point; the
+//! daemon loop and any future caller both ask it rather than re-deriving
+//! thresholds, so there is nothing to drift.
 
 use std::path::{Path, PathBuf};
 
@@ -69,6 +69,14 @@ pub struct Footprint {
 /// is a handful of manifest entries.
 const MIN_SMALL_FRAGMENTS: u64 = 64;
 
+/// How many uncompacted fragments end the wait for a quiet moment. A store
+/// in use may never have one (an open page asks something every few seconds,
+/// day and night), and the longer a rewrite is put off the longer it holds
+/// the write lock. Counted in writes, not hours, so an engine that restarts
+/// often does not start the wait over. Measured 2026-12-26 (debug build): a
+/// pass over 300 one-row fragments took 0.16 s, over 4400 12.5 s.
+const OVERDUE_SMALL_FRAGMENTS: u64 = 4 * MIN_SMALL_FRAGMENTS;
+
 /// Prune once version metadata outweighs live data by this factor. A
 /// compacted store sits well under 1.0.
 const MAX_VERSION_RATIO: f64 = 1.0;
@@ -92,8 +100,19 @@ impl Footprint {
     /// Two independent triggers, because they catch different diseases:
     /// fragmentation slows *reads* (every scan opens every file) while
     /// manifest bloat costs *disk*. Either alone justifies a pass.
-    pub fn maintenance_due(&self) -> bool {
+    fn maintenance_due(&self) -> bool {
         self.fragmented() || self.version_heavy()
+    }
+
+    /// Whether it is due *now*: in a quiet moment any due table is; in use,
+    /// only one whose fragments are overdue. Manifest bloat alone never
+    /// interrupts: versions younger than the prune window outlive a pass,
+    /// so it would ask again at every look.
+    pub fn due_now(&self, quiet: bool) -> bool {
+        match quiet {
+            true => self.maintenance_due(),
+            false => self.small_fragments >= OVERDUE_SMALL_FRAGMENTS,
+        }
     }
 
     /// Enough uncompacted fragments that scans are paying for it.
@@ -246,6 +265,16 @@ mod tests {
     fn manifest_bloat_alone_is_due() {
         // Disk cost, even with a fully compacted fragment count.
         assert!(fp(100_000, 8, 0, 40, 64).maintenance_due());
+    }
+
+    /// In use, a fragmented table waits for quiet, but not for ever; and
+    /// manifests alone never interrupt.
+    #[test]
+    fn in_use_only_overdue_fragments_are_due() {
+        assert!(fp(100, 100, 100, 1, 1).due_now(true));
+        assert!(!fp(100, 100, 100, 1, 1).due_now(false));
+        assert!(fp(300, 300, 256, 1, 1).due_now(false));
+        assert!(!fp(100_000, 8, 0, 40, 64).due_now(false));
     }
 
     /// Regression: a freshly compacted table must read as *not* due.
