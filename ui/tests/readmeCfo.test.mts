@@ -7,6 +7,6 @@ import { readFileSync } from 'node:fs';
 test('the README says the AI sees transactions, not totals only', () => {
   const cfo = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
     .split('\n').find((l) => l.startsWith('- **Money · CFO**')) ?? '';
-  assert.match(cfo, /transactions \(date, merchant, amount\), with account numbers removed/);
+  assert.match(cfo, /transactions it needs \(date, merchant, amount\), with account numbers removed/);
   assert.doesNotMatch(cfo, /redacted totals|never uploads your money data/);
 });

@@ -133,6 +133,14 @@ fn write_account(home: &std::path::Path, id: &str) {
     std::fs::write(home.join("account.toml"), account).expect("account.toml");
 }
 
+/// [`write_account`] on a Mac already told of this version: Ling has no update
+/// to speak of at the start.
+fn told_of_this_version(home: &crate::support::home::Home) {
+    write_account(&home.linggen_home(), "u-a");
+    let last = json!({ "version": env!("CARGO_PKG_VERSION") }).to_string();
+    std::fs::write(home.linggen_home().join("last-version.json"), last).expect("last-version.json");
+}
+
 /// A Mac signed in to `u-a`, used before, where Ling has `lines` to say.
 async fn signed_in(setup: Setup, lines: usize) -> World {
     let setup = setup.script(Agent::Ling, vec![text(LINE); lines]);
@@ -336,7 +344,10 @@ async fn an_install_is_no_update_and_a_failed_greeting_leaves_no_error() {
     let sid = day(&w).await;
     let until = Instant::now() + Duration::from_secs(30);
     while w.model.calls_of(Agent::Ling).is_empty() {
-        assert!(Instant::now() < until, "her greeting never reached the model");
+        assert!(
+            Instant::now() < until,
+            "her greeting never reached the model"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -577,8 +588,7 @@ async fn where_no_model_can_answer_a_row_stands_and_no_error() {
         no_config: true,
         ..site.setup()
     };
-    let mut w =
-        World::start_with_home(setup, |home| write_account(&home.linggen_home(), "u-a")).await;
+    let mut w = World::start_with_home(setup, told_of_this_version).await;
     look_kept(&w).await;
     for (says, row) in [
         (spent("day"), "allowance is used up"),
@@ -611,7 +621,7 @@ async fn where_no_model_can_answer_a_row_stands_and_no_error() {
     let setup = site
         .setup()
         .script(Agent::Ling, vec![error(400, "refused")]);
-    let w = World::start_with_home(setup, |home| write_account(&home.linggen_home(), "u-a")).await;
+    let w = World::start_with_home(setup, told_of_this_version).await;
     look(&w).await;
     assert_eq!(told_after(&w, "running low", 1, 20).await.len(), 1);
     let rows = said_by(&w, "system").await;

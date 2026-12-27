@@ -59,7 +59,7 @@ in the story, keeps you company after that.
 - **Health** — reads Apple Health on your iPhone, compares you with your own usual, and tells you what changed. Wellness only.
 - **Music · DJ** — name a mood or a song. Your music from the Mac plays on the phone, offline, with lyrics and karaoke.
 - **Languages · Lingyu** — practise English or Chinese by talking with Ling. After class a card shows what you said and a better way to say it. On the Mac today; on the iPhone with version 3.2.
-- **Money · CFO** — give it a bank or card statement (CSV or PDF), no bank login. The file stays on your device; the AI reads totals and the transactions it needs, account numbers removed.
+- **Money · CFO** — give it a bank or card statement (CSV or PDF), no bank login. The file stays on your device; the AI reads totals and the transactions it needs (date, merchant, amount), with account numbers removed.
 - **Play · Lingjing (灵境)** — a cultivation story you play: ink-wash scenes, small games, card duels. In beta.
 - **Your devices · Shifu** — finds what fills your phone or Mac. It recommends; you confirm before anything is deleted.
 - **Memory** — one memory for all of them, kept on your own devices. Read it, change it or delete it at any time.
@@ -73,7 +73,7 @@ a local model or an API key. [What the plan adds](https://linggen.dev/docs/help/
 
 ## For developers: how it is built
 
-Skills, agents, missions — all files. New apps are a folder away. Browse community skills at [github.com/linggen/skills](https://github.com/linggen/skills).
+Skills, agents, missions — all files. New apps are a folder away, written by you or installed from any GitHub repository.
 
 - **Memory** — cross-agent semantic memory, part of Linggen: the same store reachable from Linggen, Claude Code, or Codex through the [`linggen` plugin](plugins/linggen).
 - **Model sharing** — open a room and let friends use your models over P2P WebRTC. No keys for the consumer, no cloud middleman; the owner controls budget and tools.
@@ -226,4 +226,4 @@ Any other MCP client just points at the endpoint. Details in
 
 ## License
 
-Apache 2.0 — engine and bundled skills. Branded apps shipped from [linggen-releases](https://github.com/linggen/linggen-releases) ship under their own terms.
+Apache 2.0 — the engine. Linggen's own apps (Lingjing, DJ, CFO and the others) and the branded apps shipped from [linggen-releases](https://github.com/linggen/linggen-releases) ship under their own terms.
