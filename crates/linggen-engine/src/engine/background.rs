@@ -1,9 +1,12 @@
 //! A native session's background tasks (doc/background-tasks-spec.md): shells
 //! started with `Bash run_in_background` and subagents with `Task
-//! run_in_background`. They run beside the chat. Every change goes out as
+//! run_in_background`, and work an app's tool started (`app_work`). They run
+//! beside the chat. Every change goes out as
 //! `AgentEvent::BackgroundTask`; the server lists it and, when a task ends,
 //! gives the agent that started it a turn saying so.
+use crate::account::data::DataAccount;
 use crate::engine::agent::{AgentEvent, AgentManager};
+use crate::engine::app_work::{Asked, WorkEnd, APP_WORK};
 use crate::engine::events::BackgroundTask;
 use crate::util::kill_group;
 use anyhow::{bail, Context, Result};
@@ -30,11 +33,25 @@ struct Entry {
     silent: bool,
     /// Once ended: the agent to tell and what, until the server takes it.
     end_notice: Option<(String, String)>,
+    /// App work: whose data it is of.
+    account: Option<DataAccount>,
+}
+
+/// App work whose end can still be reported, under its handle.
+struct Work {
+    asked: Asked,
+    /// The id of its task, once the call that started it has ended.
+    listed: Option<String>,
+    /// An end reported before that.
+    early: Option<WorkEnd>,
 }
 
 #[derive(Default)]
 pub struct Background {
     entries: Mutex<HashMap<String, Entry>>,
+    /// By handle. A handle is in here from the call until its end is
+    /// reported, its session ends or nothing is heard: once, then never.
+    works: Mutex<HashMap<String, Work>>,
     /// Woken when a task ends, a run's notice is queued or a run is
     /// cancelled: a delegated run waiting on its own work wakes here.
     pub(crate) changed: tokio::sync::Notify,
@@ -197,8 +214,51 @@ impl Background {
                 stop,
                 silent: false,
                 end_notice: None,
+                account: None,
             },
         );
+    }
+
+    /// A new handle for work `asked` is starting: not to be guessed, and in
+    /// no list or log.
+    pub(crate) fn give_handle(&self, asked: Asked) -> String {
+        let handle = uuid::Uuid::new_v4().simple().to_string();
+        locked(&self.works).insert(handle.clone(), Work { asked, listed: None, early: None });
+        handle
+    }
+
+    /// The call left nothing going on: its handle reports nothing.
+    pub(crate) fn take_back(&self, handle: &str) {
+        locked(&self.works).remove(handle);
+    }
+
+    /// Whose data an app's work is of; `None` for any other task.
+    pub fn work_account(&self, session: &str, id: &str) -> Option<DataAccount> {
+        locked(&self.entries).get(id).filter(|e| e.session == session)?.account.clone()
+    }
+
+    /// Follow no more the app work `whose` picks: its worker cannot be
+    /// stopped from here, so its end is told to no one. The ended tasks, with
+    /// the session and agent of each.
+    fn drop_works(&self, whose: impl Fn(&Asked) -> bool) -> Vec<(Asked, BackgroundTask)> {
+        let mut dropped = Vec::new();
+        locked(&self.works).retain(|_, work| {
+            let goes = whose(&work.asked);
+            if goes {
+                dropped.push((work.asked.clone(), work.listed.clone()));
+            }
+            !goes
+        });
+        dropped
+            .into_iter()
+            .filter_map(|(asked, id)| {
+                let task = self.finish(&id?, None, |t| {
+                    t.end("interrupted");
+                    t.summary = Some("no longer followed".into());
+                })?;
+                Some((asked, task))
+            })
+            .collect()
     }
 
     /// End task `id` by `f`, keeping `told` — the agent to tell and what —
@@ -242,6 +302,9 @@ fn stop_entry(entry: &mut Entry, id: &str) -> Result<()> {
     if !entry.task.is_running() {
         bail!("Task {id} already ended ({})", entry.task.status);
     }
+    if entry.task.kind == APP_WORK {
+        bail!("Task {id} is an app's own work and cannot be stopped from here: stop it in the app");
+    }
     let stop = entry.stop.take().context("Task cannot be stopped")?;
     let _ = stop.send(());
     Ok(())
@@ -266,7 +329,7 @@ async fn emit(
         .await;
 }
 
-fn short_id(prefix: &str) -> String {
+pub(crate) fn short_id(prefix: &str) -> String {
     format!(
         "{prefix}-{}",
         &uuid::Uuid::new_v4().simple().to_string()[..8]
@@ -472,11 +535,70 @@ pub async fn watch_shell(
     task
 }
 
+/// List work an app's command left going on, once its call has ended: the
+/// task `task` of who `asked`. An end reported meanwhile is told now.
+pub(crate) async fn keep_work(manager: &Arc<AgentManager>, handle: &str, asked: Asked, task: BackgroundTask) {
+    let background = &manager.background;
+    let early = {
+        let mut works = locked(&background.works);
+        // Its session ended during the call: no one is left to tell.
+        let Some(work) = works.get_mut(handle) else { return };
+        background.put(&asked.session, asked.owner.as_deref(), asked.child_owner, task.clone(), None);
+        if let Some(entry) = locked(&background.entries).get_mut(&task.id) {
+            entry.account = Some(asked.account.clone());
+        }
+        work.listed = Some(task.id.clone());
+        work.early.take()
+    };
+    emit(manager, &asked.session, &asked.agent, task, None).await;
+    if let Some(end) = early {
+        end_work(manager, handle, end).await;
+    }
+}
+
+/// The work under `handle` has ended by `end`: its agent is told, once.
+/// False for a handle that stands for nothing (any more).
+pub async fn end_work(manager: &Arc<AgentManager>, handle: &str, end: WorkEnd) -> bool {
+    let (asked, id) = {
+        let mut works = locked(&manager.background.works);
+        let Some(work) = works.get_mut(handle) else { return false };
+        let Some(id) = work.listed.clone() else {
+            let first = work.early.is_none();
+            work.early.get_or_insert(end);
+            return first;
+        };
+        let asked = work.asked.clone();
+        works.remove(handle);
+        (asked, id)
+    };
+    let Some(task) = manager.background.get(&asked.session, &id) else { return false };
+    let text = end.notice(&task);
+    if let Some(entry) = locked(&manager.background.entries).get_mut(&id) {
+        entry.result = Some(text.clone());
+    }
+    let notice = manager.background.notice(manager, &id, text);
+    let told = notice.clone().map(|n| (asked.agent.clone(), n));
+    if let Some(task) = manager.background.finish(&id, told, |t| {
+        t.end(end.status());
+        t.summary = Some(end.summary());
+    }) {
+        emit(manager, &asked.session, &asked.agent, task, notice).await;
+    }
+    true
+}
+
+async fn emit_dropped(manager: &AgentManager, dropped: Vec<(Asked, BackgroundTask)>) {
+    for (asked, task) in dropped {
+        emit(manager, &asked.session, &asked.agent, task, None).await;
+    }
+}
+
 /// The session is ending (Clear, delete) or its caller stopped it
 /// (`agent_end`, `mcp_agent::stop`): stop every task it still runs and wait,
 /// a few seconds at most, until they have ended. Their ends are told to no
 /// agent.
 pub async fn end_session(manager: &AgentManager, session: &str) {
+    emit_dropped(manager, manager.background.drop_works(|asked| asked.session == session)).await;
     let ids = manager.background.stop_session(session);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while manager.background.running(&ids) && tokio::time::Instant::now() < deadline {
@@ -489,6 +611,8 @@ pub async fn end_session(manager: &AgentManager, session: &str) {
 /// until those have ended — while its runtime, which a shell's watcher
 /// runs on, is still up. Nothing to stop: returns at once.
 pub async fn end_owned(manager: &AgentManager, run: &str) {
+    let its = |asked: &Asked| asked.child_owner && asked.owner.as_deref() == Some(run);
+    emit_dropped(manager, manager.background.drop_works(its)).await;
     let ids = manager.background.stop_owner(run);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -506,7 +630,7 @@ pub async fn end_owned(manager: &AgentManager, run: &str) {
 
 /// The place of the turn running in `session` as a task starts in it: the
 /// task's end is told there (`server::tasks`).
-fn started_in(manager: &AgentManager, session: &str) -> Option<String> {
+pub(crate) fn started_in(manager: &AgentManager, session: &str) -> Option<String> {
     let place = manager.global_sessions.running_places.of(session, crate::engine::side::Side::Text)?;
     Some(place.key().to_string())
 }

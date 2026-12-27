@@ -15,7 +15,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Copy, FileText, ArrowLeft } from 'lucide-react';
 import type { BackgroundTask, ChatMessage, PendingAskUser, AskUserAnswer } from '../../types';
-import { paneItems, subagentTranscript, type PaneItem } from '../../lib/paneItems.mts';
+import { canStop, paneItems, subagentTranscript, type PaneItem } from '../../lib/paneItems.mts';
 import { TaskList, StopButton, RunningSpinner } from './TaskList';
 import { TaskDetail } from './TaskDetail';
 import { SubagentDetail } from './SubagentDetail';
@@ -159,7 +159,7 @@ const DetailHeader: React.FC<{
 }> = ({ item, onBack, onStopTask, onCancelAgentRun }) => {
   // A background task stops through the task endpoint; a foreground
   // subagent cancels its run.
-  const stop = !item.running ? null
+  const stop = !item.running || !canStop(item) ? null
     : item.task && onStopTask ? () => onStopTask(item.task!.id)
       : item.entry && onCancelAgentRun ? () => onCancelAgentRun(item.entry!.subagentId)
         : null;

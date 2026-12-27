@@ -7,7 +7,7 @@ import type { BackgroundTask, SubagentTreeEntry } from '../types.ts';
 export interface PaneItem {
   /** Stable across renders: the subagent's tracking id, else the task id. */
   key: string;
-  /** "subagent", "shell", "watch", "workflow" or the runtime's own label. */
+  /** "subagent", "shell", "app", "watch", "workflow" or the runtime's own label. */
   kind: string;
   /** The first line of what it was asked to do. */
   title: string;
@@ -48,7 +48,13 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-export const KIND_LABEL: Record<string, string> = { shell: 'Shell', subagent: 'Agent', watch: 'Watch', workflow: 'Workflow' };
+export const KIND_LABEL: Record<string, string> = { shell: 'Shell', subagent: 'Agent', watch: 'Watch', workflow: 'Workflow', app: 'App' };
+
+/** Whether Stop does anything: an app's own work goes on in the app and is
+ *  stopped there (doc/background-tasks-spec.md § App work). */
+export function canStop(item: Pick<PaneItem, 'kind'>): boolean {
+  return item.kind !== 'app';
+}
 
 export const STATUS_LABEL: Record<string, string> = {
   running: 'Running',

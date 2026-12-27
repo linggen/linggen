@@ -476,8 +476,15 @@ pub(crate) fn continue_message(plan: &Value, session: &Value, outcome: Option<&V
     let from = plan["from_version"].as_str().unwrap_or("?");
     let to = plan["to_version"].as_str().unwrap_or("a new build");
     let how = how_it_went(plan, outcome);
+    let (in_apps, ended): (Vec<&Value>, Vec<&Value>) = session["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .partition(|task| task["kind"] == crate::engine::app_work::APP_WORK);
     let who = if session["caller"] == true {
         "You asked for this restart, and your turn ended with it."
+    } else if session["turn_interrupted"] == false && ended.is_empty() && !in_apps.is_empty() {
+        "Work you had started was going on in an app at the restart."
     } else if session["turn_interrupted"] == false {
         "Your background work was running and the restart interrupted it."
     } else if session["agent_id"].is_string() {
@@ -485,21 +492,26 @@ pub(crate) fn continue_message(plan: &Value, session: &Value, outcome: Option<&V
     } else {
         "This session had messages queued at the restart."
     };
-    let tasks: Vec<String> = session["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|task| {
-            task.as_str().map(str::to_owned).or_else(|| {
-                Some(format!(
-                    "{}: {} ({})",
-                    task["kind"].as_str().unwrap_or("task"),
-                    task["title"].as_str()?,
-                    task["id"].as_str()?
-                ))
+    let named = |tasks: Vec<&Value>| -> Vec<String> {
+        tasks
+            .into_iter()
+            .filter_map(|task| {
+                task.as_str().map(str::to_owned).or_else(|| {
+                    Some(format!(
+                        "{}: {} ({})",
+                        task["kind"].as_str().unwrap_or("task"),
+                        task["title"].as_str()?,
+                        task["id"].as_str()?
+                    ))
+                })
             })
-        })
-        .collect();
+            .collect()
+    };
+    let in_apps = match named(in_apps) {
+        works if works.is_empty() => String::new(),
+        works => format!(" Work going on in an app, whose end you will not be told after the restart: {}. It may have ended or still be going on: look in the app before saying how it went.", works.join("; ")),
+    };
+    let tasks = named(ended);
     let tasks = if tasks.is_empty() {
         String::new()
     } else {
@@ -513,7 +525,7 @@ pub(crate) fn continue_message(plan: &Value, session: &Value, outcome: Option<&V
     }).unwrap_or_default();
     format!(
         "The engine restarted (from {from} to {to}; {how}). {who} Its last step may not have finished: \
-         check the current state before redoing anything that changes things.{tasks}{queued} Then continue where you left off."
+         check the current state before redoing anything that changes things.{tasks}{in_apps}{queued} Then continue where you left off."
     )
 }
 
@@ -1197,6 +1209,23 @@ mod tests {
         assert!(said.contains("restart interrupted it"));
         assert!(said.contains("npm run dev (sh-1)"));
         assert!(continue_message(&plan, &caller, None).contains("not known"));
+    }
+
+    /// An app's work outlives the restart, and its end can no longer be
+    /// told: it is said so, never listed as ended.
+    #[test]
+    fn work_going_on_in_an_app_is_not_said_to_have_ended() {
+        let plan = json!({"from_version": "1", "to_version": "2"});
+        let work = json!({"kind": "app", "title": "jukebox: Fetch", "id": "app-1"});
+        let shell = json!({"kind": "shell", "title": "make", "id": "sh-1"});
+        let session = json!({"agent_id": "ling", "turn_interrupted": false, "tasks": [work]});
+        let said = continue_message(&plan, &session, None);
+        assert!(said.contains("whose end you will not be told") && said.contains("jukebox: Fetch (app-1)"), "{said}");
+        assert!(!said.contains("ended with the restart") && !said.contains("interrupted it"), "{said}");
+        let both = json!({"agent_id": "ling", "turn_interrupted": false, "tasks": [work, shell]});
+        let said = continue_message(&plan, &both, None);
+        assert!(said.contains("ended with the restart: shell: make (sh-1)."), "{said}");
+        assert!(said.contains("app: jukebox: Fetch (app-1)"), "{said}");
     }
 
     fn item(seq: u64, session: &str, agent: &str, text: &str) -> QueuedChatItem {

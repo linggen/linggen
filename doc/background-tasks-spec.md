@@ -9,8 +9,8 @@ guide: |
 
 # Background tasks
 
-Work an agent starts and does not wait for: a long shell command or a
-subagent. It runs beside the chat, never in front of it.
+Work an agent starts and does not wait for: a long shell command, a
+subagent, or work an app goes on with (a download). It runs beside the chat, never in front of it.
 
 ## Related docs
 
@@ -49,7 +49,7 @@ subagent. It runs beside the chat, never in front of it.
 5. **What ends them.** Finishing, the person's stop, the agent's own stop,
    Clear or delete of the session, an engine restart. A restart leaves a task
    *interrupted*, not failed. Clear and delete stop the tasks first and tell
-   no agent.
+   no agent. App work is only followed, not run, by the engine: see § App work.
 6. **A subagent waits for its own work.** A delegated run does not end while
    its own background shells or subagents run: each end comes in as its next
    turn, and its last reply is its result. So its caller never hears only
@@ -62,12 +62,43 @@ subagent. It runs beside the chat, never in front of it.
 |:-----|:--------------|
 | Shell | `Bash` with `run_in_background`, or moved by its foreground limit or Steer |
 | Subagent | `Task` with `run_in_background`, or moved by Steer |
+| App | An app's tool that declares `ends_later` and left work going on (§ App work) |
 
 An agent works on what it started with `TaskList`, `TaskOutput`,
 `SendMessage` and `TaskStop`. The session's agent owns its tasks by name, so a
 later turn still reaches them; a subagent owns its own. A subagent starts with
 its parent's path grants and asks the person for more only when its parent
 could.
+
+## App work
+
+Some app tools only start work: a download goes to the app's own worker and
+the call returns. Without its end the agent would promise "I'll play it once
+it is here" and never hear that it is. So such a tool declares it
+(`skill-spec.md` § Work that ends later), and the work is a background task of
+the agent that called.
+
+1. **Who is told.** The agent that called, in the session and place it called
+   from (rule 2). A page's button and a phone's call start no turn: the page
+   shows the end itself, the phone tells its own Ling.
+2. **Who may report.** Only the command that was started, by a handle the
+   engine gave it for this one call, from this Mac. The handle is in no list
+   and no log. It works once; any other report is refused.
+3. **Whose it is.** The work belongs to the account whose data the call
+   reached. If the session carries another account when the end comes, it is
+   told to no one.
+4. **What is said.** What was done, and what failed with the reason. These
+   words come from outside (song titles, error texts), so they are quoted as
+   data and cut: 30 lines of each kind, 200 characters a line.
+5. **No word.** Work with no end after two hours is told as that, once, so the
+   agent looks in the app instead of waiting for ever.
+6. **Stop, Clear, delete.** The engine cannot stop an app's worker. Its row
+   has no Stop, and `TaskStop` says to stop it in the app. Clear and delete
+   drop it: the work goes on, and its end is told to no one.
+7. **Engine restart.** The work goes on, but the handle is gone with the
+   engine that gave it, so its end is not told. The continue turn (§ Engine
+   restart) names such work apart from what ended and says to look in the app.
+   After a crash nothing is said, as for any task.
 
 ## Engine restart
 

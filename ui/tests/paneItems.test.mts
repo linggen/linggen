@@ -3,11 +3,17 @@
 // background subagent's task and tree entry are one row.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstLine, formatElapsed, formatTokens, paneItems, reportLine, subagentTranscript } from '../src/lib/paneItems.mts';
+import { canStop, firstLine, formatElapsed, formatTokens, paneItems, reportLine, subagentTranscript } from '../src/lib/paneItems.mts';
 
 const entry = (subagentId: string, status: 'running' | 'done' | 'failed', extra = {}) => ({
   subagentId, agentName: 'general-purpose', task: `Look into ${subagentId}\nand more`, status,
   toolCount: 0, contextTokens: 0, currentActivity: null, toolSteps: [], ...extra,
+});
+
+test('an app\'s own work is stopped in the app, everything else from here', () => {
+  const [work] = paneItems([], [{ id: 'app-1', kind: 'app', title: 'jukebox: Fetch', status: 'running', started_at: 1 }]);
+  assert.equal(canStop(work), false);
+  for (const kind of ['shell', 'subagent', 'watch', 'workflow']) assert.equal(canStop({ kind }), true);
 });
 
 test('a background subagent is one item: the entry, with the task beside it', () => {

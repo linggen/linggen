@@ -759,6 +759,9 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
             bad.name
         );
     }
+    if let Some((bad, why)) = tool_defs.iter().find_map(|t| Some((t, t.ends_later_fault()?))) {
+        anyhow::bail!("skill '{}': tool '{}': {why}", frontmatter.name, bad.name);
+    }
     let has_a_web_app = frontmatter.app.as_ref().is_some_and(|a| a.launcher == "web");
     if let Some((bad, why)) = tool_defs.iter().find_map(|t| Some((t, t.press_fault(has_a_web_app)?))) {
         anyhow::bail!("skill '{}': tool '{}': {why}", frontmatter.name, bad.name);

@@ -184,6 +184,9 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("DELETE", "/api/providers/{id}/pull", At(Admin)),
     ("POST", "/api/providers/{id}/models", At(Admin)),
     ("DELETE", "/api/providers/{id}/models/{model_id}", At(Admin)),
+    // An app's worker on this Mac reports the end of work it was started for
+    // (`tasks::work_ended`).
+    ("POST", "/api/tasks/end", At(Admin)),
     // An app's open page standing for Ling's presses: this Mac's own page
     // alone (`api::page_press`).
     ("POST", "/api/apps/{skill}/presses", At(Admin)),

@@ -109,16 +109,17 @@ fn skill_lock(skill: &str) -> SkillLock {
 
 /// Run `tool_name` of `skill` with `args` (an object), for a session bound
 /// to `params` (the skill's session parameters; empty: none), as this
-/// machine asks it. `reach`: the skill's data as the asker's account
+/// machine asks it. `told`: what the command is told beside the rest
+/// (`Tools::follow_work`). `reach`: the skill's data as the asker's account
 /// reaches it (`account::data::reach_app`), asked by the caller.
 pub async fn run(
     skill: &Skill,
     tool_name: &str,
     args: &Value,
-    params: &SessionParams,
+    (params, told): (&SessionParams, &[(String, String)]),
     reach: &AppReach,
 ) -> Result<ToolResult, Refusal> {
-    run_at(skill, tool_name, args, (params, None), PermissionMode::Admin, reach).await
+    run_told(skill, tool_name, args, (params, told.to_vec()), PermissionMode::Admin, reach).await
 }
 
 /// Whether `reach` is of `skill`: every runner here takes the reach its
@@ -144,6 +145,19 @@ pub async fn run_at(
     caller: PermissionMode,
     reach: &AppReach,
 ) -> Result<ToolResult, Refusal> {
+    let told = session.map(|id| (SESSION_ENV.to_string(), id.to_string())).into_iter().collect();
+    run_told(skill, tool_name, args, (params, told), caller, reach).await
+}
+
+/// The one runner behind [`run`] and [`run_at`]: the command is told `told`.
+async fn run_told(
+    skill: &Skill,
+    tool_name: &str,
+    args: &Value,
+    (params, told): (&SessionParams, Vec<(String, String)>),
+    caller: PermissionMode,
+    reach: &AppReach,
+) -> Result<ToolResult, Refusal> {
     reached(skill, reach)?;
     let tool = shell_tool(skill, tool_name)?;
     if skill.cloud.is_some() && crate::account::resolve_token().is_none() {
@@ -163,10 +177,6 @@ pub async fn run_at(
     let run_tool = tool.clone();
     let params = params.clone();
     let run_reach = reach.clone();
-    let told: Vec<(String, String)> = session
-        .map(|id| (SESSION_ENV.to_string(), id.to_string()))
-        .into_iter()
-        .collect();
     let ran = tokio::task::spawn_blocking(move || {
         let kept = std::sync::atomic::AtomicBool::new(false);
         run_tool.execute_bound(&run_args, &cwd, &told, (&params, &kept), Some(&run_reach))
@@ -338,12 +348,12 @@ pub async fn run_for_pet(
     skill: &Skill,
     tool_name: &str,
     args: &Value,
-    params: &SessionParams,
+    told: (&SessionParams, &[(String, String)]),
     person_asked: bool,
     reach: &AppReach,
 ) -> Result<ToolResult, Refusal> {
     pet_gate(skill, tool_name, person_asked)?;
-    run(skill, tool_name, args, params, reach).await
+    run(skill, tool_name, args, told, reach).await
 }
 
 fn pet_gate(skill: &Skill, tool_name: &str, person_asked: bool) -> Result<(), Refusal> {
@@ -384,14 +394,19 @@ pub fn offered_tools(skill: &Skill, caller: Caller) -> impl Iterator<Item = (&Sk
 
 /// An action of an app as a caller who asked for the app's listing reads
 /// it: the same row wherever an app's actions are listed (`AppTool`, the
-/// MCP door's `app`).
-pub fn action_row(skill: &Skill, tool: &SkillToolDef) -> Value {
+/// MCP door's `app`). An agent outside Linggen has no session here to be
+/// told in, so it reads no promise of it.
+pub fn action_row(skill: &Skill, tool: &SkillToolDef, caller: Caller) -> Value {
     let entry = tool.to_schema_json();
+    let description = match caller {
+        Caller::Outside => tool.description.clone(),
+        Caller::Ling | Caller::Companion | Caller::CompanionAsked => tool.described_to_agent(),
+    };
     serde_json::json!({
         "app": skill.name,
         "tool": tool.name,
         "class": tool.class.word(),
-        "description": tool.description,
+        "description": description,
         "args": entry["args"],
     })
 }
@@ -684,7 +699,7 @@ body
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
         let other = AppReach::for_test("another-app");
-        let err = run(&s, "Write", &args(), &SessionParams::new(), &other).await.unwrap_err();
+        let err = run(&s, "Write", &args(), (&SessionParams::new(), &[]), &other).await.unwrap_err();
         assert!(err.to_string().starts_with("not_your_app: zz-pet-test"), "{err}");
         let stamp = stamper(dir.path(), "touch ran {id} {at}");
         let err = stamp_quest(&stamp, "zz-quest", "2026-09-24T14:03:11Z", &other).await.unwrap_err();
@@ -720,7 +735,7 @@ body
             .await
             .is_err());
         assert!(
-            run(&s, "Write", &args(), &p, &of(&s)).await.is_ok(),
+            run(&s, "Write", &args(), (&p, &[]), &of(&s)).await.is_ok(),
             "this machine's call"
         );
         let beyond = run_at(&s, "WipeAll", &args(), (&p, None), PermissionMode::Admin, &of(&s))
@@ -736,7 +751,7 @@ body
     async fn a_pet_tool_runs() {
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
-        let result = run_for_pet(&s, "Progress", &args(), &SessionParams::new(), false, &of(&s))
+        let result = run_for_pet(&s, "Progress", &args(), (&SessionParams::new(), &[]), false, &of(&s))
             .await
             .expect("runs");
         let out = output(result);
@@ -748,12 +763,12 @@ body
     async fn a_tool_not_offered_to_the_pet_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
-        let err = run_for_pet(&s, "Hidden", &args(), &SessionParams::new(), false, &of(&s))
+        let err = run_for_pet(&s, "Hidden", &args(), (&SessionParams::new(), &[]), false, &of(&s))
             .await
             .unwrap_err();
         assert!(matches!(err, Refusal::NotForPet(_)), "{err}");
         // The page door still runs it.
-        assert!(run(&s, "Hidden", &args(), &SessionParams::new(), &of(&s))
+        assert!(run(&s, "Hidden", &args(), (&SessionParams::new(), &[]), &of(&s))
             .await
             .is_ok());
     }
@@ -763,7 +778,7 @@ body
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
         for name in ["Write", "Untiered"] {
-            let err = run_for_pet(&s, name, &args(), &SessionParams::new(), false, &of(&s))
+            let err = run_for_pet(&s, name, &args(), (&SessionParams::new(), &[]), false, &of(&s))
                 .await
                 .unwrap_err();
             assert!(matches!(err, Refusal::NotForPet(_)), "{name}: {err}");
@@ -774,7 +789,7 @@ body
     async fn an_unknown_tool_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
-        let err = run_for_pet(&s, "Nope", &args(), &SessionParams::new(), false, &of(&s))
+        let err = run_for_pet(&s, "Nope", &args(), (&SessionParams::new(), &[]), false, &of(&s))
             .await
             .unwrap_err();
         assert!(matches!(err, Refusal::NoTool(_)), "{err}");
@@ -858,7 +873,7 @@ body
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
         let out = output(
-            run(&s, "RenameThing", &args(), &SessionParams::new(), &of(&s))
+            run(&s, "RenameThing", &args(), (&SessionParams::new(), &[]), &of(&s))
                 .await
                 .expect("runs"),
         );

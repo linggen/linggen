@@ -64,6 +64,7 @@ pub(super) fn routes() -> Routes {
             post(crate::server::api::agents::steer_queued),
         )
         .route("/api/tasks/stop", post(crate::server::tasks::stop))
+        .route("/api/tasks/end", post(crate::server::tasks::work_ended))
         .route("/api/engine/restart", post(crate::server::restart::restart))
         .route(
             "/api/restart/current",

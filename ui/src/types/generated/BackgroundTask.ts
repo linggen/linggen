@@ -17,7 +17,7 @@ owner_agent?: string,
  */
 child_owner: boolean, 
 /**
- * "shell", "subagent", "watch", "workflow" or the runtime's own label.
+ * "shell", "subagent", "app", "watch", "workflow" or the runtime's own label.
  */
 kind: string, 
 /**

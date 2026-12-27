@@ -17,6 +17,7 @@ mod agent_files;
 mod app_door;
 mod app_index;
 mod app_share;
+mod app_work;
 mod assets;
 mod background;
 mod browser_tools;

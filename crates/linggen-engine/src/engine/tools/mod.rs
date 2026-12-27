@@ -375,7 +375,7 @@ pub struct Tools {
     agent_id: Option<String>,
     delegation_depth: usize,
     max_delegation_depth: usize,
-    run_id: Option<String>,
+    pub(crate) run_id: Option<String>,
     ask_user_bridge: Option<Arc<AskUserBridge>>,
     progress_tx: Option<ToolProgressSender>,
     prompt_store: Option<Arc<crate::prompts::PromptStore>>,

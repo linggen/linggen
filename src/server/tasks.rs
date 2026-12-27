@@ -158,6 +158,64 @@ pub(crate) async fn stop(
     }
 }
 
+/// The most a report's lines may be before they are cut: a longer one is
+/// refused whole.
+const REPORT_LINES: usize = 1000;
+
+#[derive(serde::Deserialize)]
+pub(crate) struct WorkEnded {
+    /// The handle the command was given (`app_work::WORK_ENV`).
+    work: String,
+    #[serde(default)]
+    done: Vec<String>,
+    /// What was not done, each with its reason.
+    #[serde(default)]
+    failed: Vec<String>,
+}
+
+/// POST /api/tasks/end — an app's worker says how the work it was started for
+/// ended (doc/background-tasks-spec.md § App work). At this Mac alone, and
+/// only by a handle that still stands for work: the handle says whose work
+/// it is, so the caller is asked for nothing else.
+pub(crate) async fn work_ended(
+    axum::extract::State(state): axum::extract::State<std::sync::Arc<super::ServerState>>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
+    axum::Json(report): axum::Json<WorkEnded>,
+) -> axum::response::Response {
+    use axum::{http::StatusCode, response::IntoResponse};
+    let refuse = |status: StatusCode, error: &str| {
+        (status, axum::Json(serde_json::json!({ "error": error }))).into_response()
+    };
+    if !super::api::ling_mem_connect::is_at_this_mac(peer, &headers) {
+        return refuse(StatusCode::FORBIDDEN, "not_this_mac");
+    }
+    if report.done.len() + report.failed.len() > REPORT_LINES {
+        return refuse(StatusCode::BAD_REQUEST, "too_long");
+    }
+    let end = crate::engine::app_work::WorkEnd::Reported {
+        done: report.done,
+        failed: report.failed,
+    };
+    match crate::engine::background::end_work(&state.manager, &report.work, end).await {
+        true => axum::Json(serde_json::json!({"status": "ok"})).into_response(),
+        false => refuse(StatusCode::NOT_FOUND, "no_such_work"),
+    }
+}
+
+/// Whether the end of task `id` may be told in `session`: an app's work is
+/// of one account's data, and the session must still carry it (another may
+/// have signed in here meanwhile). Any other task's end always may.
+fn still_theirs(state: &super::ServerState, session: &str, id: &str) -> bool {
+    let Some(account) = state.manager.background.work_account(session, id) else {
+        return true;
+    };
+    let carried = super::people::household_person_of_session(state, session)
+        .unwrap_or_else(super::person::owner)
+        .data_account();
+    carried == Some(account)
+}
+
 /// Native sessions' tasks: each change the engine reports is listed; a
 /// task's end is told to the agent that started it, in a turn of its own.
 /// The bus may drop events: when it does, the ends it dropped are read from
@@ -217,6 +275,12 @@ async fn settle(state: &std::sync::Arc<super::ServerState>, session: &str, task:
     let Some((agent_id, notice)) = state.manager.background.take_end_notice(session, &id) else {
         return;
     };
+    if !still_theirs(state, session, &id) {
+        tracing::info!(
+            "[tasks] {id} ended in {session}, which carries another account now; told to no one"
+        );
+        return;
+    }
     // While the agent's plan waits for the person, its task ends wait
     // behind it, as Claude Code holds them behind its plan prompt.
     let Some(notice) = state
@@ -487,13 +551,7 @@ async fn tell_in_place(
             ..Default::default()
         },
     };
-    super::chat::run_session_turn(
-        &ctx,
-        &mut engine,
-        cap,
-        (live_state, model_by),
-    )
-    .await;
+    super::chat::run_session_turn(&ctx, &mut engine, cap, (live_state, model_by)).await;
     judged.count(&state, &mut engine).await;
     let ended = running
         .as_ref()

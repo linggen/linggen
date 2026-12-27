@@ -101,7 +101,7 @@ async fn list_one(
     open_to_host(&skill, opened).map_err(|why| why.to_string())?;
     let rows: Vec<String> = host_tools(&skill, opened)
         .into_iter()
-        .map(|t| action_row(&skill, t).to_string())
+        .map(|t| action_row(&skill, t, crate::engine::skill::reach::Caller::Outside).to_string())
         .collect();
     match rows.is_empty() {
         true => Ok(format!("'{app}' offers an outside agent no action.")),

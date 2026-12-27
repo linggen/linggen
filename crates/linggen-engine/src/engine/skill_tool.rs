@@ -140,6 +140,13 @@ pub struct SkillToolDef {
     /// ([`Self::started_sound`]): a page that listens is told, and waits.
     #[serde(default)]
     pub sound: Option<String>,
+    /// `ends_later: <field>` — the command only starts work that goes on
+    /// after it (a download's worker). The field of its JSON result that is
+    /// `true`, or a number above 0, when it left work going on
+    /// ([`Self::left_work_going`]): the agent that called is told the end
+    /// (`engine::app_work`).
+    #[serde(default)]
+    pub ends_later: Option<String>,
     /// `card: figures` — its JSON answer holds a `card` object the chat draws
     /// beside her words, and no model is sent (`engine::tool_card`).
     #[serde(default)]
@@ -198,6 +205,7 @@ impl SkillToolDef {
             page_only: false,
             others_read: Vec::new(),
             sound: None,
+            ends_later: None,
             card: None,
             pet: false,
             remote: false,
@@ -244,6 +252,27 @@ impl SkillToolDef {
         serde_json::from_str::<Value>(stdout.trim()).is_ok_and(|said| said[field.as_str()] == Value::Bool(true))
     }
 
+    /// Whether `result` says the call left work going on whose end its
+    /// command will report: the tool's own word, as [`Self::started_sound`].
+    pub(crate) fn left_work_going(&self, result: &ToolResult) -> bool {
+        let (Some(field), ToolResult::CommandOutput { exit_code: Some(0), stdout, .. }) = (&self.ends_later, result)
+        else {
+            return false;
+        };
+        let said: Value = serde_json::from_str(stdout.trim()).unwrap_or_default();
+        said[field.as_str()] == Value::Bool(true) || said[field.as_str()].as_u64().is_some_and(|n| n > 0)
+    }
+
+    /// Its description as an agent in a session reads it: what the engine
+    /// adds for a tool whose end is told is written here alone, so no app
+    /// words it.
+    pub(crate) fn described_to_agent(&self) -> String {
+        match self.ends_later {
+            Some(_) => format!("{} {}", self.description.trim_end(), super::app_work::TOLD_LATER),
+            None => self.description.clone(),
+        }
+    }
+
     /// Classify how this tool should be dispatched based on which fields
     /// the skill author filled in.
     pub fn kind(&self) -> SkillToolKind {
@@ -288,6 +317,16 @@ impl SkillToolDef {
 }
 
 impl SkillToolDef {
+    /// Why an `ends_later:` tool cannot be one, `None` when it can (or is
+    /// none): there must be a command, and an agent to tell.
+    pub(crate) fn ends_later_fault(&self) -> Option<&'static str> {
+        self.ends_later.as_ref()?;
+        if self.kind() != SkillToolKind::Shell {
+            return Some("`ends_later` needs a `cmd`: nothing else starts work that goes on");
+        }
+        self.page_only.then_some("`ends_later` tells an agent, and no agent calls a `page_only` tool")
+    }
+
     /// `env` is what the engine tells the command about where it runs — the
     /// session and how many turns the person has taken in it (see
     /// `Tools::tool_env`); a script reads it or ignores it. `reach`: whose
@@ -415,6 +454,8 @@ impl SkillToolDef {
                 .arg(&rendered)
                 .current_dir(workspace_root)
                 .env("PATH", crate::util::shell_path())
+                // Given for one call, never inherited (`app_work`).
+                .env_remove(super::app_work::WORK_ENV)
                 .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
                 .envs(crate::senses::tool_env(&self.senses))
                 .env(crate::language::ENV_KEY, crate::language::effective())
@@ -620,7 +661,7 @@ impl SkillToolDef {
             "type": "function",
             "function": {
                 "name": self.name,
-                "description": self.description,
+                "description": self.described_to_agent(),
                 "parameters": {
                     "type": "object",
                     "properties": properties,
@@ -648,7 +689,7 @@ impl SkillToolDef {
         });
 
         if !self.description.is_empty() {
-            entry["notes"] = serde_json::json!(self.description);
+            entry["notes"] = serde_json::json!(self.described_to_agent());
         }
 
         entry

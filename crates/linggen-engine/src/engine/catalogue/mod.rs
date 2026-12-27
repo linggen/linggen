@@ -191,7 +191,7 @@ impl AgentEngine {
         for (skill, permitted) in self.skills_here() {
             if has("AppTool") {
                 for action in self.tools.builtins.offered_here(skill) {
-                    let row = action_row(skill, action);
+                    let row = action_row(skill, action, self.tools.builtins.app_caller());
                     let required: Vec<String> = action
                         .args
                         .iter()
@@ -203,7 +203,7 @@ impl AgentEngine {
                     entries.push(entry(
                         format!("{}/{}", skill.name, action.name),
                         skill.name.clone(),
-                        action.description.clone(),
+                        action.described_to_agent(),
                         Kind::Action {
                             app: skill.name.clone(),
                             action: action.name.clone(),

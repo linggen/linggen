@@ -160,6 +160,7 @@ Every app also gets a built-in `PageUpdate` data tool: the agent calls it when w
 
 - `LINGGEN_LANGUAGE` — the language to write in for the person (`en`, `zh-Hans`, …). A page asks `GET /api/user/language`.
 - `LINGGEN_SESSION_ID`, and on a model's call `LINGGEN_USER_TURNS`: how many messages the person has sent there, this one included. A script counts turns by it, never by the model's report.
+- `LINGGEN_WORK`, on an agent's call of a tool that declares `ends_later` (§ Work that ends later).
 - where the account's data is (§ Data per account), its save's facts (§ Cloud), and the declared senses (§ Senses).
 
 **Output budget.** Past `max_output_bytes` the head and the tail survive, with a line saying how much was dropped. It is a backstop: a tool that would return a page dump should return a summary.
@@ -244,6 +245,23 @@ At a shared table another member reads a tool's call as labelled text, with the 
 ### A tool that plays sound
 
 `sound: <field>` names the field of its JSON result that is `true` once the call has made this Mac play sound. It is the tool's word after the fact, never a promise. A page listening through the microphone is told, and waits, so that the voice does not hear the sound.
+
+### Work that ends later
+
+A tool whose command only starts work, and leaves a worker of its own going on, declares `ends_later: <field>`: the field of its JSON result that is `true`, or a number above 0, when this call left work going on.
+
+```yaml
+  - name: Fetch
+    cmd: "bash $SKILL_DIR/scripts/fetch.sh {{songs}}"   # prints {"on_the_way": 2}
+    ends_later: on_the_way
+```
+
+- Called by an agent in a session, the command is given `LINGGEN_WORK`, a handle for this call. When all the work of this call has ended, the worker reports once to `POST /api/tasks/end` on this Mac: `{"work": <handle>, "done": ["…"], "failed": ["…: why"]}`. The agent is then told in a turn of its own (`background-tasks-spec.md` § App work).
+- With no `LINGGEN_WORK` (the page door, a phone, an agent outside Linggen) there is no one to tell, and nothing to report.
+- A worker shared by several calls keeps each call's handle with that call's own work, in a file no page reads, and reports each apart. A `404` is final: the chat was cleared, or the engine restarted.
+- The engine adds to the tool's description that the end will be told, for the agents that will be. The skill does not word it.
+- It needs a `cmd`, and refuses the skill together with `page_only`.
+- In the skills repo a test fails when an agent's tool reaches a script that starts a detached process and declares nothing (`tests/ends-later.test.mjs`).
 
 ### A tool that brings a card
 

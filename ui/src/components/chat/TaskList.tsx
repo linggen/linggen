@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 import { ChevronRight, Loader2, Square } from 'lucide-react';
 import { cn } from '../../lib/cn';
-import { KIND_LABEL, elapsedOf, type PaneItem } from '../../lib/paneItems.mts';
+import { KIND_LABEL, canStop, elapsedOf, type PaneItem } from '../../lib/paneItems.mts';
 import { useNow } from '../../hooks/useNow';
 
 /** What a running subagent or task shows wherever it is listed: a spinner, never a still dot. */
@@ -65,7 +65,7 @@ const TaskRow: React.FC<{
           {item.line && <span className="truncate" data-no-i18n>{elapsed || item.context ? `· ${item.line}` : item.line}</span>}
         </div>
       </div>
-      {item.running && item.task && (
+      {item.running && item.task && canStop(item) && (
         <StopButton
           onStop={() => onStopTask(item.task!.id)}
           title="Stop this background task (the conversation and other tasks keep going)"

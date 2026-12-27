@@ -83,7 +83,7 @@ pub struct BackgroundTask {
     /// Work started inside a delegated run does not wake a session agent.
     #[serde(default)]
     pub child_owner: bool,
-    /// "shell", "subagent", "watch", "workflow" or the runtime's own label.
+    /// "shell", "subagent", "app", "watch", "workflow" or the runtime's own label.
     pub kind: String,
     /// What it is: its command line or description.
     pub title: String,

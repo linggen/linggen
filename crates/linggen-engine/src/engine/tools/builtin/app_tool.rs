@@ -93,11 +93,14 @@ impl Tool for AppTool {
         let params = tools.session_params_for(Some(&skill.name));
         // Her own turn's call is judged by her own rules again here; any
         // other was judged at the permission gate (`tool_exec`).
-        let ran = match tools.app_caller() {
-            Caller::Companion => run_for_pet(&skill, tool, &tool_args, &params, tools.person_spoke, &reach).await,
-            Caller::Ling | Caller::CompanionAsked | Caller::Outside => run(&skill, tool, &tool_args, &params, &reach).await,
-        };
-        ran.map_err(|r| anyhow::anyhow!(r.to_string()))
+        let (skill, tool_args, params, its) = (&skill, &tool_args, &params, &reach);
+        let ran = tools.follow_work(&def, Some(&reach), |told| async move {
+            match tools.app_caller() {
+                Caller::Companion => run_for_pet(skill, tool, tool_args, (params, &told), tools.person_spoke, its).await,
+                Caller::Ling | Caller::CompanionAsked | Caller::Outside => run(skill, tool, tool_args, (params, &told), its).await,
+            }
+        });
+        ran.await.map_err(|r| anyhow::anyhow!(r.to_string()))
     }
 }
 
@@ -302,7 +305,7 @@ async fn list_for(tools: &Tools, app: Option<&str>) -> Result<String> {
 fn listing(tools: &Tools, skills: &[Skill]) -> Vec<String> {
     skills
         .iter()
-        .flat_map(|s| tools.offered_here(s).into_iter().map(move |t| action_row(s, t).to_string()))
+        .flat_map(|s| tools.offered_here(s).into_iter().map(move |t| action_row(s, t, tools.app_caller()).to_string()))
         .collect()
 }
 

@@ -86,7 +86,7 @@ pub async fn run_for_host(
     open_to_host(skill, opened)?;
     let (def, offer) = resolve_offered(skill, tool_name, Caller::Outside, |_| Ok(()))?;
     judged(skill, def, offer)?;
-    let mut ran = run(skill, tool_name, args, &SessionParams::new(), reach).await?;
+    let mut ran = run(skill, tool_name, args, (&SessionParams::new(), &[]), reach).await?;
     // Its card is the chat's, not another host's model's.
     def.take_card(&skill.name, &mut ran);
     Ok(ran)
