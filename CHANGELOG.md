@@ -1,5 +1,38 @@
 # Changelog
 
+## [3.3.0] - unreleased — Ling follows through, and does more by voice
+
+**Ling**
+
+- **Work comes back.** What an app's tool only starts (a download, a sync, a
+  backup on the phone) ends as a turn of Ling's in the chat that asked: done,
+  or failed and why.
+- **She says what is so.** She says opened, started or playing only after a
+  tool said it, and presses no switch that is the person's to press.
+- **Voice does more.** She opens apps, presses the buttons of an open page,
+  and hangs up when asked. On a loudspeaker her own voice no longer stops her.
+- **She knows Linggen.** Asked how something works she reads the help pages,
+  typed or aloud.
+- **A newcomer's first question** is about them, not about a feature.
+
+**Memory**
+
+- A life event is kept with its date, places and reason, and comes back by
+  what it is for, not only by its words. She corrects or forgets a memory
+  when told to, and leaves alone what she is asked to leave alone.
+- A search made before the memory model is ready says so, and a model that
+  failed to load is tried again without a restart. Upkeep no longer waits for
+  ever for a quiet moment.
+
+**Apps**
+
+- **Lingjing's card duels are new**: thirty cards, ten 灵力, seven places,
+  cards that work together, and beasts each with a deck and a way of its own.
+- An app's page and the chat around it are Chinese throughout in Chinese.
+
+**Browser control** asks every time for the actions that always need it, in
+English and Chinese. It needs browser extension 0.4.9.
+
 ## [3.2.1] - 2026-12-24 — songs reach your phone again, photos back up whole
 
 - **Your phone gets its songs again.** A phone signed in to the same account

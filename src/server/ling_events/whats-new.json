@@ -1,5 +1,28 @@
 {
   "_about": "What each version adds, for Ling's line at the first start of that version on this Mac (src/server/ling_events/whats_new.rs; doc/agent-spec.md, Speaking first L2). Features a person would notice, never fixes. One entry per version in Cargo.toml, English and Chinese; a test fails when it is missing. \"app\": the item is left out where that app is not installed.",
+  "3.3.0": [
+    {
+      "en": "Work Ling starts for them, a download or a sync, comes back to the chat when it ends, done or failed.",
+      "zh": "交给 Ling 的下载、同步这类事，做完或没做成，她都会回来告诉你。"
+    },
+    {
+      "en": "In a voice talk Ling opens the apps, presses the buttons on their pages, and hangs up when asked.",
+      "zh": "语音里 Ling 能打开应用、按页面上的按钮，说再见时替你挂断。"
+    },
+    {
+      "en": "Ling remembers the events of a life with their dates and places, and brings them up when they matter.",
+      "zh": "Ling 会记住生活里的事，连同日期和地点，在用得上时想起来。"
+    },
+    {
+      "en": "Ask Ling about Linggen itself: she answers from its help pages.",
+      "zh": "想知道 Linggen 怎么用，直接问 Ling，她会查帮助来回答。"
+    },
+    {
+      "app": "lingjing",
+      "en": "Lingjing's card duels are new: a deck of thirty, cards that work together, and beasts each with a way of their own.",
+      "zh": "灵境的斗法换了新牌桌：三十张牌，牌能互相配合，每只妖都有自己的打法。"
+    }
+  ],
   "3.2.1": [
     {
       "en": "A photo backs up whole: a Live Photo or an edited one with every file of it.",
