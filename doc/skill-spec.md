@@ -259,6 +259,7 @@ A tool whose command only starts work, and leaves a worker of its own going on, 
 - Called by an agent in a session, the command is given `LINGGEN_WORK`, a handle for this call. When all the work of this call has ended, the worker reports once to `POST /api/tasks/end` on this Mac: `{"work": <handle>, "done": ["…"], "failed": ["…: why"]}`. The agent is then told in a turn of its own (`background-tasks-spec.md` § App work).
 - With no `LINGGEN_WORK` (the page door, a phone, an agent outside Linggen) there is no one to tell, and nothing to report.
 - A worker shared by several calls keeps each call's handle with that call's own work, in a file no page reads, and reports each apart. A `404` is final: the chat was cleared, or the engine restarted.
+- Work asked of the phone ends on the phone: the skill's worker waits for its answer on the kept topic, by the request's own `requested_at`, and reports that (`apple-shifu/scripts/phone-wait.py`).
 - The engine adds to the tool's description that the end will be told, for the agents that will be. The skill does not word it.
 - It needs a `cmd`, and refuses the skill together with `page_only`.
 - In the skills repo a test fails when an agent's tool reaches a script that starts a detached process and declares nothing (`tests/ends-later.test.mjs`).

@@ -94,6 +94,8 @@ the agent that called.
    not name is on its way, not lost.
 5. **No word.** Work with no end after two hours is told as that, once, so the
    agent looks in the app instead of waiting for ever.
+   Work asked of a phone that is away is told so too: the phone may still take
+   it when it connects.
 6. **Stop, Clear, delete.** The engine cannot stop an app's worker. Its row
    has no Stop, and `TaskStop` says to stop it in the app. Clear and delete
    drop it: the work goes on, and its end is told to no one.
