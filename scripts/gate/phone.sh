@@ -85,6 +85,7 @@ phone_preflight() {
   for t in tart xcrun python3 openssl node; do command -v "$t" >/dev/null || { phone_gap "phone: preflight" "no $t"; return 1; }; done
   command -v idb >/dev/null || { phone_gap "phone: preflight" "no idb (pip install fb-idb; brew install idb-companion): an iOS alert in the simulator cannot be answered"; return 1; }
   [ -x "$PHONE_FLUTTER" ] || { phone_gap "phone: preflight" "no flutter (FLUTTER=…)"; return 1; }
+  [ -d "$SITE_REPO/node_modules/stripe" ] || { phone_gap "phone: preflight" "the site's packages are not installed (npm ci in $SITE_REPO, or GATE_SITE_REPO)"; return 1; }
   [ -x "$WRANGLER" ] || { phone_gap "phone: preflight" "no wrangler at $WRANGLER (npm install --prefix $GATE_HOME/wrangler wrangler@4)"; return 1; }
   [ -d "$SITE_REPO/functions" ] && [ -d "$SITE_REPO/node_modules" ] \
     || { phone_gap "phone: preflight" "no linggensite checkout with node_modules at $SITE_REPO (GATE_SITE_REPO)"; return 1; }
