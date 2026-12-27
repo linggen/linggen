@@ -77,6 +77,7 @@ phone_sim_down() {
   PHONE_FLUTTER_PID="" PHONE_SIM=""
 }
 
+token_hash() { printf %s "$1" | shasum -a 256 | cut -d' ' -f1; }  # as the site keeps a device's token
 phone_gap() { record GAP "$1" "$2"; return 1; }
 
 # ── Preflight ────────────────────────────────────────────────────────────────
@@ -109,12 +110,13 @@ phone_site_up() {
   # --local always: wrangler.jsonc names the live D1 and KV; nothing here may reach them.
   (cd "$PHONE_SITE" && CI=1 WRANGLER_SEND_METRICS=false "$WRANGLER" d1 migrations apply linggen_analytics --local --persist-to "$st") \
     >"$dir/site-migrate.log" 2>&1 || { record FAIL "phone: local site" "migrations failed (see $dir/site-migrate.log)"; return 1; }
-  # Accounts are rows: the site's token lookup falls back to users.api_token, so no sign-in provider is needed.
+  # Accounts are rows, each signed in on one device whose token this run holds, so no sign-in provider is needed. Never users.api_token:
+  # an account with the old shared token is one the phone rightly knows already, and gets no introduction.
   # A owns the Mac; B is another person of the household; C has never signed in anywhere before this run.
   TOKEN_A="gate-a-$(openssl rand -hex 16)" TOKEN_B="gate-b-$(openssl rand -hex 16)" TOKEN_C="gate-c-$(openssl rand -hex 16)"
   ACCOUNT_A=gate-a ACCOUNT_B=gate-b ACCOUNT_C=gate-c
   (cd "$PHONE_SITE" && CI=1 WRANGLER_SEND_METRICS=false "$WRANGLER" d1 execute linggen_analytics --local --persist-to "$st" --command \
-    "INSERT INTO users (id, display_name, email, api_token) VALUES ('$ACCOUNT_A','Gate A','a@gate.invalid','$TOKEN_A'),('$ACCOUNT_B','Gate B','b@gate.invalid','$TOKEN_B'),('$ACCOUNT_C','Gate C','c@gate.invalid','$TOKEN_C');") \
+    "INSERT INTO users (id, display_name, email) VALUES ('$ACCOUNT_A','Gate A','a@gate.invalid'),('$ACCOUNT_B','Gate B','b@gate.invalid'),('$ACCOUNT_C','Gate C','c@gate.invalid'); INSERT INTO device_tokens (id, user_id, token_hash, device_name) VALUES ('dev-a','$ACCOUNT_A','$(token_hash "$TOKEN_A")','Gate A'),('dev-b','$ACCOUNT_B','$(token_hash "$TOKEN_B")','Gate B'),('dev-c','$ACCOUNT_C','$(token_hash "$TOKEN_C")','Gate C');") \
     >>"$dir/site-migrate.log" 2>&1 || { record FAIL "phone: local site" "seeding accounts failed (see $dir/site-migrate.log)"; return 1; }
   SITE_PORT="$(free_port)"
   (cd "$PHONE_SITE" && CI=1 WRANGLER_SEND_METRICS=false exec "$WRANGLER" dev --local --persist-to "$st" --ip 127.0.0.1 --port "$SITE_PORT" \
