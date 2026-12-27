@@ -17,18 +17,15 @@ Read files under `doc/` and follow them. If a doc contradicts the code, fix the 
 - `doc/mission-spec.md` — cron mission system
 - `doc/plan-spec.md` — plan mode feature
 - `doc/log-spec.md` — logging levels, throttling, output targets
-- `doc/insight.md` — vision, roadmap, competitive positioning
+- `doc/insight.md` — why Linggen is there, what an app is here, where it sits among other agents, non-goals, what is not in use now
 - `doc/webrtc-spec.md` — WebRTC transport: P2P remote access, signaling, data channels
 - `doc/browser-bridge-spec.md` — browser bridge: linggen-browser extension ↔ daemon, logged-in session reads (X), on-demand WS
 - `doc/mcp-spec.md` — MCP front door: `/mcp`, one door, its tools the catalogue's (memory/agent/browser/app/other agents' memory/Linggen's own notes), Claude Code / Codex plugin distribution, retired-name history
-- `doc/network-spec.md` — who talks to whom: the engine (since 2.3 it hosts memory on its one port; the old two-daemon edges are marked), every edge and its transport, where each address comes from
+- `doc/network-spec.md` — who talks to whom: the one engine on its one port (memory is inside it), every edge and its transport, where each address comes from
 - `doc/mcp-client-spec.md` — ling as an MCP *client*: user-added servers, and memory as the built-in one (the engine's own `/mem/mcp`)
 - `doc/room-spec.md` — rooms: community model sharing, credits, auto-dispatch
 - `doc/permission-spec.md` — permission system: modes, layers, tool classification, remote trust
-- `doc/plan-3.0.md` — PLAN (2026-11-15, agreed): the releases from 2.3 to 3.0 and what is left for later; its Progress table says what is built and released
-- `doc/architecture-review.md` — REVIEW (2026-11-15, read-only): the engine's layers and cycles, the target crates and split order, what the ling-mem merge touches and deletes, how a session is bound today; open questions for Hanli
-- `doc/asset-pack-spec.md` — asset packs (progress is in `doc/plan-3.0.md`): a skill lists its heavy files; missing ones are fetched after install by content hash and served at the same address; first user is 灵境 art, Mac and phone
-- `doc/merge-and-slim-draft.md` — superseded by `plan-3.0.md` (2026-11-13 talk; measured sizes)
+- `doc/asset-pack-spec.md` — asset packs: a skill lists its heavy files; missing ones are fetched after install by content hash and served at the same address; first user is 灵境 art, Mac and phone
 - `doc/perception-spec.md` — what every agent (Ling and Yinyue) knows without being told: presence, world state, activity log, conditions; when Yinyue speaks unprompted is in `agent-spec.md` § Speaking unprompted
 - `doc/phone-push-spec.md` — Mac → closed phone: skill-declared lines, her words, sealed per phone, rung through the linggen.dev APNs relay
 - `doc/background-tasks-spec.md` — background tasks: never block the chat, end as a turn, one session task list in the subagent pane
