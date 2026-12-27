@@ -8,26 +8,31 @@ Read files under `doc/` and follow them. If a doc contradicts the code, fix the 
 - `doc/agentic-loop.md` — kernel: loop, interrupts, PTC, cancellation
 - `doc/session.md` — where a talk happens: the one kind of session and its occasions, a turn's place, the day's session, members at one table, a live talk and its two sides (voice and text), what a page is told
 - `doc/agent-spec.md` — who is there and what they can do: Ling and Yinyue, who answers, tools and app actions, delegation and missions, Yinyue's behaviour, the phone
+- `doc/persona-design.md` — Ling and Yinyue: one soul each, the same everywhere; the "Where you are" block says the place, never who they are
 - `doc/skill-spec.md` — dynamic extensions: format, discovery, triggers
 - `doc/models.md` — hardware abstraction: providers, routing
 - `doc/storage-spec.md` — filesystem layout: all persistent state, data formats
 - `doc/cli.md` — CLI reference
 - `doc/code-style.md` — architecture principles (one place decides and a lock holds it there; open what varies, close what does not) and code style — read before any non-trivial change
 - `doc/memory-spec.md` — Linggen memory (lean spec): tiers, write / read / fix-on-read rules, dream, episodic expiry, scan/solve, hosting
+- `doc/phone-memory-spec.md` — what Yinyue remembers on the phone: she alone writes, how it stays short, how it meets the Mac's memory, accounts
 - `doc/mission-spec.md` — cron mission system
 - `doc/plan-spec.md` — plan mode feature
 - `doc/log-spec.md` — logging levels, throttling, output targets
 - `doc/insight.md` — why Linggen is there, what an app is here, where it sits among other agents, non-goals, what is not in use now
 - `doc/webrtc-spec.md` — WebRTC transport: P2P remote access, signaling, data channels
 - `doc/browser-bridge-spec.md` — browser bridge: linggen-browser extension ↔ daemon, logged-in session reads (X), on-demand WS
+- `doc/browser-control-spec.md` — browser control over that bridge: one controlled tab the person sees, acting by reference first, what is always asked
 - `doc/mcp-spec.md` — MCP front door: `/mcp`, one door, its tools the catalogue's (memory/agent/browser/app/other agents' memory/Linggen's own notes), Claude Code / Codex plugin distribution, retired-name history
 - `doc/network-spec.md` — who talks to whom: the one engine on its one port (memory is inside it), every edge and its transport, where each address comes from
 - `doc/mcp-client-spec.md` — ling as an MCP *client*: user-added servers, and memory as the built-in one (the engine's own `/mem/mcp`)
 - `doc/room-spec.md` — rooms: community model sharing, credits, auto-dispatch
 - `doc/permission-spec.md` — permission system: modes, layers, tool classification, remote trust
 - `doc/asset-pack-spec.md` — asset packs: a skill lists its heavy files; missing ones are fetched after install by content hash and served at the same address; first user is 灵境 art, Mac and phone
+- `doc/dynamic-ui-spec.md` — a phone screen as a document Yinyue may rearrange within a schema; the person's hand beats hers
 - `doc/perception-spec.md` — what every agent (Ling and Yinyue) knows without being told: presence, world state, activity log, conditions; when Yinyue speaks unprompted is in `agent-spec.md` § Speaking unprompted
 - `doc/phone-push-spec.md` — Mac → closed phone: skill-declared lines, her words, sealed per phone, rung through the linggen.dev APNs relay
+- `doc/phone-facts-design.md` — phone facts: "this kind of thing happened, at this time", from the phone to the engine, for 灵境 quests; what stays private
 - `doc/background-tasks-spec.md` — background tasks: never block the chat, end as a turn, one session task list in the subagent pane
 - `doc/test-design.md` — testing: unit, hermetic system tests on fixtures + fake model, plugin evals, the draft→publish release gate (clean Mac VM), real-data smoke
 
