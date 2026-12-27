@@ -95,6 +95,19 @@ impl WorkEnd {
     }
 }
 
+/// The line that ends a notice while other work of the agent's goes on: what
+/// this one does not name is not lost, only not here yet.
+pub(crate) fn still_going(titles: &[String]) -> String {
+    if titles.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\nStill going, each told in a turn of its own when it ends: {}. What is not named above may be in there: \
+         do not say it failed or was not found.",
+        titles.join("; ")
+    )
+}
+
 /// `lines` under `label`, each one quoted, on one line and cut.
 fn quoted(label: &str, lines: &[String]) -> String {
     if lines.is_empty() {

@@ -13,6 +13,8 @@
 //!   pairs — a provider rejects or mishandles calls it did not make. Of
 //!   that result the reader gets what the tool declares for others
 //!   (`others_read`), else the output's head;
+//! - what the engine told the reader in a turn of its own (a task's end) is
+//!   there before the answer it gave;
 //! - recall and compaction rows are system notes, for every member; a
 //!   session-start memory row is the person's to see, never a member's to read;
 //! - another member's hidden kickoff (`[HIDDEN] …`) is that member's alone.
@@ -41,6 +43,9 @@ const OTHERS_RESULT_CHARS: usize = 1200;
 const OTHERS_DECLARED_CHARS: usize = 2000;
 /// How much of another member's call arguments a reader sees.
 const OTHERS_ARG_CHARS: usize = 160;
+
+/// How much of what the engine told the reader in an earlier turn it reads again.
+const TOLD_CHARS: usize = 1200;
 
 /// Who reads the thread, and what it can tell about the rows.
 pub(crate) struct Reader<'a> {
@@ -424,8 +429,11 @@ fn read_tool_row(
 /// of its thread.
 fn spoken(m: &ChatMsg, reader: &Reader) -> Option<ChatMessage> {
     // The system prompt already carries what a session-start row shows.
-    if m.author().is_system() || m.author() == RowAuthor::MemoryStart {
+    if m.author() == RowAuthor::MemoryStart {
         return None;
+    }
+    if m.author().is_system() {
+        return told_by_the_engine(m, reader);
     }
     // Another member's hidden kickoff is that member's turn alone.
     if m.content.contains("[HIDDEN]") && m.agent_id != reader.id {
@@ -452,6 +460,18 @@ fn spoken(m: &ChatMsg, reader: &Reader) -> Option<ChatMessage> {
     // Recall, a compaction summary, any other pseudo-sender: context the
     // session was handed — a note for every member, never anyone's words.
     Some(ChatMessage::new("system", m.content.clone()))
+}
+
+/// What the engine told the reader in a turn of its own (work it started has
+/// ended, a moment of its app's), as that turn read it. Without it the
+/// reader's answer stands with nothing before it, unlike in the turn that
+/// gave it. What was told to another
+/// member is that member's, and a line shown to the person is no one's.
+fn told_by_the_engine(m: &ChatMsg, reader: &Reader) -> Option<ChatMessage> {
+    (m.to_id == reader.id).then(|| {
+        let told = restored_tools::cut(&m.content, TOLD_CHARS);
+        ChatMessage::new("user", super::with_sender_label(&m.from_id, &told))
+    })
 }
 
 /// A saved answer as the model reads it again: its words, without the
@@ -886,6 +906,28 @@ mod tests {
         .map(|(r, c)| (r.to_string(), c.to_string()))
         .collect();
         assert_eq!(got, want);
+    }
+
+    /// The end of work he started was told to him in a turn of its own: read
+    /// again it stands before the answer it brought, for him alone. A line
+    /// the engine showed the person is no part of the thread.
+    #[test]
+    fn what_the_engine_told_him_stands_before_his_answer() {
+        let rows = vec![
+            row("ling", "user", "ling", "放 Lydia", false),
+            row("ling", "ling", "user", "在下载了。", false),
+            row("ling", "system", "ling", "Work you started has ended: Lydia.mp3", false),
+            row("ling", "ling", "user", "下好了。", false),
+            row("ling", "system", "user", "The engine restarted.", false),
+        ];
+        let agents = agents();
+        let read = |id| {
+            let reader = Reader { id, agents: &agents, native: true, others_read: &HashMap::new() };
+            shape(&build(&rows, &reader)).into_iter().map(|(_, text)| text).collect::<Vec<_>>()
+        };
+        let told = "[System]: Work you started has ended: Lydia.mp3";
+        assert_eq!(read("ling"), ["放 Lydia", "在下载了。", told, "下好了。"]);
+        assert!(!read("yinyue").iter().any(|line| line.contains("has ended")));
     }
 
     /// A compaction summary and recall are system notes for every member —

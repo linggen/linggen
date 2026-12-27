@@ -6,7 +6,7 @@
 //! gives the agent that started it a turn saying so.
 use crate::account::data::DataAccount;
 use crate::engine::agent::{AgentEvent, AgentManager};
-use crate::engine::app_work::{Asked, WorkEnd, APP_WORK};
+use crate::engine::app_work::{still_going, Asked, WorkEnd, APP_WORK};
 use crate::engine::events::BackgroundTask;
 use crate::util::kill_group;
 use anyhow::{bail, Context, Result};
@@ -76,6 +76,15 @@ impl Background {
             .values()
             .filter(|e| e.session == session)
             .map(|e| e.task.clone())
+            .collect()
+    }
+
+    /// The titles of the app work `asked`'s agent still waits for, but `but`.
+    fn works_going(&self, asked: &Asked, but: &str) -> Vec<String> {
+        self.list_owned(&asked.session, asked.owner.as_deref())
+            .into_iter()
+            .filter(|t| t.kind == APP_WORK && t.is_running() && t.id != but)
+            .map(|t| t.title)
             .collect()
     }
 
@@ -572,7 +581,8 @@ pub async fn end_work(manager: &Arc<AgentManager>, handle: &str, end: WorkEnd) -
         (asked, id)
     };
     let Some(task) = manager.background.get(&asked.session, &id) else { return false };
-    let text = end.notice(&task);
+    let still = manager.background.works_going(&asked, &id);
+    let text = format!("{}{}", end.notice(&task), still_going(&still));
     if let Some(entry) = locked(&manager.background.entries).get_mut(&id) {
         entry.result = Some(text.clone());
     }

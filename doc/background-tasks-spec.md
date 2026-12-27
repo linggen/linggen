@@ -90,6 +90,8 @@ the agent that called.
 4. **What is said.** What was done, and what failed with the reason. These
    words come from outside (song titles, error texts), so they are quoted as
    data and cut: 30 lines of each kind, 200 characters a line.
+   While other work of the same agent goes on, the end says so: what it does
+   not name is on its way, not lost.
 5. **No word.** Work with no end after two hours is told as that, once, so the
    agent looks in the app instead of waiting for ever.
 6. **Stop, Clear, delete.** The engine cannot stop an app's worker. Its row

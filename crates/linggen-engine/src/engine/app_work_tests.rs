@@ -110,6 +110,36 @@ async fn the_agent_that_asked_is_told_the_end_once() {
     assert!(!end_work(&manager, "made-up", came(&[])).await);
 }
 
+/// Two songs asked for in two calls: the first end says the other goes on.
+#[tokio::test]
+async fn an_end_names_the_work_still_going() {
+    let manager = manager();
+    let ling = tools(&manager, Some("s"));
+    let first = call(&ling, &fetch(true), "1").await;
+    let one = manager.background.list_session("s")[0].id.clone();
+    let second = call(&ling, &fetch(true), "1").await;
+    let elsewhere = tools(&manager, Some("other"));
+    call(&elsewhere, &fetch(true), "1").await;
+    let two = manager
+        .background
+        .list_session("s")
+        .into_iter()
+        .find(|t| t.id != one)
+        .unwrap()
+        .id;
+
+    end_work(&manager, &first, came(&["Rain.mp3"])).await;
+    let (_, notice) = manager.background.take_end_notice("s", &one).unwrap();
+    assert!(
+        notice.contains("Still going") && notice.matches("jukebox: Fetch").count() == 2,
+        "{notice}"
+    );
+
+    end_work(&manager, &second, came(&["Snow.mp3"])).await;
+    let (_, notice) = manager.background.take_end_notice("s", &two).unwrap();
+    assert!(!notice.contains("Still going"), "{notice}");
+}
+
 /// The worker may be done before the call that started it has ended.
 #[tokio::test]
 async fn an_end_reported_during_the_call_is_told_after_it() {
