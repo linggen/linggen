@@ -63,7 +63,8 @@ playbot_on() { # ref label
   local ref="$1" label="$2" out="$RUN/playbot-$2" id rc hard kinds played unplayable
   id="gate-$(basename "$RUN")-$label"
   say "Play bot: 灵境 on skills ${ref:0:12} ($label)"
-  bash "$PLAYBOT" --ref "$ref" --out "$out" --run-id "$id" \
+  # The page kit (shared/) of the engine being released, never the checkout that happens to stand beside the skills.
+  LINGGEN_SHARED="$REPO/shared" bash "$PLAYBOT" --ref "$ref" --out "$out" --run-id "$id" \
     ${GATE_PLAYBOT_SIZES:+--sizes "$GATE_PLAYBOT_SIZES"} ${GATE_PLAYBOT_FIGHTS:+--fights "$GATE_PLAYBOT_FIGHTS"} >"$out.log" 2>&1
   rc=$?
   if [ ! -f "$out/findings.json" ]; then record FAIL "host: play bot ($label)" "no report (exit $rc) — see $out.log"; return; fi
