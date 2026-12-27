@@ -362,7 +362,7 @@ async fn fetch_latest_version() -> Option<String> {
         .ok()?;
 
     let resp = client
-        .get(super::self_update::ReleaseSource::from_env().manifest_url())
+        .get(crate::release::ReleaseSource::from_env().manifest_url())
         .send()
         .await
         .ok()?;

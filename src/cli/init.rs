@@ -1,5 +1,5 @@
-use crate::extensions::skills::marketplace;
-use anyhow::{Context, Result};
+use crate::extensions::our_apps::OurApps;
+use anyhow::Result;
 use rust_embed::Embed;
 use std::fs;
 use std::path::PathBuf;
@@ -146,7 +146,7 @@ const RETIRED_SKILLS: [&str; 1] = ["ling-mem"];
 /// Said before the skills archive is fetched: it is large, and until it
 /// arrives nothing else is printed.
 const DOWNLOADING_SKILLS: &str =
-    "Downloading skills from linggen/skills; this is a large download and may take minutes ...";
+    "Downloading Linggen's apps; this is a large download and may take minutes ...";
 
 /// Run install scripts for any installed skills that declare an `install` field.
 fn run_skill_install_scripts() {
@@ -203,51 +203,36 @@ fn run_install_scripts_in(skills_dir: &std::path::Path) -> Vec<String> {
 }
 
 /// Which skills Linggen puts on a machine by itself, by its OS
-/// (`std::env::consts::OS`); `None`: none, and nothing is downloaded. The
-/// skills repo holds apps, and an app is for a person's own computer: a
-/// Linux engine is a server, whose owner adds the ones they want
-/// (`ling skills add <name>`). Asked by `ling init` and by an engine's first
-/// start; nothing else brings skills in unasked.
-fn default_skills(os: &str) -> Option<marketplace::SkillPick<'static>> {
-    match os {
-        "linux" => None,
-        _ => Some(marketplace::SkillPick::All),
-    }
+/// (`std::env::consts::OS`): every one of our apps, or none and nothing is
+/// downloaded. An app is for a person's own computer: a Linux engine is a
+/// server, whose owner adds the ones they want (`ling skills add <name>`).
+/// Asked by `ling init` and by an engine's first start; nothing else brings
+/// skills in unasked.
+fn gives_our_apps(os: &str) -> bool {
+    os != "linux"
 }
 
 /// Said by `ling init` where no app is installed by itself.
 const NO_DEFAULT_APPS: &str =
     "No apps are installed on Linux by default; add one with `ling skills add <name> --global`.";
 
-/// Download the skills repo and put `pick` of it in `target_dir`; their names.
-async fn fetch_default_skills(
-    target_dir: &std::path::Path,
-    pick: marketplace::SkillPick<'_>,
-) -> Result<Vec<String>> {
-    let zip_url = marketplace::build_github_zip_url("linggen", "skills", "main");
-    let client = marketplace::http_client()?;
-    let temp_zip = marketplace::download_to_temp(&client, &zip_url).await?;
-    let installed = marketplace::extract_skills_from_zip(&temp_zip, target_dir, pick)
-        .context("Failed to extract skills");
-    let _ = fs::remove_file(&temp_zip);
-    installed
+/// Every app of this engine's version into `target_dir`; their names.
+async fn fetch_default_skills(target_dir: &std::path::Path) -> Result<Vec<String>> {
+    OurApps::read().await?.install_all(target_dir).await
 }
 
 /// `ling init`'s step: the default skills, best-effort.
 async fn install_default_skills() {
-    let Some(pick) = default_skills(std::env::consts::OS) else {
+    if !gives_our_apps(std::env::consts::OS) {
         println!("  {GREEN}[OK]{RESET} {NO_DEFAULT_APPS}");
         return;
-    };
+    }
     println!("  [..] {DOWNLOADING_SKILLS}");
-    match fetch_default_skills(&crate::paths::global_skills_dir(), pick).await {
+    match fetch_default_skills(&crate::paths::global_skills_dir()).await {
         Ok(installed) if installed.is_empty() => {
-            println!("  {YELLOW}[SKIP]{RESET} No skills found in repository");
+            println!("  {YELLOW}[SKIP]{RESET} No apps in this release");
         }
-        Ok(installed) => println!(
-            "  {GREEN}[OK]{RESET} Installed {} skills from linggen/skills",
-            installed.len()
-        ),
+        Ok(installed) => println!("  {GREEN}[OK]{RESET} Installed {} apps", installed.len()),
         Err(e) => println!("  {YELLOW}[SKIP]{RESET} Skills not installed: {e:#}"),
     }
 }
@@ -255,12 +240,12 @@ async fn install_default_skills() {
 /// An engine's first start with no skill installed: the default skills and
 /// their install scripts. False when this machine is given none.
 pub async fn install_skills_at_first_start() -> Result<bool> {
-    let Some(pick) = default_skills(std::env::consts::OS) else {
+    if !gives_our_apps(std::env::consts::OS) {
         return Ok(false);
-    };
+    }
     let skills_dir = crate::paths::global_skills_dir();
     tracing::info!("No skills found, auto-installing built-in skills...");
-    fetch_default_skills(&skills_dir, pick).await?;
+    fetch_default_skills(&skills_dir).await?;
     for line in run_install_scripts_in(&skills_dir) {
         tracing::info!("{}", line.trim());
     }
@@ -334,26 +319,22 @@ mod tests {
     /// A Linux engine is given no app by itself; a Mac gets them all.
     #[test]
     fn linux_is_given_no_apps_and_a_mac_every_one() {
-        assert!(default_skills("linux").is_none());
-        assert!(matches!(
-            default_skills("macos"),
-            Some(marketplace::SkillPick::All)
-        ));
+        assert!(!gives_our_apps("linux"));
+        assert!(gives_our_apps("macos"));
         assert!(NO_DEFAULT_APPS.contains("ling skills add <name>"));
         assert!(NO_DEFAULT_APPS.split_whitespace().count() <= 20);
     }
 
     /// Both ways skills come in unasked (`ling init`, an engine's first
-    /// start) go by `default_skills`: here it is asked, and `main.rs` holds
+    /// start) go by `gives_our_apps`: here it is asked, and `main.rs` holds
     /// no download of its own.
     #[test]
-    fn the_skills_repo_is_fetched_whole_in_one_place() {
+    fn our_apps_come_in_unasked_in_one_place() {
         let here = include_str!("init.rs");
         let here = &here[..here.find("#[cfg(test)]").unwrap()];
-        assert_eq!(here.matches("SkillPick::All").count(), 1);
-        assert_eq!(here.matches("extract_skills_from_zip(").count(), 1);
+        assert_eq!(here.matches("install_all(").count(), 1);
         let main = include_str!("../main.rs");
-        assert!(!main.contains("SkillPick") && !main.contains("extract_skills_from_zip"));
+        assert!(!main.contains("OurApps") && !main.contains("install_all"));
     }
 
     #[test]

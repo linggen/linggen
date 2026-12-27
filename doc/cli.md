@@ -61,7 +61,7 @@ Prints the version and whether a newer one is out, config, workspace, the engine
 
 Makes `~/.linggen`'s folders, the built-in agents and missions, a config if there is none, and the default skills, then runs each skill's install script. It takes no options. The default skills depend on the system, and an engine's first start with no skill follows the same rule:
 
-- **Mac:** every skill of the `linggen/skills` repository. The archive is large, and it says so first.
+- **Mac:** every one of Linggen's own apps, of this engine's version (`release-install.md` § 3). The download is large, and it says so first.
 - **Linux:** none. The engine there is a server, and the skills are apps for a person's own computer (Hanli, 2026-12-21). `ling skills add <name> --global` installs one.
 
 ## install and update
@@ -94,7 +94,7 @@ There a sha256 is required, and a failed fetch is an error, never a fallback to 
 
 | Command | Does |
 |:--------|:-----|
-| `ling skills add <name>` | Installs one. `--repo <URL>` (default `linggen/skills`), `--ref <REF>` (default `main`), `--source <registry>` (such as `clawhub`), `--force` to replace one that is there |
+| `ling skills add <name>` | Installs one: Linggen's own app of this engine's version, else the one skills.sh finds. `--repo <URL>` names a GitHub repository instead, `--ref <REF>` its branch (default `main`), `--source <registry>` (such as `clawhub`), `--force` to replace one that is there |
 | `ling skills remove <name>` | Removes it |
 | `ling skills list` | Names the installed ones, global and this project's |
 | `ling skills search <query>` | Searches the marketplaces |

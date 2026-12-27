@@ -36,6 +36,7 @@ pub mod project_root;
 pub mod prompts;
 pub mod provider;
 pub mod reach;
+pub mod release;
 pub mod runtime;
 pub mod senses;
 pub mod state_fs;

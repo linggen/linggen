@@ -30,6 +30,13 @@
   cards that work together, and beasts each with a deck and a way of its own.
 - An app's page and the chat around it are Chinese throughout in Chinese.
 
+**Installing apps**
+
+- `ling init`, the Install button and `ling skills add` bring one app at a time,
+  of the engine's own version, checked by its sha256; before, each took the
+  whole repository. From this version Linggen's own apps are not open source;
+  the engine is, and other people's skills install from GitHub as before.
+
 **Browser control** asks every time for the actions that always need it, in
 English and Chinese. It needs browser extension 0.4.9.
 

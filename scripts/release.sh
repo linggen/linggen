@@ -153,6 +153,26 @@ package_plugin() {
   "$ROOT_DIR/scripts/plugin/package-plugin.sh" "$PLUGIN_BUNDLE"
 }
 
+SKILLS_DIR="$DIST_DIR/skills"
+
+# Linggen's own apps, one zip each, and the list this version's engine reads.
+# SKILLS_REPO / SKILLS_COMMIT: which checkout and commit (default: HEAD of
+# ../skills) — the commit the Mac app of this version bundles.
+package_skills() {
+  "$ROOT_DIR/scripts/pack-skills.sh" "$VERSION_NUM" "$SKILLS_DIR" \
+    "${SKILLS_REPO:-$ROOT_DIR/../skills}" "${SKILLS_COMMIT:-HEAD}"
+}
+
+# The list goes last: an app it names is always there.
+upload_skills() {
+  local f
+  for f in "$SKILLS_DIR"/skill-*.zip "$SKILLS_DIR/skills.json"; do
+    echo "  Uploading: $(basename "$f")"
+    delete_asset "$(basename "$f")"
+    gh release upload "$VERSION" "$f" --repo "$REPO"
+  done
+}
+
 upload_plugin_bundle() {
   local f
   for f in "$PLUGIN_BUNDLE" "$PLUGIN_BUNDLE.sha256"; do
@@ -284,6 +304,7 @@ echo "📦 Step 1: Building all artifacts..."
 "$ROOT_DIR/scripts/build.sh" "$VERSION" ${PASS_ARGS[@]+"${PASS_ARGS[@]}"}
 require_developer_id
 package_plugin
+package_skills
 
 # Step 2: Commit the version stamp the build just wrote
 echo ""
@@ -300,6 +321,7 @@ echo ""
 echo "📤 Step 4: Uploading artifacts..."
 upload_artifacts
 upload_plugin_bundle
+upload_skills
 
 # Step 5: Generate and Upload Manifest
 echo ""

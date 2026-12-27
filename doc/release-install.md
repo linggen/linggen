@@ -23,7 +23,7 @@ startup (`linggen-app/shell`) — and the release gate locks it (below).
 | Linggen is | `Linggen.app` | the `ling` file |
 | The engine | `/Applications/Linggen.app/Contents/MacOS/ling` | `/usr/local/bin/ling`, else `~/.local/bin/ling` |
 | The `ling` command | a link to the engine: `/usr/local/bin/ling` when writable, else `~/.local/bin/ling` plus one PATH line in `~/.zshrc`; never a password prompt | the file itself |
-| Skills it brings by itself | every app of `linggen/skills` | none; `ling skills add <name> --global` (`cli.md` § init) |
+| Skills it brings by itself | every app of its own version (§ 3) | none; `ling skills add <name> --global` (`cli.md` § init) |
 | Upgrades by | the app's in-app updater only; `ling update`/`ling install` refuse inside an app bundle and say so | `ling update` |
 | Rollback | none for the app (the updater keeps the previous bundle in `~/Library/Caches/com.linggen.app/updates/previous/`) | `ling update --rollback` |
 
@@ -210,10 +210,16 @@ file; do not bump by hand.
    in a scratch dir → `ling --version`. `just release-gate --public` does the
    same on a clean VM.
 
-## 3. Skills — no release
+## 3. Skills — packed with the engine
 
-The engine downloads `linggen/skills` `main` (`extensions/marketplace.rs`).
-Only check: everything is pushed.
+Linggen's own apps are files of the engine's release: one `skill-<name>.zip`
+each and `skills.json`, which lists them with a sha256. `scripts/release.sh`
+packs them (`scripts/pack-skills.sh`) from `SKILLS_REPO` at `SKILLS_COMMIT`
+(default: HEAD of `../skills`): give the commit the Mac app of this version
+bundles. An engine reads the list of its own version and no other
+(`extensions/our_apps.rs`), so an app never meets an engine older than itself.
+Engines up to 3.2.1 download `linggen/skills` `main`: it stays at its 3.2 state.
+A skills fix after the release goes out with the next engine version.
 
 ## 4. Mac app — after the engine
 

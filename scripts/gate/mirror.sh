@@ -66,6 +66,9 @@ mirror_local() {
       sha256: $s}]}' >"$good/$ENGINE_REPO/manifest.json"
   record INFO "mirror: engine" "local $ver, $ling, built $(stat -f %Sm -t '%F %R' "$ling"), $(signer "$ling")"
   pack_plugin "$good"
+  "$REPO/scripts/pack-skills.sh" "$ver" "$good/$ENGINE_REPO" "$SKILLS_REPO" >/dev/null \
+    || die "mirror: apps" "$REPO/scripts/pack-skills.sh failed"
+  record INFO "mirror: apps" "packed from $SKILLS_REPO $(git -C "$SKILLS_REPO" rev-parse --short HEAD)"
   write_release_json "$good/$ENGINE_REPO" "$ver"
 
   mkdir -p "$good/$APP_REPO"
@@ -136,7 +139,7 @@ mirror_draft() { # good specs
   app="${app:-$(latest_tag $APP_REPO)}"
 
   # The plugin bundle rides on the engine release: one without it fails here.
-  draft_repo "$good" $ENGINE_REPO "$engine" manifest.json 'ling-macos-aarch64.tar.gz' "$PLUGIN_ASSET*"
+  draft_repo "$good" $ENGINE_REPO "$engine" manifest.json 'ling-macos-aarch64.tar.gz' "$PLUGIN_ASSET*" skills.json 'skill-*.zip'
   [ -f "$good/$ENGINE_REPO/$PLUGIN_ASSET" ] && [ -f "$good/$ENGINE_REPO/$PLUGIN_ASSET.sha256" ] \
     || die "mirror: plugin bundle" "release $engine carries no $PLUGIN_ASSET + .sha256 (scripts/release.sh attaches them)"
   LING_VERSION="$(jq -r .version "$good/$ENGINE_REPO/manifest.json")"

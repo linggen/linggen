@@ -10,8 +10,8 @@
 //! What a plugin is compared with is decided by `host_plugins::Newest`, not
 //! here.
 
-use super::self_update::ReleaseSource;
 use crate::host_plugins::{Newest, Version};
+use crate::release::ReleaseSource;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

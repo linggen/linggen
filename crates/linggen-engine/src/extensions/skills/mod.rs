@@ -91,7 +91,7 @@ fn page_update_tool_def() -> SkillToolDef {
     }
 }
 
-/// Built-in skills available for one-click install from the linggen/skills repo.
+/// One of Linggen's own apps, for one-click install.
 #[derive(Debug, Clone, Serialize)]
 pub struct BuiltInSkillInfo {
     pub name: String,
@@ -99,120 +99,51 @@ pub struct BuiltInSkillInfo {
     pub installed: bool,
 }
 
-const GITHUB_CONTENTS_URL: &str = "https://api.github.com/repos/linggen/skills/contents/";
-const GITHUB_RAW_URL: &str = "https://raw.githubusercontent.com/linggen/skills/main";
 const CACHE_TTL: Duration = Duration::from_secs(600); // 10 min
-const SKIP_DIRS: &[&str] = &[".claude", ".cursor", ".linggen", ".git"];
 
-/// GitHub-derived metadata for a single built-in skill. Cached for `CACHE_TTL`
-/// because GitHub responses are stable; the `installed` flag (which depends on
-/// local filesystem state) is recomputed per request from this metadata.
-#[derive(Debug, Clone)]
-struct BuiltInRemote {
-    dir_name: String,
-    name: String,
-    description: String,
-}
-
-type BuiltInCache = Mutex<Option<(Instant, Vec<BuiltInRemote>)>>;
+/// The release's app list (name, description), kept for `CACHE_TTL`. Whether
+/// an app is installed is read from the disk at every request.
+type BuiltInCache = Mutex<Option<(Instant, Vec<(String, String)>)>>;
 
 fn builtin_cache() -> &'static BuiltInCache {
     static CACHE: OnceLock<BuiltInCache> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(None))
 }
 
-/// Clears the built-in skills cache so the next fetch hits GitHub.
+/// Forgets the kept list, so the next request reads the release again.
 pub async fn clear_builtin_cache() {
-    let mut cache = builtin_cache().lock().await;
-    *cache = None;
+    *builtin_cache().lock().await = None;
 }
 
-fn project_installed(remotes: &[BuiltInRemote]) -> Vec<BuiltInSkillInfo> {
-    let global_skills_dir = crate::paths::global_skills_dir();
-    remotes
-        .iter()
-        .map(|r| BuiltInSkillInfo {
-            name: r.name.clone(),
-            description: r.description.clone(),
-            installed: global_skills_dir
-                .join(&r.dir_name)
-                .join("SKILL.md")
-                .exists(),
+fn with_installed(apps: &[(String, String)]) -> Vec<BuiltInSkillInfo> {
+    let skills_dir = crate::paths::global_skills_dir();
+    apps.iter()
+        .map(|(name, description)| BuiltInSkillInfo {
+            installed: skills_dir.join(name).join("SKILL.md").exists(),
+            name: name.clone(),
+            description: description.clone(),
         })
         .collect()
 }
 
-/// Fetches the list of built-in skills from the linggen/skills GitHub repo.
-/// GitHub metadata is cached for 10 minutes; the `installed` flag is recomputed
-/// from the local filesystem on each call so install/uninstall reflects
-/// immediately. On GitHub fetch error, returns stale cache or empty vec.
+/// Our apps of this engine's version (`our_apps.rs`). When the release cannot
+/// be read: the list kept before, else none.
 pub async fn fetch_builtin_skills() -> Vec<BuiltInSkillInfo> {
-    // Check cache for the GitHub metadata.
-    {
-        let cache = builtin_cache().lock().await;
-        if let Some((ts, ref remotes)) = *cache {
-            if ts.elapsed() < CACHE_TTL {
-                return project_installed(remotes);
+    let mut cache = builtin_cache().lock().await;
+    let fresh = matches!(*cache, Some((at, _)) if at.elapsed() < CACHE_TTL);
+    if !fresh {
+        match super::our_apps::OurApps::read().await {
+            Ok(ours) => {
+                let apps = ours.apps.into_iter().map(|a| (a.name, a.description));
+                *cache = Some((Instant::now(), apps.collect()));
             }
+            Err(e) => tracing::warn!(err = %format!("{e:#}"), "the app list was not read"),
         }
     }
-
-    // Fetch from GitHub
-    match fetch_builtin_skills_inner().await {
-        Ok(remotes) => {
-            let mut cache = builtin_cache().lock().await;
-            *cache = Some((Instant::now(), remotes.clone()));
-            project_installed(&remotes)
-        }
-        Err(e) => {
-            tracing::warn!(err = %e, "Failed to fetch built-in skills from GitHub");
-            // Return stale cache if available, with installed flag refreshed.
-            let cache = builtin_cache().lock().await;
-            if let Some((_, ref remotes)) = *cache {
-                return project_installed(remotes);
-            }
-            vec![]
-        }
-    }
-}
-
-#[derive(Deserialize)]
-struct GitHubContentEntry {
-    name: String,
-    #[serde(rename = "type")]
-    entry_type: String,
-}
-
-async fn fetch_builtin_skills_inner() -> Result<Vec<BuiltInRemote>> {
-    let client = super::marketplace::http_client()?;
-
-    // List repo contents — GitHub first, linggen.dev's /dl mirror second.
-    let entries: Vec<GitHubContentEntry> =
-        crate::mirror::get_json(&client, GITHUB_CONTENTS_URL).await?;
-
-    let dirs: Vec<&GitHubContentEntry> = entries
-        .iter()
-        .filter(|e| e.entry_type == "dir" && !SKIP_DIRS.contains(&e.name.as_str()))
-        .collect();
-
-    // Fetch all SKILL.md files concurrently.
-    let fetches = dirs.iter().map(|entry| {
-        let client = &client;
-        let url = format!("{}/{}/SKILL.md", GITHUB_RAW_URL, entry.name);
-        async move {
-            let body = crate::mirror::get_bytes(client, &url).await.ok()?;
-            let text = String::from_utf8(body).ok()?;
-            let (name, description) = parse_frontmatter_meta(&text)?;
-            Some(BuiltInRemote {
-                dir_name: entry.name.clone(),
-                name,
-                description,
-            })
-        }
-    });
-    let results = futures_util::future::join_all(fetches).await;
-
-    Ok(results.into_iter().flatten().collect())
+    cache
+        .as_ref()
+        .map(|(_, apps)| with_installed(apps))
+        .unwrap_or_default()
 }
 
 /// Run a skill's install script if declared in frontmatter.
@@ -266,11 +197,6 @@ pub fn run_install_script(skill_dir: &Path) -> Result<Option<String>> {
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     Ok(Some(stdout))
-}
-
-/// Extract `name` and `description` from YAML frontmatter in a SKILL.md file.
-fn parse_frontmatter_meta(text: &str) -> Option<(String, String)> {
-    crate::extensions::frontmatter::parse_meta(text)
 }
 
 /// Runtime skill record types live in `engine::skill` — re-exported
@@ -729,7 +655,9 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
     let senses = known_senses(frontmatter.senses, &frontmatter.name);
     let activity_verbs = usable_verbs(frontmatter.activity_verbs, &frontmatter.name);
     let world_line = crate::perception::apps::declare::usable(
-        frontmatter.world_line.and_then(|v| serde_json::to_value(v).ok()),
+        frontmatter
+            .world_line
+            .and_then(|v| serde_json::to_value(v).ok()),
         &frontmatter.name,
         matches!(source, SkillSource::Global),
     );
@@ -749,21 +677,27 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
     );
     let session_params =
         crate::engine::skill::params::usable(&frontmatter.name, frontmatter.session_params);
-    if let Some(bad) = tool_defs
-        .iter()
-        .find(|t| t.reach.contradicts(t.page_only))
-    {
+    if let Some(bad) = tool_defs.iter().find(|t| t.reach.contradicts(t.page_only)) {
         anyhow::bail!(
             "skill '{}': tool '{}' is page_only and reach: anywhere — a page's own door is never offered elsewhere; drop one of the two",
             frontmatter.name,
             bad.name
         );
     }
-    if let Some((bad, why)) = tool_defs.iter().find_map(|t| Some((t, t.ends_later_fault()?))) {
+    if let Some((bad, why)) = tool_defs
+        .iter()
+        .find_map(|t| Some((t, t.ends_later_fault()?)))
+    {
         anyhow::bail!("skill '{}': tool '{}': {why}", frontmatter.name, bad.name);
     }
-    let has_a_web_app = frontmatter.app.as_ref().is_some_and(|a| a.launcher == "web");
-    if let Some((bad, why)) = tool_defs.iter().find_map(|t| Some((t, t.press_fault(has_a_web_app)?))) {
+    let has_a_web_app = frontmatter
+        .app
+        .as_ref()
+        .is_some_and(|a| a.launcher == "web");
+    if let Some((bad, why)) = tool_defs
+        .iter()
+        .find_map(|t| Some((t, t.press_fault(has_a_web_app)?)))
+    {
         anyhow::bail!("skill '{}': tool '{}': {why}", frontmatter.name, bad.name);
     }
     // A withheld name is one of the skill's own tools a model is offered:
@@ -859,7 +793,8 @@ fn known_senses(declared: Vec<String>, name: &str) -> Vec<String> {
 fn usable_verbs(declared: Vec<String>, name: &str) -> Vec<String> {
     let slug = |v: &str| {
         (1..=32).contains(&v.len())
-            && v.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+            && v.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
     };
     declared
         .into_iter()
@@ -915,7 +850,9 @@ fn per_account_data(
         return Ok(None);
     };
     if !matches!(source, SkillSource::Global) {
-        tracing::warn!("skill '{name}': data: per-account is for installed skills only; ignored here");
+        tracing::warn!(
+            "skill '{name}': data: per-account is for installed skills only; ignored here"
+        );
         return Ok(None);
     }
     if !crate::account::cloud::valid_cloud_name(name) {
@@ -1187,8 +1124,14 @@ This is the skill content."#;
     fn a_skill_declares_the_verbs_it_logs_and_the_engines_are_not_its_to_take() {
         let text = "---\nname: notes\ndescription: Keep\nactivity-verbs: [archive, import_csv, used, Bad Verb, connect]\n---\nBody";
         let skill = parse_skill_text(text, SkillSource::Project).unwrap();
-        assert_eq!(skill.activity_verbs, vec!["archive".to_string(), "import_csv".to_string()]);
-        let bare = parse_skill_text("---\nname: x\ndescription: y\n---\nBody", SkillSource::Project);
+        assert_eq!(
+            skill.activity_verbs,
+            vec!["archive".to_string(), "import_csv".to_string()]
+        );
+        let bare = parse_skill_text(
+            "---\nname: x\ndescription: y\n---\nBody",
+            SkillSource::Project,
+        );
         assert!(bare.unwrap().activity_verbs.is_empty());
     }
 
@@ -1202,7 +1145,10 @@ This is the skill content."#;
 
         let bad = "---\nname: notes\ndescription: Keep\nworld-line:\n  file: ../x.json\n  fields: notes\n---\nBody";
         let skill = parse_skill_text(bad, SkillSource::Global).unwrap();
-        assert!(skill.world_line.is_none(), "dropped, and the skill still loads");
+        assert!(
+            skill.world_line.is_none(),
+            "dropped, and the skill still loads"
+        );
 
         let project = parse_skill_text(text, SkillSource::Project).unwrap();
         assert!(project.world_line.is_none(), "installed skills only");
@@ -1217,7 +1163,10 @@ This is the skill content."#;
         assert_eq!(
             offers,
             vec![
-                &Offer::Open { skill: "shifu".into(), view: Some("files".into()) },
+                &Offer::Open {
+                    skill: "shifu".into(),
+                    view: Some("files".into())
+                },
                 &Offer::Tool {
                     skill: "shifu".into(),
                     tool: "Scan".into(),
@@ -1251,18 +1200,30 @@ This is the skill content."#;
         let mut offers = String::new();
         for (name, word) in words {
             let tier = word.map(|w| format!("    tier: {w}\n")).unwrap_or_default();
-            tools.push_str(&format!("  - name: {name}\n    description: d\n    cmd: \"echo hi\"\n{tier}"));
-            offers.push_str(&format!("  p-{}:\n    - {{ tool: {name} }}\n", name.to_lowercase()));
+            tools.push_str(&format!(
+                "  - name: {name}\n    description: d\n    cmd: \"echo hi\"\n{tier}"
+            ));
+            offers.push_str(&format!(
+                "  p-{}:\n    - {{ tool: {name} }}\n",
+                name.to_lowercase()
+            ));
         }
-        let text = format!("---\nname: zz\ndescription: d\ntools:\n{tools}offers:\n{offers}---\nBody");
+        let text =
+            format!("---\nname: zz\ndescription: d\ntools:\n{tools}offers:\n{offers}---\nBody");
         let skill = parse_skill_text(&text, SkillSource::Global).unwrap();
         assert_eq!(skill.offers.len(), words.len());
         for (declared, (name, word)) in skill.offers.iter().zip(words) {
             let facts = Remedy::of(vec![declared.offer.clone()], "none").facts();
             let reads = word == Some("read");
-            let said = if reads { "(only reads)" } else { "(changes things, asks the person first)" };
+            let said = if reads {
+                "(only reads)"
+            } else {
+                "(changes things, asks the person first)"
+            };
             assert!(facts.contains(said), "{name}: {facts}");
-            let Offer::Tool { tier, .. } = &declared.offer else { panic!("{name}") };
+            let Offer::Tool { tier, .. } = &declared.offer else {
+                panic!("{name}")
+            };
             if let Some(expect) = match word {
                 Some("read" | "edit" | "destructive" | "admin") => word,
                 None => Some("admin"),
@@ -1316,9 +1277,15 @@ This is the skill content."#;
         let skill = parse_skill_text(&tools("    reach: anywhere\n"), SkillSource::Global).unwrap();
         assert_eq!(skill.tool_defs[0].reach, Reach::Anywhere);
         assert_eq!(skill.tool_defs[1].reach, Reach::Ling, "absent is Ling's");
-        let both = parse_skill_text(&tools("    reach: anywhere\n    page_only: true\n"), SkillSource::Global);
+        let both = parse_skill_text(
+            &tools("    reach: anywhere\n    page_only: true\n"),
+            SkillSource::Global,
+        );
         let why = both.err().expect("refused").to_string();
-        assert!(why.contains("'Play'") && why.contains("page_only") && why.contains("anywhere"), "{why}");
+        assert!(
+            why.contains("'Play'") && why.contains("page_only") && why.contains("anywhere"),
+            "{why}"
+        );
         let page = parse_skill_text(&tools("    page_only: true\n"), SkillSource::Global);
         assert!(page.is_ok(), "page_only alone is as it was");
     }
@@ -1348,7 +1315,10 @@ This is the skill content."#;
             (web, "    tier: edit\n    page_only: true\n", "Ling's alone"),
             (web, "    tier: edit\n    reach: anywhere\n", "Ling's alone"),
         ] {
-            let why = skill(app, tool).err().unwrap_or_else(|| panic!("{app}{tool}: taken")).to_string();
+            let why = skill(app, tool)
+                .err()
+                .unwrap_or_else(|| panic!("{app}{tool}: taken"))
+                .to_string();
             assert!(why.contains("'Begin'") && why.contains(says), "{why}");
         }
     }
@@ -1373,13 +1343,21 @@ This is the skill content."#;
     #[test]
     fn outside_agents_defaults_open_and_accepts_only_known_values() {
         use crate::engine::skill::record::OutsideAgents;
-        let parse = |extra: &str| parse_skill_text(
-            &format!("---\nname: vault\ndescription: d\n{extra}---\nBody"),
-            SkillSource::Global,
-        );
+        let parse = |extra: &str| {
+            parse_skill_text(
+                &format!("---\nname: vault\ndescription: d\n{extra}---\nBody"),
+                SkillSource::Global,
+            )
+        };
         assert_eq!(parse("").unwrap().outside_agents, OutsideAgents::Open);
-        assert_eq!(parse("outside-agents: closed\n").unwrap().outside_agents, OutsideAgents::Closed);
-        assert_eq!(parse("outside-agents: open\n").unwrap().outside_agents, OutsideAgents::Open);
+        assert_eq!(
+            parse("outside-agents: closed\n").unwrap().outside_agents,
+            OutsideAgents::Closed
+        );
+        assert_eq!(
+            parse("outside-agents: open\n").unwrap().outside_agents,
+            OutsideAgents::Open
+        );
         assert!(parse("outside-agents: unknown\n").is_err());
     }
 
@@ -1390,7 +1368,10 @@ This is the skill content."#;
     fn a_skill_declares_its_data_per_account() {
         use crate::engine::skill::DataScope;
         let skill = |extra: &str, source| {
-            parse_skill_text(&format!("---\nname: dj\ndescription: d\n{extra}---\nb\n"), source)
+            parse_skill_text(
+                &format!("---\nname: dj\ndescription: d\n{extra}---\nb\n"),
+                source,
+            )
         };
         let declared = skill("data: per-account\n", SkillSource::Global).unwrap();
         assert_eq!(declared.data, Some(DataScope::PerAccount));
@@ -1399,15 +1380,29 @@ This is the skill content."#;
             let text = format!("data: per-account\ncloud:\n  save: {ok}\n");
             assert!(skill(&text, SkillSource::Global).is_ok(), "{ok}");
         }
-        for bad in ["state.json", "[data/a.json, b.json]", "data/../x.json", "database/x.json", "/data/x", "./data/x"] {
+        for bad in [
+            "state.json",
+            "[data/a.json, b.json]",
+            "data/../x.json",
+            "database/x.json",
+            "/data/x",
+            "./data/x",
+        ] {
             let text = format!("data: per-account\ncloud:\n  save: {bad}\n");
             let err = skill(&text, SkillSource::Global).unwrap_err().to_string();
             assert!(err.contains("outside it"), "{bad}: {err}");
         }
-        let project = skill("data: per-account\ncloud:\n  save: x.json\n", SkillSource::Project).unwrap();
+        let project = skill(
+            "data: per-account\ncloud:\n  save: x.json\n",
+            SkillSource::Project,
+        )
+        .unwrap();
         assert_eq!(project.data, None, "installed skills only");
         assert!(skill("data: shared\n", SkillSource::Global).is_err());
-        let odd = parse_skill_text("---\nname: My App\ndescription: d\ndata: per-account\n---\nb\n", SkillSource::Global);
+        let odd = parse_skill_text(
+            "---\nname: My App\ndescription: d\ndata: per-account\n---\nb\n",
+            SkillSource::Global,
+        );
         assert!(odd.unwrap_err().to_string().contains("[a-z0-9-]"));
     }
 
@@ -1797,24 +1792,6 @@ description: A normal skill
 No app."#;
         let skill = parse_skill_text(text, SkillSource::Global).unwrap();
         assert!(skill.app.is_none());
-    }
-
-    #[test]
-    fn test_parse_frontmatter_meta() {
-        let text = "---\nname: my-skill\ndescription: A sample skill\n---\nContent here.";
-        let (name, desc) = parse_frontmatter_meta(text).unwrap();
-        assert_eq!(name, "my-skill");
-        assert_eq!(desc, "A sample skill");
-    }
-
-    #[test]
-    fn test_parse_frontmatter_meta_no_frontmatter() {
-        assert!(parse_frontmatter_meta("no frontmatter").is_none());
-    }
-
-    #[test]
-    fn test_parse_frontmatter_meta_missing_closing() {
-        assert!(parse_frontmatter_meta("---\nname: x\ndescription: y\n").is_none());
     }
 
     fn seed(dir: &Path, files: &[(&str, &str)]) {

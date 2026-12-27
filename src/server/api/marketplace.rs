@@ -188,13 +188,12 @@ pub(crate) async fn builtin_skills_install(
         Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     };
 
-    // Install from linggen/skills repo
     match marketplace::install_skill(
         &req.name,
-        Some("https://github.com/linggen/skills"),
-        Some("main"),
+        None,
+        None,
         &target_dir,
-        true, // force overwrite to get latest version
+        true, // replace the installed copy: this is the update too
         None,
     )
     .await

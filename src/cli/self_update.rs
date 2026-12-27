@@ -1,9 +1,7 @@
 //! `ling install` / `ling update` / `ling update --rollback`.
 //!
-//! Releases come from GitHub (linggen.dev's `/dl` mirror as fallback), or —
-//! when `LINGGEN_RELEASE_BASE` is set — from one override base laid out as
-//! `<base>/<owner>/<repo>/<asset>` (the release gate's local mirror of a
-//! draft). The sha256 check applies either way; an override must carry it.
+//! Where a release's files come from is `release::ReleaseSource`. The sha256
+//! check applies to either source; an override must carry it.
 //!
 //! An update keeps the previous binary as `ling.prev` (beside it, or under
 //! `~/.linggen/prev/` for an app bundle — `prev_binary`), swaps the new one in
@@ -12,6 +10,7 @@
 //! back. `--rollback` swaps `ling` and `ling.prev` by hand.
 
 use crate::host_plugins::Version;
+use crate::release::{ReleaseSource, RELEASE_BASE_ENV};
 use crate::util::set_executable;
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -21,12 +20,6 @@ use std::time::{Duration, Instant};
 use super::engine_restart;
 use super::memory_rollback;
 use super::prev_binary::{in_app_bundle, move_file, prev_location};
-
-/// Env var naming a release mirror that replaces GitHub for every
-/// installer and updater (see doc/cli.md § Release override).
-pub const RELEASE_BASE_ENV: &str = "LINGGEN_RELEASE_BASE";
-
-const REPO: &str = "linggen/linggen";
 
 /// How long a freshly installed binary has to answer `--version`.
 /// 60 s: a new file's first run waits on the macOS scan (8-22 s measured
@@ -47,64 +40,6 @@ struct ReleaseAsset {
     /// Hex SHA-256 of the tarball. Older manifests carry none.
     #[serde(default)]
     sha256: Option<String>,
-}
-
-/// Where release files come from.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ReleaseSource {
-    /// GitHub's latest release, linggen.dev `/dl` when GitHub is unreachable.
-    GitHub,
-    /// `LINGGEN_RELEASE_BASE`: `<base>/<owner>/<repo>/<asset>`, nothing else.
-    Override(String),
-}
-
-impl ReleaseSource {
-    pub fn from_env() -> Self {
-        Self::from_value(std::env::var(RELEASE_BASE_ENV).ok().as_deref())
-    }
-
-    fn from_value(value: Option<&str>) -> Self {
-        match value.map(|v| v.trim().trim_end_matches('/')) {
-            Some(base) if !base.is_empty() => Self::Override(base.to_string()),
-            _ => Self::GitHub,
-        }
-    }
-
-    pub fn manifest_url(&self) -> String {
-        match self {
-            Self::GitHub => {
-                format!("https://github.com/{REPO}/releases/latest/download/manifest.json")
-            }
-            Self::Override(base) => format!("{base}/{REPO}/manifest.json"),
-        }
-    }
-
-    /// The manifest's asset URL points at GitHub; an override serves the
-    /// same file name from its own directory.
-    fn asset_url(&self, url: &str) -> String {
-        match self {
-            Self::GitHub => url.to_string(),
-            Self::Override(base) => {
-                let name = url.rsplit('/').next().unwrap_or(url);
-                format!("{base}/{REPO}/{name}")
-            }
-        }
-    }
-
-    fn is_override(&self) -> bool {
-        matches!(self, Self::Override(_))
-    }
-
-    async fn get(&self, client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
-        if !self.is_override() {
-            return crate::mirror::get_bytes(client, url).await;
-        }
-        let resp = client.get(url).send().await?;
-        if !resp.status().is_success() {
-            anyhow::bail!("{url}: HTTP {}", resp.status());
-        }
-        Ok(resp.bytes().await?.to_vec())
-    }
 }
 
 /// Check the downloaded tarball against the manifest's digest — the bytes

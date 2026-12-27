@@ -8,7 +8,9 @@ use zip::ZipArchive;
 
 const SKILLS_SH_API: &str = "https://skills.sh/api/search";
 const CLAWHUB_API: &str = "https://clawhub.ai/api/v1";
-const DEFAULT_SKILLS_REPO: &str = "https://github.com/linggen/skills";
+/// Where our apps were public until 3.2. Asked for by name today, they come
+/// from the engine's own release (`our_apps.rs`).
+const OUR_REPO: &str = "linggen/skills";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -221,7 +223,7 @@ pub async fn search_clawhub(query: &str) -> Result<Vec<MarketplaceSkill>> {
 }
 
 /// Validate that a slug contains only safe characters (alphanumeric, hyphens, underscores).
-fn validate_slug(slug: &str) -> Result<()> {
+pub(super) fn validate_slug(slug: &str) -> Result<()> {
     if slug.is_empty() {
         anyhow::bail!("Slug cannot be empty");
     }
@@ -254,80 +256,61 @@ pub async fn install_skill(
         return install_from_clawhub(name, None, target_dir, force).await;
     }
 
-    // Existing GitHub/skills.sh logic below (unchanged)
-    let repo_url = repo_url.unwrap_or(DEFAULT_SKILLS_REPO);
-    let git_ref = git_ref.unwrap_or("main");
-
-    let normalized = normalize_github_url(repo_url)?;
-    let (owner, repo) = parse_github_url(&normalized)?;
-
     refuse_unforced(name, target_dir, force)?;
-
-    // Download ZIP
-    let zip_url = build_github_zip_url(&owner, &repo, git_ref);
-    let client = http_client()?;
-    let temp_zip = download_to_temp(&client, &zip_url).await?;
-
-    let result = install_named_from_zip(&temp_zip, name, &repo, target_dir);
-    let _ = fs::remove_file(&temp_zip);
-
-    match result {
-        Ok(_) => {
-            Ok(format!(
-                "Skill '{}' installed to {}",
-                name,
-                target_dir.display()
-            ))
+    match repo_url.map(normalize_github_url).transpose()? {
+        Some(repo) if !is_our_repo(&repo) => {
+            install_from_github(name, &repo, git_ref.unwrap_or("main"), target_dir).await
         }
-        Err(e) => {
-            // If not found in default repo, try skills.sh fallback
-            if e.to_string().contains("Could not find skill") && is_default_repo(&normalized) {
-                if let Some(fallback) = search_skills_sh(name).await? {
-                    let fallback_source = fallback.source.as_deref().unwrap_or("");
-                    if fallback_source != "linggen/skills" {
-                        let fallback_repo = format!("https://github.com/{}", fallback_source);
-                        // Recompute target_dir using fallback id if it differs from original name.
-                        let fallback_target = if fallback.id != name {
-                            target_dir.parent().unwrap_or(target_dir).join(&fallback.id)
-                        } else {
-                            target_dir.to_path_buf()
-                        };
-                        return install_skill_inner(
-                            &fallback.id,
-                            &fallback_repo,
-                            "main",
-                            &fallback_target,
-                        )
-                        .await;
-                    }
-                }
-            }
-            Err(e)
-        }
+        _ => install_ours_or_found(name, target_dir).await,
     }
 }
 
-async fn install_skill_inner(
+/// One of Linggen's own apps, from this engine's release; a name that is not
+/// ours is looked up on skills.sh.
+async fn install_ours_or_found(name: &str, target_dir: &Path) -> Result<String> {
+    let ours = super::our_apps::OurApps::read().await?;
+    if let Some(app) = ours.get(name) {
+        ours.install(app, target_dir).await?;
+        return Ok(installed_to(name, target_dir));
+    }
+    let found = search_skills_sh(name).await?;
+    let found = found.and_then(|f| Some((f.source.clone()?, f.id)));
+    let Some((source, id)) = found.filter(|(source, _)| source != OUR_REPO) else {
+        anyhow::bail!("Could not find skill '{name}'");
+    };
+    // The folder takes the id it was found under.
+    let target = match id == name {
+        true => target_dir.to_path_buf(),
+        false => target_dir.parent().unwrap_or(target_dir).join(&id),
+    };
+    install_from_github(
+        &id,
+        &format!("https://github.com/{source}"),
+        "main",
+        &target,
+    )
+    .await
+}
+
+async fn install_from_github(
     name: &str,
     repo_url: &str,
     git_ref: &str,
     target_dir: &Path,
 ) -> Result<String> {
-    let normalized = normalize_github_url(repo_url)?;
-    let (owner, repo) = parse_github_url(&normalized)?;
+    let (owner, repo) = parse_github_url(&normalize_github_url(repo_url)?)?;
     let zip_url = build_github_zip_url(&owner, &repo, git_ref);
     let client = http_client()?;
     let temp_zip = download_to_temp(&client, &zip_url).await?;
 
     let result = install_named_from_zip(&temp_zip, name, &repo, target_dir);
     let _ = fs::remove_file(&temp_zip);
-
     result?;
-    Ok(format!(
-        "Skill '{}' installed to {}",
-        name,
-        target_dir.display()
-    ))
+    Ok(installed_to(name, target_dir))
+}
+
+fn installed_to(name: &str, target_dir: &Path) -> String {
+    format!("Skill '{name}' installed to {}", target_dir.display())
 }
 
 /// Install a skill directly from ClawHub.
@@ -380,6 +363,11 @@ fn install_named_from_zip(zip: &Path, name: &str, repo: &str, target_dir: &Path)
     let new = staging.path().join("new");
     extract_skills_from_zip(zip, &new, SkillPick::Named { skill: name, repo })?;
     swap_in(staging, &new, target_dir)
+}
+
+/// Install the skill `name` from a ZIP that holds it as `<name>/`.
+pub(super) fn install_zip(zip: &Path, name: &str, target_dir: &Path) -> Result<()> {
+    install_named_from_zip(zip, name, name, target_dir)
 }
 
 /// Install the first skill of a ClawHub ZIP (they hold one) into `target_dir`.
@@ -497,12 +485,20 @@ fn declared_by(skill: &super::skills::Skill) -> Vec<PathBuf> {
 pub fn is_the_persons(skill: &super::skills::Skill, file: &Path) -> bool {
     let words = |p: &Path| -> Vec<String> {
         let parts = p.components().filter(|c| !matches!(c, Component::CurDir));
-        parts.map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
+        parts
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
     };
     let file = words(file);
     let is_local = file.last().is_some_and(|name| is_local_file(name.as_ref()));
-    let kept = STATE_ROOTS.iter().map(PathBuf::from).chain(declared_by(skill));
-    is_local || kept.map(|p| words(&p)).any(|p| !p.is_empty() && file.starts_with(&p))
+    let kept = STATE_ROOTS
+        .iter()
+        .map(PathBuf::from)
+        .chain(declared_by(skill));
+    is_local
+        || kept
+            .map(|p| words(&p))
+            .any(|p| !p.is_empty() && file.starts_with(&p))
 }
 
 /// THE rule for what of an installed skill is the person's, kept across an
@@ -740,8 +736,8 @@ pub fn build_github_zip_url(owner: &str, repo: &str, git_ref: &str) -> String {
     }
 }
 
-fn is_default_repo(normalized_url: &str) -> bool {
-    normalized_url == DEFAULT_SKILLS_REPO
+fn is_our_repo(normalized_url: &str) -> bool {
+    normalized_url.strip_prefix("https://github.com/") == Some(OUR_REPO)
 }
 
 // ---------------------------------------------------------------------------
@@ -1171,10 +1167,16 @@ mod tests {
     fn sources_that_could_not_be_reached_are_not_an_empty_answer() {
         let down = || Err(anyhow::anyhow!("connection refused"));
         let err = merge_sources(down(), down()).unwrap_err().to_string();
-        assert!(err.contains("skills.sh") && err.contains("ClawHub"), "{err}");
+        assert!(
+            err.contains("skills.sh") && err.contains("ClawHub"),
+            "{err}"
+        );
         let one = merge_sources(down(), Ok(vec![found("a")])).unwrap();
         assert_eq!(one.len(), 1, "the other source's results stand");
-        assert!(merge_sources(Ok(vec![]), Ok(vec![])).unwrap().is_empty(), "no match is empty");
+        assert!(
+            merge_sources(Ok(vec![]), Ok(vec![])).unwrap().is_empty(),
+            "no match is empty"
+        );
     }
 
     // ---- install scripts ----
@@ -1193,8 +1195,14 @@ mod tests {
     }
 
     const FAILING_SCRIPT: &[(&str, &str)] = &[
-        ("skills-main/foo/SKILL.md", "---\nname: foo\ndescription: d\ninstall: install.sh\n---\nBody"),
-        ("skills-main/foo/install.sh", "echo half >> \"$SKILL_DIR/half.txt\"\nexit 3\n"),
+        (
+            "skills-main/foo/SKILL.md",
+            "---\nname: foo\ndescription: d\ninstall: install.sh\n---\nBody",
+        ),
+        (
+            "skills-main/foo/install.sh",
+            "echo half >> \"$SKILL_DIR/half.txt\"\nexit 3\n",
+        ),
     ];
 
     #[test]
@@ -1204,9 +1212,16 @@ mod tests {
         let skills = tmp.path().join("skills");
         let dir = skills.join("foo");
         let err = install_named_from_zip(&zip, "foo", "skills", &dir).unwrap_err();
-        assert!(format!("{err:#}").contains("Install script failed"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("Install script failed"),
+            "{err:#}"
+        );
         assert!(!dir.exists(), "no half-installed skill");
-        assert_eq!(fs::read_dir(&skills).unwrap().count(), 0, "nothing left beside it");
+        assert_eq!(
+            fs::read_dir(&skills).unwrap().count(),
+            0,
+            "nothing left beside it"
+        );
     }
 
     #[test]
@@ -1217,19 +1232,35 @@ mod tests {
         let dir = installed_foo(&skills);
         assert!(install_named_from_zip(&zip, "foo", "skills", &dir).is_err());
         assert_eq!(fs::read_to_string(dir.join("SKILL.md")).unwrap(), "old");
-        assert_eq!(fs::read_to_string(dir.join("data/state.json")).unwrap(), "{\"mine\":1}");
+        assert_eq!(
+            fs::read_to_string(dir.join("data/state.json")).unwrap(),
+            "{\"mine\":1}"
+        );
         assert!(!dir.join("half.txt").exists());
-        let names: Vec<_> = fs::read_dir(&skills).unwrap().flatten().map(|e| e.file_name()).collect();
+        let names: Vec<_> = fs::read_dir(&skills)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
         assert_eq!(names, vec![std::ffi::OsString::from("foo")]);
     }
 
     #[test]
     fn a_passing_install_script_runs_in_the_installed_folder() {
         let tmp = tempfile::tempdir().unwrap();
-        let zip = write_zip_with(tmp.path(), &[
-            ("skills-main/foo/SKILL.md", "---\nname: foo\ndescription: d\ninstall: install.sh\n---\nBody"),
-            ("skills-main/foo/install.sh", "echo ok > \"$SKILL_DIR/ran.txt\"\n"),
-        ]);
+        let zip = write_zip_with(
+            tmp.path(),
+            &[
+                (
+                    "skills-main/foo/SKILL.md",
+                    "---\nname: foo\ndescription: d\ninstall: install.sh\n---\nBody",
+                ),
+                (
+                    "skills-main/foo/install.sh",
+                    "echo ok > \"$SKILL_DIR/ran.txt\"\n",
+                ),
+            ],
+        );
         let dir = tmp.path().join("skills/foo");
         install_named_from_zip(&zip, "foo", "skills", &dir).unwrap();
         assert!(dir.join("ran.txt").is_file());
@@ -1355,10 +1386,19 @@ mod tests {
         fs::write(dir.join("notes/a.md"), "mine").unwrap();
         fs::write(tmp.path().join("skills/outside.txt"), "not the skill's").unwrap();
         install_named_from_zip(&zip, "foo", "skills", &dir).unwrap();
-        assert_eq!(fs::read_to_string(dir.join("references/brief.md")).unwrap(), "mine");
+        assert_eq!(
+            fs::read_to_string(dir.join("references/brief.md")).unwrap(),
+            "mine"
+        );
         assert_eq!(fs::read_to_string(dir.join("notes/a.md")).unwrap(), "mine");
-        assert_eq!(fs::read_to_string(dir.join("scratch.txt")).unwrap(), "shipped");
-        assert_eq!(fs::read_to_string(tmp.path().join("skills/outside.txt")).unwrap(), "not the skill's");
+        assert_eq!(
+            fs::read_to_string(dir.join("scratch.txt")).unwrap(),
+            "shipped"
+        );
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("skills/outside.txt")).unwrap(),
+            "not the skill's"
+        );
     }
 
     // ---- what is the person's own: the cases every installer runs ----
@@ -1405,7 +1445,10 @@ mod tests {
         .unwrap();
         for rel in case_list(&cases, "kept") {
             assert!(is_the_persons(&skill, Path::new(&rel)), "{rel}");
-            assert!(is_the_persons(&skill, Path::new(&rel.to_uppercase())), "{rel}");
+            assert!(
+                is_the_persons(&skill, Path::new(&rel.to_uppercase())),
+                "{rel}"
+            );
         }
         for rel in case_list(&cases, "shipped") {
             assert!(!is_the_persons(&skill, Path::new(&rel)), "{rel}");
@@ -1414,7 +1457,11 @@ mod tests {
 
     /// v2 is longer than v1 (same as the skills repo's test).
     fn shipped_text(rel: &str, version: &str) -> String {
-        let label = if version == "v1" { "v1" } else { "v2, a later release" };
+        let label = if version == "v1" {
+            "v1"
+        } else {
+            "v2, a later release"
+        };
         if rel.ends_with(".json") {
             format!("{{\"shipped\": \"{rel} {label}\"}}\n")
         } else {
@@ -1448,8 +1495,10 @@ mod tests {
             .into_iter()
             .map(|(rel, text)| (format!("skills-main/demo/{rel}"), text))
             .collect();
-        let borrowed: Vec<(&str, &str)> =
-            named.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+        let borrowed: Vec<(&str, &str)> = named
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.as_str()))
+            .collect();
         write_zip_with(dir, &borrowed)
     }
 
@@ -1472,7 +1521,11 @@ mod tests {
         );
         let marker = cases["marker"].as_str().unwrap();
         for rel in &shipped {
-            assert_eq!(fs::read_to_string(dir.join(rel)).unwrap(), shipped_text(rel, "v1"), "first install: {rel}");
+            assert_eq!(
+                fs::read_to_string(dir.join(rel)).unwrap(),
+                shipped_text(rel, "v1"),
+                "first install: {rel}"
+            );
         }
         for rel in &kept {
             let path = dir.join(rel);
@@ -1495,7 +1548,9 @@ mod tests {
             wrong.push(format!("marker {marker}: changed"));
         }
         for rel in &shipped {
-            if fs::read_to_string(dir.join(rel)).ok().as_deref() != Some(shipped_text(rel, "v2").as_str()) {
+            if fs::read_to_string(dir.join(rel)).ok().as_deref()
+                != Some(shipped_text(rel, "v2").as_str())
+            {
                 wrong.push(format!("shipped {rel}: not updated"));
             }
         }
@@ -1504,7 +1559,10 @@ mod tests {
                 wrong.push(format!("dropped {rel}: left in place"));
             }
         }
-        assert!(wrong.is_empty(), "an update changed what it must not, or missed what it must: {wrong:#?}");
+        assert!(
+            wrong.is_empty(),
+            "an update changed what it must not, or missed what it must: {wrong:#?}"
+        );
     }
 
     #[test]
