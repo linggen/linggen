@@ -1,23 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CLAUSE_CHARS, createSpokenStream, createStreamPlayer, spokenPart } from '../../shared/speak-aloud.js';
+import { SPOKEN_CHARS, createSpokenStream, createStreamPlayer, spokenPart } from '../../shared/speak-aloud.js';
 
 const cases = JSON.parse(readFileSync(new URL('../../shared/speakable_cases.json', import.meta.url), 'utf8'));
 for (const { name, input, spoken } of cases) {
   test(`speakable: ${name}`, () => {
     const part = spokenPart(input);
     assert.equal(part, spoken);
-    assert.ok(part.length <= CLAUSE_CHARS);
   });
 }
 
-test('stream speaks two completed sentences once, not a decimal or partial sentence', () => {
+test('stream speaks each completed sentence once, not a decimal or partial sentence', () => {
   const stream = createSpokenStream();
   assert.deepEqual(stream.push('It took 3.'), []);
   assert.deepEqual(stream.push('5 seconds.'), []);
   assert.deepEqual(stream.push(' 已完成！第三'), ['It took 3.5 seconds.', '已完成！']);
-  assert.deepEqual(stream.push('句。'), []);
+  assert.deepEqual(stream.push('句。'), ['第三句。']);
   assert.deepEqual(stream.finish(), []);
 });
 
@@ -29,13 +28,14 @@ test('stream skips unfinished fences and flushes trailing prose only at finish',
   assert.deepEqual(stream.finish(), []);
 });
 
-test('stream shares the character budget across its sentences', () => {
+test('a flood stops at the end of a sentence, and nothing after it is said', () => {
   const stream = createSpokenStream();
-  const first = '甲'.repeat(220) + '。';
-  const second = '乙'.repeat(30) + '。';
-  assert.deepEqual(stream.push(first), [first]);
-  assert.deepEqual(stream.push(second), ['乙'.repeat(19)]);
-  assert.equal(spokenPart(first + second), first + '乙'.repeat(19));
+  const line = '甲'.repeat(199) + '。';
+  const fit = SPOKEN_CHARS / line.length;
+  assert.deepEqual(stream.push(line.repeat(fit) + '乙乙。短。'), Array(fit).fill(line));
+  assert.deepEqual(stream.push('短。'), []);
+  assert.deepEqual(stream.finish(), []);
+  assert.equal(spokenPart(line.repeat(fit) + '乙乙。'), line.repeat(fit));
 });
 
 function fakeAudio() {

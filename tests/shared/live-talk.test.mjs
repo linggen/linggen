@@ -192,7 +192,7 @@ test('a connection that held a while comes back again when it drops', async () =
   await r.controller.end();
 });
 
-test('cascade holds late-marked text, streams the opening, skips intermediate segments and shares the budget', async () => {
+test('cascade holds late-marked text, streams the opening, skips intermediate segments and reads the answer to its end', async () => {
   const r = room(); await r.controller.start();
   r.said('Run the tests.'); await settle();
   assert.deepEqual(r.calls.find(c => c.name === 'chat').body, { project_root: '', message: 'Run the tests.', heard: true, session_id: 's' });
@@ -206,13 +206,16 @@ test('cascade holds late-marked text, streams the opening, skips intermediate se
   tool();
   r.ui('token', { text: 'Intermediate text. ' });
   tool();
-  r.ui('token', { text: `${'结'.repeat(235)}。Do not say this.` });
+  r.ui('token', { text: `${'结'.repeat(235)}。\n- 第一项\n- 第二项。To the end.` });
   r.ui('turn_complete');
   r.task('task-started');
-  const lines = speech(r);
-  assert.equal(lines.length, 2);
-  assert.equal(lines[1], '结'.repeat(240 - lines[0].length - 1));
-  assert.equal(lines.join(' ').length, 240);
+  const rest = [`${'结'.repeat(235)}。`, '第一项', '第二项。To the end.'];
+  for (let at = 1; at <= rest.length; at++) {
+    assert.deepEqual(speech(r).slice(1), rest.slice(0, at));
+    r.task('task-finished', { characters: 1 });
+    r.task('task-started');
+  }
+  assert.equal(speech(r).length, 4);
   await r.controller.end();
 });
 

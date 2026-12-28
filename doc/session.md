@@ -249,8 +249,10 @@ realtime talk handed to cascade leaves its last look answered for the ear.
 **The heard line.** While a cascade talk holds the floor, a turn is answered for
 the ear (`mode::answers_aloud`) when it is a line said aloud, a task's end, or a
 look a switch left; a typed line is not. It gets a note beside the turn
-(`prompts/voice.toml` `[aloud]`): open with one plain sentence, show code and long
-output, end with the result. Its run is marked `aloud`, and the page reads a
+(`prompts/voice.toml` `[aloud]`): open with one plain sentence, answer in a few, show
+code and long output, end with the result. The answer is read to its end, lists too, never
+code, paths or tables; only past 1,000 characters does it stop, at a sentence's end
+(Hanli 2026-12-28: two sentences sounded as if she broke off). Its run is marked `aloud`, and the page reads a
 marked run aloud. The mark may reach the page a moment after the first words. A
 heard line may carry `unheard` (at most 200 characters): the end of her last
 reply that their voice cut off. Her row stays whole.

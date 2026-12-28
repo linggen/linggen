@@ -29,6 +29,11 @@
  *  (it drifts on long ones); this only keeps the first sound near. */
 export const CLAUSE_CHARS = 240;
 
+/** The most of one answer that is read aloud in Work mode, in characters (three to four minutes of Chinese). An answer is
+ *  read to its end, as the person who asked aloud may not be looking (Hanli 2026-12-28); this only stops a flood,
+ *  at the end of a sentence. The phone's `speakable.dart` holds the same number. */
+export const SPOKEN_CHARS = 1000;
+
 /** What a reply is as it is said: Markdown marks, code and links reduced to the words. */
 export function plainSpeech(text) {
   return String(text ?? '')
@@ -77,8 +82,9 @@ function speakableText(text) {
       continue;
     }
     if (mark) { fence = mark[1]; continue; }
-    if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) { list = true; continue; }
-    if ((list && /^\s+\S/.test(line)) || /^(?: {4}|\t)/.test(line)) continue;
+    const item = /^\s*(?:[-*+]|\d+[.)])\s+(?=\S)/.exec(line);
+    if (item || (list && /^\s+\S/.test(line))) { list = true; lines.push(line.slice(item?.[0].length ?? 0).trim()); continue; }
+    if (/^(?: {4}|\t)/.test(line)) continue;
     if (line.trim()) list = false;
     if (line.includes('|') || /^\s*(?:[-=_*]\s*){3,}$/.test(line)) continue;
     lines.push(line);
@@ -109,30 +115,20 @@ function speakablePieces(text, final) {
   return pieces.filter((piece) => !piece.includes(LOST) && /[\p{L}\p{N}]/u.test(piece));
 }
 
-function budgetedSpeech(pieces) {
+/** Whole clauses from the start, up to [room] characters. */
+function withinRoom(clauses, room) {
   const out = [];
-  let spoken = '';
-  for (const piece of pieces.slice(0, 2)) {
-    const separator = spoken && !/[。！？]$/.test(spoken) ? 1 : 0;
-    const room = CLAUSE_CHARS - spoken.length - separator;
-    if (room <= 0) break;
-    // Reuse the long-clause cut, then apply the remaining total budget.
-    let next = cutLong(piece)[0].slice(0, room).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
-    if (next.length < piece.length && next.length === room && /[\p{Script=Latin}\d]/u.test(piece[room] ?? '')) {
-      const space = next.lastIndexOf(' ');
-      if (space > room / 2) next = next.slice(0, space);
-    }
-    if (!next) break;
-    out.push(next);
-    spoken = joinSpeech(spoken, next);
-    if (next.length < piece.length) break;
+  for (const clause of clauses) {
+    room -= clause.length;
+    if (room < 0) break;
+    out.push(clause);
   }
   return out;
 }
 
-/** First two speakable sentences of one reply segment, capped at 240 characters. */
+/** The speakable words of a whole reply segment. */
 export function spokenPart(text) {
-  return budgetedSpeech(speakablePieces(text, true)).reduce(joinSpeech, '');
+  return withinRoom(speakablePieces(text, true).flatMap(cutLong), SPOKEN_CHARS).reduce(joinSpeech, '');
 }
 
 /** One extractor per streamed segment. push(delta) returns newly completed
@@ -144,11 +140,11 @@ export function createSpokenStream() {
   let done = false;
   function take(final) {
     if (done) return [];
-    const candidates = speakablePieces(text, final);
-    const pieces = budgetedSpeech(candidates);
-    const next = pieces.slice(sent);
+    const clauses = speakablePieces(text, final).flatMap(cutLong);
+    const kept = withinRoom(clauses, SPOKEN_CHARS);
+    const next = kept.slice(sent);
     sent += next.length;
-    done = final || sent >= 2 || candidates.length > sent || pieces.some((piece, at) => piece !== candidates[at]);
+    done = final || kept.length < clauses.length;
     if (done) text = '';
     return next;
   }
@@ -156,6 +152,12 @@ export function createSpokenStream() {
     push(delta) { if (!done) text += delta; return take(false); },
     finish() { return take(true); },
   };
+}
+
+/** [next] said in one breath with [line], or null: a pause is left after words with no end mark (an item of a list). */
+export function inOneBreath(line, next) {
+  const both = joinSpeech(line, next);
+  return /[.!?…。！？]$/.test(line) && both.length <= CLAUSE_CHARS ? both : null;
 }
 
 function cutLong(piece) {

@@ -3,7 +3,7 @@
 import { createEchoGate, nearHerWords } from './her-echo.js';
 import { encodeWav, micOffInSystem, openStreamingMicrophone, toBase64 } from './hold-to-talk.js';
 import { addUsage, hear, heardOf, isListening, MIC_PIECE_MS, openHearSocket, openSpeakSocket, openTalkSocket, SOUND_LATE_MS, speak, talk } from './live-wire.js';
-import { CLAUSE_CHARS, createSpokenStream, createStreamPlayer, spokenPart } from './speak-aloud.js';
+import { SPOKEN_CHARS, createSpokenStream, createStreamPlayer, inOneBreath, spokenPart } from './speak-aloud.js';
 import { createTalkMusic, documentsWithSound } from './talk-music.js';
 import { createWaitSound, TONES, WAITS, waitWords } from './talk-wait.js';
 
@@ -1166,7 +1166,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   function runOf(seat, id) {
     if (!seat.runs.has(id)) {
       if (seat.runs.size >= 128) seat.runs.delete(seat.runs.keys().next().value);
-      seat.runs.set(id, { id, opening: '', last: '', stream: createSpokenStream(), sentences: 0, chars: 0 });
+      seat.runs.set(id, { id, opening: '', last: '', stream: createSpokenStream(), room: SPOKEN_CHARS, said: '' });
     }
     return seat.runs.get(id);
   }
@@ -1174,22 +1174,20 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     if (!run.aloud || run.spoken) return;
     const accept = pieces => {
       for (const piece of pieces) {
-        if (run.sentences >= 2 || run.chars >= CLAUSE_CHARS) break;
-        const separator = run.sentences ? 1 : 0;
-        const text = piece.slice(0, CLAUSE_CHARS - run.chars - separator).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
-        if (!text) break;
-        run.sentences++;
-        run.chars += text.length + separator;
-        queueSpeech(seat, text, null, run.id);
+        run.room -= piece.length;
+        if (run.room < 0) break;
+        run.said += piece;
+        queueSpeech(seat, piece, null, run.id);
       }
     };
     if (run.opening) { accept(run.stream.push(run.opening)); run.opening = ''; }
     if ((run.openDone || run.done) && !run.flushed) { run.flushed = true; accept(run.stream.finish()); }
     if (run.done) {
-      if (run.tool && run.sentences < 2) {
+      if (run.tool) {
         const final = createSpokenStream();
-        accept(final.push(run.last));
-        accept(final.finish());
+        const pieces = [...final.push(run.last), ...final.finish()];
+        // Some models say their answer again once the tool is back: it was heard.
+        if (!run.said.includes(pieces.join(''))) accept(pieces);
       }
       run.last = '';
       run.spoken = true;
@@ -1207,6 +1205,13 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     const id = socket.start();
     if (!id) return;
     const line = seat.speech.shift();
+    const plain = piece => piece && !piece.card && !piece.waiting && piece.run === line.run;
+    while (plain(line) && plain(seat.speech[0])) {
+      const both = inOneBreath(line.text, seat.speech[0].text);
+      if (!both) break;
+      line.text = both;
+      seat.speech.shift();
+    }
     seat.task = { ...line, id, spokenMs: 0, whole: false };
     seat.audible = seat.task;
     socket.text(line.text);
@@ -1237,7 +1242,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
       if (!run.aloud || run.done) continue;
       // Never stopped: muted until its next block, then only its result is read.
       Object.assign(run, { muted: true, opening: '', last: '', stream: createSpokenStream(),
-        sentences: 0, chars: 0, tool: true, openDone: true, flushed: true });
+        room: SPOKEN_CHARS, said: '', tool: true, openDone: true, flushed: true });
     }
     seat.speech = [];
     seat.audible = null;
