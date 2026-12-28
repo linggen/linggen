@@ -21,8 +21,8 @@
   "mcpServers": "./.codex-plugin/mcp.json",
   "interface": {
     "displayName": "Linggen",
-    "shortDescription": "Memory, agents and browser control from Linggen.",
-    "longDescription": "One Linggen, one MCP server: durable cross-host memory (core identity, long-term semantic, episodic staging), delegated agent runs in a git worktree, and agent browser control in your own Chrome with per-site permission prompts.",
+    "shortDescription": "Memory, a task wall, agents and browser control.",
+    "longDescription": "One Linggen, one MCP server: durable cross-host memory (core identity, long-term semantic, episodic staging), one task wall that every agent takes tasks from, delegated agent runs in a git worktree, and agent browser control in your own Chrome with per-site permission prompts.",
     "developerName": "Linggen",
     "category": "Productivity",
     "capabilities": [
@@ -34,8 +34,8 @@
     "termsOfServiceURL": "https://linggen.dev/terms",
     "defaultPrompt": [
       "What do you remember about me?",
-      "Remember that I prefer concise responses.",
-      "Clean up duplicate memories about my preferences."
+      "What is open on my task wall?",
+      "Remember that I prefer concise responses."
     ],
     "brandColor": "#6366F1",
     "composerIcon": "./assets/icon.png",

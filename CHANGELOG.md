@@ -13,7 +13,8 @@
   and hangs up when asked. On a loudspeaker her own voice no longer stops her.
 - **She knows Linggen.** Asked how something works she reads the help pages,
   typed or aloud.
-- **A newcomer's first question** is about them, not about a feature.
+- **A newcomer's first question** is about them, not about a feature, and no
+  stand-in name stands before their words until Yinyue is met.
 
 **Memory**
 
@@ -28,6 +29,8 @@
 
 - **Lingjing's card duels are new**: thirty cards, ten 灵力, seven places,
   cards that work together, and beasts each with a deck and a way of its own.
+- **Shifu's copy to a disk** says which folder gets only what is new, and which
+  gets a full copy.
 - An app's page and the chat around it are Chinese throughout in Chinese.
 
 **Installing apps**
