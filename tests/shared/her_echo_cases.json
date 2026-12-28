@@ -2,6 +2,16 @@
  "_": "Whose voice the microphone hears while she speaks. Read by the phone's test/her_echo_cases_test.dart (the rule is its lib/services/live/her_echo.dart) and by tests/shared/her-echo.test.mjs (the page's copy, shared/her-echo.js). Her voice is made from seed 1, his from seed 2 (made-voice.mjs, made_voice.dart); hers plays from 0 on, the microphone starts at 2.5 s. `goes`: each 100 ms piece as the service gets it, v as it was, s silence. `share`: how much was hers when last asked at the fifth piece.",
  "gate": [
   {
+   "name": "a scrap of her echo, two pieces",
+   "mic": [
+    {"ms": 2300, "echo": 0, "voice": 0, "late_ms": 180},
+    {"ms": 200, "echo": 0.03, "voice": 0, "late_ms": 180},
+    {"ms": 500, "echo": 0, "voice": 0, "late_ms": 180}
+   ],
+   "share": 0,
+   "goes": "vvvvvvvvvvvvvvvvvvvvvvvsssssvv"
+  },
+  {
    "name": "her echo at 0.043",
    "mic": [
     {"ms": 1200, "echo": 0.043, "voice": 0, "late_ms": 180},

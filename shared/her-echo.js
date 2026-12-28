@@ -160,7 +160,8 @@ function fft(re, im) {
 
 /**
  * The microphone on its way to the service. A run of voice while her sound plays waits here until it is known whose it is, 300 to
- * 500 ms: theirs goes on as it was, hers as silence, so the service never takes her for them. Everything else passes at once.
+ * 500 ms: theirs goes on as it was, hers as silence, so the service never takes her for them. A run of one or two pieces is asked about
+ * once, when it is over. Everything else passes at once.
  */
 export function createEchoGate() {
   const her = herSound();
@@ -169,6 +170,7 @@ export function createEchoGate() {
   let voiced = 0;
   let gap = 0;
   let share = 0;
+  let last = 0;
   let whose = null; // 'theirs' | 'hers', once known
   let floor = FLOOR_LEAST;
   let playEnd = 0;
@@ -187,6 +189,7 @@ export function createEchoGate() {
     return out;
   }
   function end() {
+    if (whose === null && voiced > 0 && voiced < 3) share = her.share(run, last);
     if (whose === null && share >= ECHO_IS_HERS) whose = 'hers';
     const out = letGo();
     run = [];
@@ -204,6 +207,7 @@ export function createEchoGate() {
     stops(now) { her.stops(now); playEnd = 0; },
     /** The next piece of the microphone, come `now`: what goes to the service. */
     next(piece, now) {
+      last = now;
       const level = levelOf(piece);
       const isVoice = level >= floor * VOICE_OVER_FLOOR;
       floor = Math.max(FLOOR_LEAST, Math.min(level, floor * FLOOR_RISE));
