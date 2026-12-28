@@ -503,9 +503,6 @@ fn answer_manifest(
     assets: Vec<ManifestAsset>,
     asking: Option<&str>,
 ) -> anyhow::Result<Value> {
-    if !photos_path(media).exists() && assets.iter().all(|a| !a.parts.is_empty()) {
-        record_cable_movies(media)?;
-    }
     let photos: Vec<Photo> = assets
         .iter()
         .filter(|a| !a.parts.is_empty())
@@ -516,6 +513,11 @@ fn answer_manifest(
             by: asking.map(|d| json!({ "device": d })),
         })
         .collect();
+    // An older phone names no parts: it leaves the once-only step to the first phone that does.
+    let asks_by_parts = assets.is_empty() || !photos.is_empty();
+    if asks_by_parts && !photos_path(media).exists() {
+        record_cable_movies(media)?;
+    }
     declare(media, &photos)?;
 
     let staged = sha_set(&load_jsonl(&manifest_path(media)));
@@ -573,7 +575,10 @@ fn declare(media: &StoreRoot, photos: &[Photo]) -> anyhow::Result<()> {
         .filter(|p| known.get(&p.local_id) != Some(*p))
         .map(serde_json::to_value)
         .collect::<Result<_, _>>()?;
-    append_all_jsonl(&photos_path(media), &news)?;
+    // Nothing to keep makes no file: `photos.jsonl` says record_cable_movies is done.
+    if !news.is_empty() {
+        append_all_jsonl(&photos_path(media), &news)?;
+    }
     Ok(())
 }
 
@@ -1494,6 +1499,30 @@ mod tests {
         (CURRENT, Some("jpg"), "IMG_3.JPG"),
         ("2", Some("raw"), "IMG_3.DNG"),
     ];
+
+    /// iPhone 3.2 and older name no parts.
+    fn from_an_older_phone(id: &str, bytes: &str) -> Value {
+        json!({"localId": id, "sha256": sha(bytes), "filename": "IMG_1.HEIC"})
+    }
+
+    #[test]
+    fn an_older_phone_syncs_to_a_place_that_is_not_made_yet() {
+        let mac = Mac::new();
+        std::fs::remove_dir_all(mac.media.dir()).unwrap();
+        let answer = mac.ask(json!([from_an_older_phone("old", "still")]));
+        assert_eq!(answer["needed"], json!(["old"]));
+        assert_eq!(answer["whole"], json!([]));
+    }
+
+    #[test]
+    fn an_older_phone_leaves_the_cable_movies_to_be_recorded() {
+        let mac = Mac::new();
+        mac.archived_before("IMG_1.HEIC", "still", true);
+        mac.archived_before("IMG_1.MOV", "moves", false);
+        mac.ask(json!([from_an_older_phone("live", "still")]));
+        assert!(mac.sync("live", "IMG_1.HEIC", LIVE).is_empty());
+        assert!(mac.whole("live", "IMG_1.HEIC", LIVE));
+    }
 
     #[test]
     fn a_backup_holds_every_part_under_the_name_they_know() {

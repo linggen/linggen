@@ -361,7 +361,12 @@ case_D6() {
   s="$(phone_py state)"
   check_row "D6: no app of the owner's is held back as not A's" "" "held back: $(jq -r '.not_yours | join(", ")' <<<"$s")" \
     jq -e '.not_yours | length == 0' <<<"$s"
-  s="$(phone_py mac-tools)"
+  # A phone of 3.2 or older is made to connect again once its account is vouched for (`greet_again`): it has them after that.
+  for _ in $(seq 1 20); do
+    s="$(phone_py mac-tools)"
+    jq -e '.tools | length > 0' <<<"$s" >/dev/null && break
+    sleep 2
+  done
   check_row "D6: Ling is offered the Mac's tools" "$(jq -r '.tools | length' <<<"$s") tools: $(jq -r '.tools[:6] | join(", ")' <<<"$s")" "$s" \
     jq -e '.tools | length > 0' <<<"$s"
   # The roll, opened as the Photos screen does: iOS asks the first time, and the person allows full access.
