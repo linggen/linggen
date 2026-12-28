@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createLiveTalk } from '../../shared/live-talk.js';
+import { TONES } from '../../shared/talk-wait.js';
 import '../../shared/channel.js';
 import { openStreamingMicrophone } from '../../shared/hold-to-talk.js';
 import { rig } from './live-socket-fake.mjs';
@@ -14,7 +15,8 @@ const refused = (status, error) => ({ status, body: { error } });
 const settle = async () => { for (let i = 0; i < 24; i++) await Promise.resolve(); };
 const offer = { default: 'cascade', allowed: ['cascade', 'realtime'] };
 
-function room({ mode = 'cascade', door = () => undefined, page = {}, actualChannel = false, openMic, promiseCheck, realTime = false } = {}) {
+function room({ mode = 'cascade', door = () => undefined, page = {}, actualChannel = false, openMic, promiseCheck, realTime = false, sounds = () => [] } = {}) {
+  const tones = [];
   const calls = [], polls = [], sockets = [], events = [];
   const timers = new Map();
   let elapsed = 0, seq = 0, id = 0, openedMic = 0, closedMic = 0, consents = 0;
@@ -22,6 +24,7 @@ function room({ mode = 'cascade', door = () => undefined, page = {}, actualChann
   const player = {
     prime() {}, playing: () => player.leftMs() > 0, leftMs: () => realTime ? Math.max(0, left - (elapsed - from)) : left,
     duck(on = true) { ducked = on; },
+    tone(pcm) { tones.push([pcm === TONES.wait ? 'wait' : 'failed', elapsed]); },
     playPcm(pcm) { if (realTime) { const ms = pcm.byteLength / 48; left = player.leftMs() + ms; from = elapsed;
       timers.set(++seq, { at: elapsed + left, fn: () => { if (!player.playing()) quiet(); } }); return ms; } left += 3000; return 3000; },
     dropQueue() { player.cut(); },
@@ -58,7 +61,7 @@ function room({ mode = 'cascade', door = () => undefined, page = {}, actualChann
   }, {
     ...(actualChannel ? {} : { post }), openMic: openMic ?? (async piece => { openedMic++; mic = piece; return { close() { closedMic++; } }; }),
     now: () => elapsed, setTimer(fn, ms) { const key = ++seq; timers.set(key, { at: elapsed + ms, fn }); return key; },
-    clearTimer: key => timers.delete(key), newId: () => `id-${++seq}`,
+    clearTimer: key => timers.delete(key), sounds, newId: () => `id-${++seq}`,
     makePlayer(onQuiet) { quiet = onQuiet; return player; },
     openSocket(url) {
       const r = rig();
@@ -72,7 +75,7 @@ function room({ mode = 'cascade', door = () => undefined, page = {}, actualChann
     },
   });
   return {
-    controller, calls, polls, sockets, events, player,
+    controller, calls, polls, sockets, events, player, tones,
     post, mic: (samples = new Float32Array(1600)) => mic(samples),
     micCounts: () => [openedMic, closedMic, consents], ducked: () => ducked,
     latest: () => sockets.at(-1), hear: () => sockets.findLast(s => s.url.searchParams.get('model')?.includes('asr')),
@@ -832,4 +835,116 @@ test('LOCK: every microphone piece and all of her sound go past the echo gate', 
   assert.equal(source.match(/echo\.next\(/g).length, 1);
   assert.equal(source.match(/makePlayer\(playerQuiet\)/g).length, 1);
   assert.ok(source.includes('heardBy(makePlayer(playerQuiet))'));
+});
+
+// ── A sound while they wait; music (talk-wait.js, talk-music.js) ──
+const spoken = r => speech(r).filter(text => /One moment|稍等/.test(text));
+
+test('work: a slow answer is heard as a soft sound, then once in words; none of it is her answer', async () => {
+  const r = room(); await r.controller.start();
+  r.said('What is the weather?'); await settle(); r.aloud();
+  await r.time(1400); assert.deepEqual(r.tones, []);
+  await r.time(6500);
+  assert.deepEqual(r.tones, [['wait', 1500], ['wait', 4300], ['wait', 7100]]);
+  await r.time(200);
+  r.task('task-started');
+  assert.equal(spoken(r).length, 1);
+  r.speak().ws.receive(new ArrayBuffer(4800)); r.task('task-finished');
+  r.player.cut(); await settle();
+  await r.time(20_000);
+  assert.equal(spoken(r).length, 1, 'once an answer');
+  const before = r.tones.length;
+  r.ui('token', { text: 'It is dry today. ' }); r.ui('turn_complete'); await settle();
+  r.task('task-started');
+  assert.equal(speech(r).at(-1), 'It is dry today.');
+  r.speak().ws.receive(new ArrayBuffer(4800));
+  await r.time(3000);
+  assert.equal(r.tones.length, before, 'she sounds');
+  assert.equal(r.calls.filter(c => c.name === 'rows').length, 0);
+  await r.controller.end();
+});
+
+test('work: spoken over, the waiting line is not told as something of hers they did not hear', async () => {
+  const r = room(); await r.controller.start();
+  r.said('What is the weather?'); await settle(); r.aloud();
+  await r.time(8100);
+  r.task('task-started');
+  assert.equal(spoken(r).length, 1);
+  r.speak().ws.receive(new ArrayBuffer(4800));
+  r.hear().ws.receive({ type: 'input_audio_buffer.speech_started' });
+  r.said('And tomorrow?'); await settle();
+  assert.equal(r.calls.findLast(c => c.name === 'chat').body.unheard, undefined);
+  await r.controller.end();
+});
+
+test('work: a line that could not be sent, and one that got no answer, are heard to have failed', async () => {
+  const r = room({ door: name => name === 'chat' ? refused(500, 'down') : undefined }); await r.controller.start();
+  r.said('What is the weather?'); await settle();
+  assert.deepEqual(r.tones.map(t => t[0]), ['failed']);
+  await r.time(20_000); assert.equal(r.tones.length, 1);
+  await r.controller.end();
+  const q = room(); await q.controller.start();
+  q.said('What is the weather?'); await settle(); q.aloud(); q.ui('turn_complete'); q.aloud([]);
+  await q.time(30_000);
+  assert.equal(q.tones.filter(t => t[0] === 'failed').length, 1);
+  assert.equal(q.tones.at(-1)[0], 'failed');
+  await q.controller.end();
+});
+
+test('realtime: only an answer that is late is heard, and one that never comes', async () => {
+  const r = room({ mode: 'realtime' }); await r.controller.start();
+  const s = r.latest();
+  const turn = () => { s.ws.receive({ type: 'input_audio_buffer.speech_started' }); s.ws.receive({ type: 'input_audio_buffer.speech_stopped' }); s.ws.receive({ type: 'input_audio_buffer.committed', item_id: 'i' }); };
+  turn(); await r.time(1000);
+  assert.deepEqual(r.tones, []);
+  await r.time(15_000);
+  assert.equal(r.controller.view().code, 'no_answer');
+  assert.deepEqual(r.tones.map(t => t[0]), ['wait', 'wait', 'wait', 'wait', 'failed']);
+  await r.controller.end();
+});
+
+test('realtime: work she handed over is told of rarely, until its look is over', async () => {
+  const r = room({ mode: 'realtime', door: name => name === 'call' ? ok({ state: 'done', result: 'taken a1' }) : undefined });
+  await r.controller.start();
+  const s = r.latest();
+  begins(s);
+  s.ws.receive({ type: 'response.function_call_arguments.done', call_id: 'c', name: 'text_side', arguments: '{"op":"ask","what":"weather"}' });
+  finishes(s); await settle();
+  await r.time(13_000);
+  const start = r.tones.length;
+  r.controller.updatePage({ takes_talk: offer, agent_runs: [{ run_id: 'look', status: 'running' }] });
+  await r.time(15_000);
+  assert.equal(r.tones.length - start, 2);
+  r.controller.updatePage({ takes_talk: offer, agent_runs: [] });
+  await r.time(20_000);
+  assert.equal(r.tones.length - start, 2);
+  await r.controller.end();
+});
+
+for (const mode of offer.allowed) test(`${mode}: the talk waits for music she put on, and comes back by itself when it is over`, async () => {
+  let on = [];
+  const player = {};
+  const r = room({ mode, sounds: () => on, door: name => name === 'call' ? ok({ state: 'done', result: 'playing', sound: true }) : undefined });
+  await r.controller.start();
+  if (mode === 'realtime') {
+    const s = r.latest();
+    begins(s);
+    s.ws.receive({ type: 'response.function_call_arguments.done', call_id: 'c', name: 'dj_play', arguments: '{}' });
+    finishes(s); await settle();
+    assert.equal(r.controller.view().state, 'paused', 'at her tool\'s word');
+  } else {
+    r.aloud(); r.ui('content_block', { phase: 'start', data: { block_type: 'tool_use', tool: 'Bash' } });
+  }
+  on = [player];
+  await r.time(3000);
+  assert.equal(r.controller.view().state, 'paused');
+  const ear = mode === 'realtime' ? r.latest() : r.hear();
+  const sent = ear.sent.length;
+  r.mic(); assert.equal(ear.sent.length, sent, 'the song is not their voice');
+  on = [];
+  await r.time(3000);
+  assert.equal(r.controller.view().state, 'live');
+  assert.equal(r.controller.view().code, null);
+  r.mic(); assert.ok(ear.sent.length > sent);
+  await r.controller.end();
 });

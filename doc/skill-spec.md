@@ -244,7 +244,7 @@ At a shared table another member reads a tool's call as labelled text, with the 
 
 ### A tool that plays sound
 
-`sound: <field>` names the field of its JSON result that is `true` once the call has made this Mac play sound. It is the tool's word after the fact, never a promise. A page listening through the microphone is told, and waits, so that the voice does not hear the sound.
+`sound: <field>` names the field of its JSON result that is `true` once the call has made this Mac play sound. It is the tool's word after the fact, never a promise. A page listening through the microphone is told, and waits until the sound is over, so that the voice does not hear it.
 
 ### Work that ends later
 
@@ -545,7 +545,7 @@ One copy per engine, never a copy of a skill's own:
 | `app-mode.js` | App-shell chrome (§ App-mode) |
 | `hold-to-talk.js` | Press, record, hear, send: `createHoldToTalk(deps)`. The page owns the microphone (`allow: [microphone]`). `deps.knock: false` keeps a hold from starting the speech model's download: the page asks `talk.status()` and calls `talk.start()` only from the person's yes. |
 | `speak-aloud.js` | Reads a line aloud in the engine's voice: `createSpeakAloud(…)` with `say`, `stop`, `prime` (inside a click, so sound may run) and `status`. |
-| `live-talk.js` | A live talk on a page (`session.md` § A live talk) |
+| `live-talk.js` | A live talk on a page (`session.md` § A live talk); `talk-music.js` and `talk-wait.js` are its parts |
 | `page-press.js` | The buttons Ling may press (§ A button of the page) |
 | `sky.js` | The weather painter (§ Senses) |
 

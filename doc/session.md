@@ -188,7 +188,7 @@ own socket, for a session that is theirs:
   `refused` or `failed`; else `working`, or `waiting_for_yes` when a card is
   open. `sound: true` says the call made this Mac play sound
   ([the tool says so](skill-spec.md#a-tool-that-plays-sound)), and the page stops
-  listening.
+  listening until the sound is over (§ Music in a talk, below).
 - **rows** keeps what was said, by line id: a line sent twice is one row. Hers
   holds only what was heard. A row never waits behind a call.
 - **next** stands for about 20 s and brings late results, open cards, and the end
@@ -260,6 +260,24 @@ voice over hers is compared with the sound being played before it goes to the
 service: hers goes as silence, theirs as it was (`shared/her-echo.js`; the phone's
 `her_echo.dart` runs the same cases). A caption nearly her own words, when no
 other voice was heard, is nobody's line.
+
+**Music in a talk.** (Hanli 2026-12-28.) On a loudspeaker a song would be heard as
+their voice, so the talk waits for it and comes back by itself, listening, when it
+is over. A mute stays a mute, and a person who takes the talk back over the song
+keeps it. In earphones the talk goes on beside the music. The phone knows which it
+is and does both (`talk_music.dart`). A page cannot know where its sound goes, so on a
+Mac the talk always waits (`shared/talk-music.js`, both modes). It sees the song in
+the app pages of its own window; a song in another window it is only told of, and
+then the person brings the talk back.
+
+**A sound while they wait.** (Hanli 2026-12-28.) They may not be looking. When they
+have finished and nothing of hers has sounded for 1.5 s, a soft short sound comes,
+again every 2.8 s until she speaks, they speak, or the talk waits or ends. In Work,
+after 8 s, she says once that she is still on it, in their language. Work of hers that
+goes on after she spoke sounds from 6 s of quiet, every 8 s. An answer that never
+comes ends in two falling notes. None of it is her answer: no row, no request, no
+`unheard`. One place decides on each side, with the same times:
+`shared/talk-wait.js` and the phone's `talk_wait.dart`.
 
 **She hangs up.** Asked to hang up, or at a clear goodbye, Ling calls `hang_up`,
 in both modes. Whether it is one is hers to judge; no code reads the person's

@@ -4,6 +4,8 @@ import { createEchoGate, nearHerWords } from './her-echo.js';
 import { encodeWav, micOffInSystem, openStreamingMicrophone, toBase64 } from './hold-to-talk.js';
 import { addUsage, hear, heardOf, isListening, MIC_PIECE_MS, openHearSocket, openSpeakSocket, openTalkSocket, SOUND_LATE_MS, speak, talk } from './live-wire.js';
 import { CLAUSE_CHARS, createSpokenStream, createStreamPlayer, spokenPart } from './speak-aloud.js';
+import { createTalkMusic, documentsWithSound } from './talk-music.js';
+import { createWaitSound, TONES, WAITS, waitWords } from './talk-wait.js';
 
 const LIVE = '/api/live/';
 const ROLES = { realtime: ['talk'], cascade: ['hear', 'speak'] };
@@ -21,6 +23,9 @@ const CONNECT_MS = 8_000;
 const DROPS_AGAIN_MS = 15_000;
 // A silent check takes about half a second. Past this nothing waits for it.
 const CHECK_MS = 5_000;
+const MUSIC_LOOK_MS = 1_000;
+// A line of theirs in Work with no turn running and nothing said for this long got no answer.
+const UNANSWERED_MS = 8_000;
 const trim = (text, max) => Array.from(text ?? '').slice(0, max).join('');
 const tail = (text, max) => Array.from(text).slice(-max).join('');
 const tidy = text => text.replace(/\s+/g, ' ').trim();
@@ -87,10 +92,13 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   post = channelPost, sendChat = request => post('/api/chat', request),
   openSocket, openMic = openStreamingMicrophone, makePlayer = quiet => createStreamPlayer(undefined, quiet),
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
-  newId = () => crypto.randomUUID(),
+  newId = () => crypto.randomUUID(), sounds = documentsWithSound,
 } = {}) {
   const listeners = new Set();
   const echo = createEchoGate();
+  const music = createTalkMusic({ sounds, now });
+  const waiting = createWaitSound({ waits, tone: () => player?.tone(TONES.wait), line: sayWait, setTimer, clearTimer });
+  let musicTimer = null;
   let snapshot = { state: 'idle', code: null, mode: null, sessionId, heard: '', reply: '', speaking: false };
   let accepted = false;
   let muted = false;
@@ -118,6 +126,8 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     snapshot = { ...snapshot, ...patch };
     const next = view();
     for (const listener of listeners) listener(next);
+    waiting.look();
+    lookUnanswered();
     return next;
   }
   const delay = ms => new Promise(resolve => setTimer(resolve, ms));
@@ -135,7 +145,13 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
       cards = new Map(state.pending_ask_user.filter(card => card.session_id === snapshot.sessionId && atPlace(card))
         .map(card => [card.question_id, card.questions]));
     }
-    if (!activeCascade(seat)) return;
+    if (active(seat) && Array.isArray(state?.agent_runs)) {
+      const ran = Boolean(seat.running?.length);
+      seat.running = state.agent_runs.filter(row => !row.parent_run_id && (row.status ?? 'running') === 'running' && (row.aloud || atPlace(row)))
+        .map(row => row.run_id);
+      if (ran && !seat.running.length) seat.handed = false; // the look that served it is over
+    }
+    if (!activeCascade(seat)) { if (seat) show(); return; }
     for (const row of state?.agent_runs ?? []) {
       if (row.parent_run_id) { seat.runs.delete(row.run_id); continue; }
       if (row.aloud === true) {
@@ -182,6 +198,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     }
     const previousTool = run.working;
     if (isTool) {
+      music.toolBegins();
       if (!run.tool) run.openDone = true;
       run.tool = true;
       run.working = item.data.tool || 'tool';
@@ -235,6 +252,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
         }
         player = heardBy(makePlayer(playerQuiet));
         player.prime();
+        music.opens();
       } catch {
         releaseMedia();
         return show({ state: 'idle', code: 'no_mic' });
@@ -326,6 +344,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     show({ sessionId: seat.session, mode: seat.mode, heard: '', reply: '' });
     updatePage(page ?? pageState());
     void poll(seat);
+    if (musicTimer === null) musicTimer = setTimer(lookAtMusic, MUSIC_LOOK_MS);
   }
 
   async function poll(seat) {
@@ -446,10 +465,81 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   function heardBy(raw) {
     const stop = name => () => { echo.stops(now()); raw[name](); };
     return { ...raw, cut: stop('cut'), dropQueue: stop('dropQueue'),
+      tone(pcm) { echo.plays(pcm, now()); raw.tone(pcm); },
       playPcm(pcm, rate) { echo.plays(pcm, now() + raw.leftMs()); return raw.playPcm(pcm, rate); } };
   }
   // A caption of her own words when the page heard no voice but hers: nobody's turn.
   const isHers = (text, hers) => !echo.heardThem() && nearHerWords(text, hers ?? '');
+
+  // A SOUND WHILE THEY WAIT: talk-wait.js decides when; here is only what they wait for.
+  /** Turns the text side runs, by the page's last word of them. */
+  const running = seat => seat.running?.some(id => !seat.runs.get(id)?.done) ?? false;
+  function waits() {
+    const seat = current;
+    if (!ready(seat) || seat.paused || seat.handingOff || seat.hangUp || seat.speaks || player.playing() || cards.size) return WAITS.no;
+    if (seat.mode === 'cascade') {
+      if (seat.transcribing || seat.sendingChat || seat.owed) return WAITS.answer;
+      return !muted && [...seat.runs.values()].some(run => run.aloud && !run.done) && running(seat) ? WAITS.work : WAITS.no;
+    }
+    if (seat.forThem && (seat.waiting || seat.making)) return WAITS.answer;
+    const works = (seat.handed && running(seat)) || [...seat.calls.values()].some(call => call.answer?.state === 'working');
+    return !muted && works ? WAITS.work : WAITS.no;
+  }
+  /** Work only: her line that she is still on it. No answer of hers: it is in no row, and `cutCascade` never tells it as unheard. */
+  function sayWait() {
+    const seat = current;
+    if (seat?.mode !== 'cascade' || !seat.owed || seat.saidWait || seat.task || seat.speech.length) return false;
+    if (!seat.sendingChat && !running(seat)) return false; // nothing says she is on it
+    seat.saidWait = true;
+    seat.speech.push({ text: waitWords(snapshot.heard), waiting: true });
+    pumpSpeech(seat);
+    return true;
+  }
+  /** It did not work, and they may not be looking: heard, not only shown. */
+  const failed = () => player?.tone(TONES.failed);
+  const unanswered = seat => activeCascade(seat) && seat.owed && !(seat.speaks || seat.transcribing || seat.sendingChat
+    || seat.task || seat.speech.length || player?.playing() || cards.size || running(seat));
+  function lookUnanswered() {
+    const seat = current;
+    if (!unanswered(seat)) { if (seat) untimer(seat, 'owed'); return; }
+    if (seat.timers.owed !== undefined) return;
+    timer(seat, 'owed', UNANSWERED_MS, () => {
+      if (!unanswered(seat)) return;
+      seat.owed = false;
+      failed();
+      show();
+    });
+  }
+
+  // MUSIC IN A TALK: talk-music.js decides whether the talk waits for it.
+  function lookAtMusic() {
+    musicTimer = null;
+    if (!current && !opening && !recovering) return;
+    musicTimer = setTimer(lookAtMusic, MUSIC_LOOK_MS);
+    const seat = current;
+    const waitsForIt = music.look(activeCascade(seat) && [...seat.runs.values()].some(run => run.aloud && run.tool && !run.done));
+    if (!ready(seat) || opening || ending || waitsForIt === Boolean(seat.paused)) return;
+    if (waitsForIt) pauseForMusic(seat);
+    else listenAgain(seat);
+  }
+  function pauseForMusic(seat) {
+    seat.paused = true;
+    if (seat.mode === 'realtime') {
+      if (seat.making) send(seat, talk.stop());
+      flushVoice(seat, true);
+      untimer(seat, 'watch'); seat.waiting = false;
+    } else {
+      seat.speaks = seat.transcribing = false;
+      player.duck(false);
+      pumpSpeech(seat);
+    }
+    show({ state: 'paused', code: 'sound_here' });
+  }
+  function listenAgain(seat) {
+    seat.paused = false;
+    quietSoon(seat);
+    return show({ state: 'live', code: null });
+  }
 
   function micPiece(samples) {
     if (!muted) sendMic(echo.next(samples, now()));
@@ -637,8 +727,10 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   function send(seat, frames) {
     if (ready(seat)) for (const frame of frames) seat.connection.sockets.talk.send(frame);
   }
-  function watchdog(seat) {
+  /** `forThem`: she owes the person this answer; a note's reply is her own to give. */
+  function watchdog(seat, forThem = seat.forThem) {
     seat.waiting = true;
+    seat.forThem = forThem;
     timer(seat, 'watch', 5_000, () => {
       if (!ready(seat) || seat.paused) return;
       send(seat, talk.nudge());
@@ -646,6 +738,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
         seat.waiting = false;
         if (seat.question) seat.notes.unshift(seat.question);
         seat.question = null;
+        if (seat.forThem) failed();
         show({ code: 'no_answer' });
         quietSoon(seat);
       });
@@ -803,7 +896,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
         seat.said = seat.turn;
         if (seat.cut) { seat.cut.after = item.after; seat.cut.taken = true; }
         timer(seat, 'caption', 1_000, () => { seat.uncaptioned = false; resolveCut(seat, false); });
-        watchdog(seat);
+        watchdog(seat, true);
         break;
       case 'turn_withdrawn': {
         const incomplete = seat.cut && !seat.cut.rest.length;
@@ -879,6 +972,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   }
 
   function callTool(seat, item, promised = false) {
+    music.toolBegins();
     if (item.name === HANG_UP) askHangUp(seat);
     if (seat.line && handsOver(item)) seat.line.handed = true;
     const entry = { id: item.id, name: item.name, answer: null, late: false, handsOver: Boolean(handsOver(item)), promised };
@@ -907,13 +1001,8 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   function callAnswered(seat, entry, answer) {
     entry.answer = answer;
     if (entry.name === HANG_UP && answer.state !== 'done') seat.hangUp = null;
-    if (answer.sound) {
-      seat.paused = true;
-      if (seat.making) send(seat, talk.stop());
-      flushVoice(seat, true);
-      untimer(seat, 'watch'); seat.waiting = false;
-      show({ state: 'paused', code: 'sound_here' });
-    }
+    if (entry.handsOver && answer.state === 'done') seat.handed = true;
+    if (answer.sound) { music.begins(); pauseForMusic(seat); }
     show();
     if (entry.late && (!pendingCall(answer) || answer.state === 'waiting_for_yes')) {
       if (!pendingCall(answer)) seat.calls.delete(entry.id);
@@ -990,6 +1079,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
         for (const value of item.items ?? []) {
           if (seat.knownItems.has(value.id) || seat.closedCards.has(value.id) || !value.text) continue;
           seat.knownItems.set(value.id, value.text);
+          if (value.weight === 'tell') seat.handed = false; // she has something to say of it
           // The weight is the engine's (talk_view.rs Section::weight): a question it tells is asked aloud; one it keeps quiet is an aside.
           if (value.weight === 'tell' && value.section === 'question') seat.notes.push(questionNote(value.id, value.text));
           else if (value.weight === 'tell') seat.notes.push({ text: value.text });
@@ -1054,7 +1144,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
         if (!note) return;
         seat.question = note.id ? note : null;
         send(seat, talk.note(note.text));
-        watchdog(seat);
+        watchdog(seat, false);
       } else {
         if (seat.task || seat.speech.length) return;
         for (const [id, questions] of cards) {
@@ -1126,6 +1216,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   function speakEvent(seat, item) {
     if (seat.task?.id !== item.id) return;
     if (item.kind === 'audio') {
+      if (!seat.task.waiting) seat.owed = false;
       if (!seat.task.spokenMs) seat.herWords = tail(`${seat.herWords ?? ''} ${seat.task.text}`, 200);
       seat.task.spokenMs += player.playPcm(item.data, item.rate);
       show();
@@ -1140,8 +1231,8 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     const line = seat.audible;
     const playing = player.playing();
     const left = player.leftMs();
-    const part = line && (seat.task || playing) && !line.card ? heardOf({ ...line, leftMs: left }) : null;
-    const unsaid = seat.speech.filter(piece => !piece.card && (!line?.run || piece.run === line.run)).map(piece => piece.text);
+    const part = line && (seat.task || playing) && !line.card && !line.waiting ? heardOf({ ...line, leftMs: left }) : null;
+    const unsaid = seat.speech.filter(piece => !piece.card && !piece.waiting && (!line?.run || piece.run === line.run)).map(piece => piece.text);
     for (const run of seat.runs.values()) {
       if (!run.aloud || run.done) continue;
       // Never stopped: muted until its next block, then only its result is read.
@@ -1164,6 +1255,8 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
         if (isHers(item.text, seat.herWords) || !item.text || isListening(item.text)) { player.duck(false); pumpSpeech(seat); show(); return; }
         seat.hangUp = null; // they go on talking
         seat.sendingChat = (seat.sendingChat ?? 0) + 1;
+        seat.owed = true;
+        seat.saidWait = false;
         const unheard = cutCascade(seat);
         seat.herWords = '';
         player.duck(false);
@@ -1172,7 +1265,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
           message: item.text, heard: true, ...(unheard ? { unheard } : {}) };
         void Promise.resolve().then(() => sendChat(request)).then(reply => {
           if (reply?.sent === false || (Number.isFinite(reply?.status) && !good(reply))) throw new Error('chat_refused');
-        }).catch(() => { if (active(seat)) show({ code: 'chat_refused' }); }).finally(() => {
+        }).catch(() => { if (!active(seat)) return; seat.owed = false; failed(); show({ code: 'chat_refused' }); }).finally(() => {
           seat.sendingChat--;
           if (active(seat)) show();
         });
@@ -1184,9 +1277,8 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
 
   function resume() {
     if (!current?.paused || !ready(current) || opening || ending) return view();
-    current.paused = false;
-    quietSoon(current);
-    return show({ state: 'live', code: null });
+    music.talkOn();
+    return listenAgain(current);
   }
 
   // Playback may outlast the TTS task. Start the next queued sentence only

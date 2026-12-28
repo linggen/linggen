@@ -385,6 +385,18 @@ export function createStreamPlayer(newContext = newPlayerContext, quiet = () => 
       ducked = on;
       if (gain) gain.gain.value = on ? 0.2 : 1;
     },
+    /** A short sound of the page's own beside her voice: no part of her line, so neither cut, ducked nor counted. */
+    tone(pcm, rate = STREAM_RATE) {
+      const samples = pcmSamples(pcm);
+      const c = context();
+      const buffer = c.createBuffer(1, samples.length, rate);
+      buffer.getChannelData(0).set(samples);
+      const source = c.createBufferSource();
+      source.buffer = buffer;
+      source.connect(c.destination);
+      source.onended = () => source.disconnect();
+      source.start(c.currentTime + STREAM_LEAD_S);
+    },
     cut,
     dropQueue: cut,
     playing,
