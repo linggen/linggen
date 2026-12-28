@@ -54,6 +54,9 @@ pub struct Memory {
     /// The host's answer to whether the person went on in another of its
     /// chats ([`Memory::set_goes_on`]); none for a store no host told.
     goes_on: std::sync::OnceLock<GoesOnAnswer>,
+    /// The host's answer to which language Linggen writes in for the person
+    /// ([`Memory::set_language`]); none for a store no host told.
+    language: std::sync::OnceLock<LanguageAnswer>,
 
     /// When the store was opened, and when it last served a request —
     /// milliseconds since `started`. Background storage maintenance waits
@@ -83,6 +86,9 @@ pub type MachineAnswer = Arc<dyn Fn() -> crate::call::Machine + Send + Sync>;
 /// second. Asked only when a write meets a held task.
 pub type GoesOnAnswer = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
+/// The language Linggen writes in for the person now, as a BCP-47 tag.
+pub type LanguageAnswer = Arc<dyn Fn() -> String + Send + Sync>;
+
 impl Memory {
     /// Build the handle. `started` is stamped here so "idle since" is
     /// measured from opening, not from the first request.
@@ -110,6 +116,7 @@ impl Memory {
             uses: Default::default(),
             machine: std::sync::RwLock::new(None),
             goes_on: Default::default(),
+            language: Default::default(),
 
             started: Instant::now(),
             last_request_ms: AtomicU64::new(0),
@@ -132,6 +139,16 @@ impl Memory {
 
     pub(crate) fn goes_on(&self, writer: &str, holder: &str) -> bool {
         self.goes_on.get().is_some_and(|answer| answer(writer, holder))
+    }
+
+    /// Let the host say which language Linggen writes in for the person.
+    /// Told once; until then it is English, the host's own fallback.
+    pub fn set_language(&self, answer: LanguageAnswer) {
+        let _ = self.language.set(answer);
+    }
+
+    pub(crate) fn writes_chinese(&self) -> bool {
+        self.language.get().is_some_and(|answer| answer().to_ascii_lowercase().starts_with("zh"))
     }
 
     /// Whose this machine's own use is now: the host's answer, except that

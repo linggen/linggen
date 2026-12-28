@@ -263,15 +263,23 @@ pub(in crate::ops) async fn tasks(state: &Memory, req: TasksRequest) -> Result<V
 /// nowhere else (a test fails when a second file holds it); the text a person
 /// saves on the wall page replaces it for their account. Fixed his
 /// "subagnet" to "subagent".
-pub const DEFAULT_BRIEF: &str = "请你作为项目经理，统一协调当前任务的开发、测试和发布。简单、明确的任务分派给小模型或子代理，省 token；适合交给其他 agent 的（如 Linggen、Codex、Grok Build），分配给它们并跟进结果。需要人确认的，交给人确认。持续推进，直到任务完成。";
+const DEFAULT_BRIEF_ZH: &str = "请你作为项目经理，统一协调当前任务的开发、测试和发布。简单、明确的任务分派给小模型或子代理，省 token；适合交给其他 agent 的（如 Linggen、Codex、Grok Build），分配给它们并跟进结果。需要人确认的，交给人确认。持续推进，直到任务完成。";
+
+/// The same words for a person Linggen writes to in any other language.
+const DEFAULT_BRIEF_EN: &str = "Act as the project manager: coordinate the open tasks across development, testing and release. Hand simple, well-defined tasks to smaller models or subagents to save tokens; hand suitable ones to other agents (Linggen, Codex, Grok Build) and follow up on what they return. Anything that needs the person goes to them as a question. Keep going until the tasks are done.";
+
+/// The default brief, in the language Linggen writes in for the person.
+fn default_brief(state: &Memory) -> &'static str {
+    if state.writes_chinese() { DEFAULT_BRIEF_ZH } else { DEFAULT_BRIEF_EN }
+}
 
 /// The most characters a saved brief holds.
 const BRIEF_CHARS: usize = 2000;
 
-/// The brief an account reads: what it saved, else [`DEFAULT_BRIEF`].
+/// The brief an account reads: what it saved, else [`default_brief`].
 pub(crate) struct Brief {
     pub text: String,
-    /// Nothing saved: the text is [`DEFAULT_BRIEF`]; the page shows it as
+    /// Nothing saved: the text is [`default_brief`]; the page shows it as
     /// the box's text, to edit from.
     pub is_default: bool,
 }
@@ -309,7 +317,7 @@ pub(crate) async fn brief_of(state: &Memory, whose: &AccountScope) -> Result<Bri
     let saved = briefs(&state.data_dir).await.get(&slot).and_then(Value::as_str).map(str::to_string);
     Ok(match saved.filter(|t| !t.trim().is_empty()) {
         Some(text) => Brief { text, is_default: false },
-        None => Brief { text: DEFAULT_BRIEF.into(), is_default: true },
+        None => Brief { text: default_brief(state).into(), is_default: true },
     })
 }
 
@@ -1314,11 +1322,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_default_brief_is_in_the_persons_language() {
+        for (tag, want) in [("zh-Hans", DEFAULT_BRIEF_ZH), ("zh-Hant", DEFAULT_BRIEF_ZH), ("en", DEFAULT_BRIEF_EN), ("fr", DEFAULT_BRIEF_EN)] {
+            let (_dir, state) = scratch().await;
+            state.set_language(std::sync::Arc::new(move || tag.to_string()));
+            let read = get(&state, json!({ "brief": true })).await;
+            assert_eq!((read["brief"].as_str(), read["brief_is_default"].as_bool()), (Some(want), Some(true)), "{tag}");
+        }
+    }
+
+    #[tokio::test]
     async fn the_brief_is_the_default_until_an_account_saves_its_own() {
         let (_dir, state) = scratch().await;
         let owner = crate::Who::Owner;
         let first = get(&state, json!({ "brief": true })).await;
-        assert_eq!(first["brief"], DEFAULT_BRIEF, "{first}");
+        assert_eq!(first["brief"], DEFAULT_BRIEF_EN, "{first}");
         assert_eq!(first["brief_is_default"], true);
         assert_eq!(first.as_object().unwrap().keys().next().unwrap(), "brief", "the brief comes first: {first}");
 
@@ -1328,7 +1346,7 @@ mod tests {
         assert_eq!(read["brief"], "Run the wall.");
 
         let cleared = brief_call(&state, &owner, json!({ "text": "   " })).await;
-        assert_eq!((cleared["brief"].as_str(), cleared["brief_is_default"].as_bool()), (Some(DEFAULT_BRIEF), Some(true)));
+        assert_eq!((cleared["brief"].as_str(), cleared["brief_is_default"].as_bool()), (Some(DEFAULT_BRIEF_EN), Some(true)));
         let long = "x".repeat(BRIEF_CHARS + 1);
         let refused = state.call(&owner, "task_brief", json!({ "text": long })).await.unwrap_err();
         assert!(refused.message.contains("at most"), "{}", refused.message);
@@ -1354,7 +1372,7 @@ mod tests {
         let home = crate::Who::Owner;
         brief_call(&state, &home, json!({ "text": "home's words" })).await;
         let theirs = state.call(&b, "tasks", json!({ "brief": true })).await.unwrap().into_result().unwrap();
-        assert_eq!((theirs["brief"].as_str(), theirs["brief_is_default"].as_bool()), (Some(DEFAULT_BRIEF), Some(true)), "{theirs}");
+        assert_eq!((theirs["brief"].as_str(), theirs["brief_is_default"].as_bool()), (Some(DEFAULT_BRIEF_EN), Some(true)), "{theirs}");
         brief_call(&state, &b, json!({ "text": "b's words" })).await;
         let again = state.call(&home, "tasks", json!({ "brief": true })).await.unwrap().into_result().unwrap();
         assert_eq!(again["brief"], "home's words");
@@ -1394,7 +1412,7 @@ mod tests {
     /// A piece of the default taken from the constant itself, so this test
     /// is not a second copy of the words.
     fn fragment() -> String {
-        DEFAULT_BRIEF.chars().skip(8).take(12).collect()
+        DEFAULT_BRIEF_ZH.chars().skip(8).take(12).collect()
     }
 
     /// The default brief is written in one source file. A page, a command

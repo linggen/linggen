@@ -106,7 +106,8 @@ pub async fn start(port: u16) {
     let data_dir = crate::paths::linggen_home().clone();
     let served = open(&data_dir, port).await;
     match &served {
-        Ok(_) => {
+        Ok(served) => {
+            served.state.set_language(std::sync::Arc::new(crate::language::effective));
             tracing::info!(
                 "memory: store open under {} — serving at {PREFIX} and {MCP_PATH}",
                 data_dir.display()

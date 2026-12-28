@@ -420,8 +420,9 @@ does it is not built.
 **Manager brief** (Hanli 2026-12-16: 「就叫taskwall」 · 「先简单点, 认为只有一个session是经理」).
 `/linggen:taskwall` makes a session the wall's manager. Its words are the brief, one
 per account, at most 2,000 characters, edited at the top of the wall; blank = the
-default. Read with `task_get` `brief: true`. In Claude Code and Antigravity; Codex
-and Linggen's own chat are not wired. Nothing stops two managers.
+default, in the language Linggen writes in for the person (Chinese, else English).
+Read with `task_get` `brief: true`: by the command in Claude Code and Antigravity, by
+the linggen skill in Codex and Linggen's own chat. Nothing stops two managers.
 
 **Board.** The memory page has two views, Memory (Rows, Days, Settings) and Task wall.
 - Five lanes: Waiting for you, To do, In progress, To check · long-term, Done (the
