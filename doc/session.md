@@ -263,11 +263,20 @@ service: hers goes as silence, theirs as it was (`shared/her-echo.js`; the phone
 `her_echo.dart` runs the same cases). A caption nearly her own words, when no
 other voice was heard, is nobody's line.
 
+**Her echo.** On a loudspeaker the microphone hears her. Whose a voice over her is, is told
+by its sound, compared with what was played at the time it was HEARD, not when the app got
+to it (`shared/her-echo.js`, the phone's `her_echo.dart`). In Work a long piece of her line,
+said while she says it, is her echo whatever the sound looked like.
+
 **Music in a talk.** (Hanli 2026-12-28.) On a loudspeaker a song would be heard as
 their voice, so the talk waits for it and comes back by itself, listening, when it
 is over. A mute stays a mute, and a person who takes the talk back over the song
 keeps it. In earphones the talk goes on beside the music. The phone knows which it
-is and does both (`talk_music.dart`). A page cannot know where its sound goes, so on a
+is and does both (`talk_music.dart`). In Work on the phone's loudspeaker the talk goes on:
+it answers captions, and a caption that is the song's own words is dropped; two of them,
+and it waits as above. The music is down as long as such a talk is open, and Ling changes
+how loud it is (`dj_volume`; on the Mac DJ's `VolumeInApp`): the volume keys move her voice
+alone then. A page cannot know where its sound goes, so on a
 Mac the talk always waits (`shared/talk-music.js`, both modes). It sees the song in
 the app pages of its own window; a song in another window it is only told of, and
 then the person brings the talk back.

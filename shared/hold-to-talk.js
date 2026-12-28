@@ -364,7 +364,7 @@ export function createHoldToTalk(deps) {
       // the avatar's renderer shares: a stall there would chop the speech.
       const tap = ctx.createTap();
       const chunks = [];
-      tap.port.onmessage = (e) => { chunks.push(e.data); };
+      tap.port.onmessage = (e) => { chunks.push(e.data.block); };
       source.connect(tap);
       tap.connect(ctx.destination);
       return {
@@ -670,7 +670,8 @@ function requestMicrophone(devices) {
   return devices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
 }
 
-/** Open the same recorder for an ongoing talk. Each piece is mono 16 kHz. */
+/** Open the same recorder for an ongoing talk. Each piece is mono 16 kHz, told with how late it comes (ms since its last sample was
+ *  heard): a page that stood still gets the pieces of that time all at once, and whose voice they hold is told by when they were heard. */
 export async function openStreamingMicrophone(onPiece, {
   mediaDevices = () => navigator.mediaDevices,
   newAudioContext = newSpeechContext,
@@ -702,13 +703,14 @@ export async function openStreamingMicrophone(onPiece, {
     tap = ctx.createTap();
     const piece = new Float32Array(Math.round(ctx.sampleRate * pieceMs / 1000));
     let at = 0;
-    tap.port.onmessage = ({ data }) => {
+    tap.port.onmessage = ({ data: { block, at: heardAt } }) => {
       if (closed) return;
-      for (const sample of data) {
+      const late = Math.max(0, (ctx.currentTime - heardAt) * 1000) || 0;
+      for (const sample of block) {
         piece[at++] = sample;
         if (at === piece.length) {
           at = 0;
-          onPiece(toSpeechSamples(piece, ctx.sampleRate));
+          onPiece(toSpeechSamples(piece, ctx.sampleRate), late);
           if (closed) return;
         }
       }
@@ -747,7 +749,7 @@ class SpeechTap extends AudioWorkletProcessor {
       for (let i = 0; i < channel.length; i++) {
         this.block[this.at++] = channel[i];
         if (this.at === ${BLOCK}) {
-          this.port.postMessage(this.block, [this.block.buffer]);
+          this.port.postMessage({ block: this.block, at: currentTime + (i + 1) / sampleRate }, [this.block.buffer]);
           this.block = new Float32Array(${BLOCK});
           this.at = 0;
         }

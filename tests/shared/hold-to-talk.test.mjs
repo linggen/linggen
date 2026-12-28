@@ -133,7 +133,7 @@ function rig(more = {}) {
       rate = sampleRate;
       const frames = Math.round((ms / 1000) * sampleRate);
       const chunk = Float32Array.from({ length: frames }, (_, i) => 0.3 * Math.sin(i / 20));
-      processor?.port.onmessage?.({ data: chunk });
+      processor?.port.onmessage?.({ data: { block: chunk, at: 0 } });
     },
   });
 }

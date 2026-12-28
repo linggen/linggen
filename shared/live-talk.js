@@ -24,6 +24,7 @@ const DROPS_AGAIN_MS = 15_000;
 // A silent check takes about half a second. Past this nothing waits for it.
 const CHECK_MS = 5_000;
 const MUSIC_LOOK_MS = 1_000;
+const TOLD_LATE_MS = 1_500; // the service's word that they began comes up to so late
 // A line of theirs in Work with no turn running and nothing said for this long got no answer.
 const UNANSWERED_MS = 8_000;
 const trim = (text, max) => Array.from(text ?? '').slice(0, max).join('');
@@ -304,7 +305,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   /** Opens the microphone into `mic`; a refusal's code, or null. */
   async function openMicrophone(mine) {
     try {
-      const opened = await openMic(samples => micPiece(samples), { pieceMs: MIC_PIECE_MS,
+      const opened = await openMic(micPiece, { pieceMs: MIC_PIECE_MS,
         onLost: () => { if (mic) void end('mic_lost'); } });
       if (mine !== epoch) { opened.close(); return null; }
       mic = opened;
@@ -470,6 +471,8 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   }
   // A caption of her own words when the page heard no voice but hers: nobody's turn.
   const isHers = (text, hers) => !echo.heardThem() && nearHerWords(text, hers ?? '');
+  // Work: a long piece of her line that began while she said it is hers too, whatever the sound looked like.
+  const isHerLine = (seat, text) => isHers(text, seat.herWords) || Boolean(seat.overHer && nearHerWords(text, seat.herWords ?? '', true));
 
   // A SOUND WHILE THEY WAIT: talk-wait.js decides when; here is only what they wait for.
   /** Turns the text side runs, by the page's last word of them. */
@@ -541,8 +544,8 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     return show({ state: 'live', code: null });
   }
 
-  function micPiece(samples) {
-    if (!muted) sendMic(echo.next(samples, now()));
+  function micPiece(samples, late = 0) {
+    if (!muted) sendMic(echo.next(samples, now() - late));
   }
   function sendMic(pieces) {
     const seat = current;
@@ -1252,12 +1255,14 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   }
   function hearEvent(seat, item) {
     switch (item.kind) {
-      case 'speech_started': seat.speaks = true; seat.transcribing = false; player.duck(); untimer(seat, 'quiet'); show(); return;
+      case 'speech_started':
+        if (!seat.speaks) seat.overHer = echo.soundedWithin(TOLD_LATE_MS, now());
+        seat.speaks = true; seat.transcribing = false; player.duck(); untimer(seat, 'quiet'); show(); return;
       case 'speech_stopped': seat.transcribing = true; show(); return;
       case 'transcription_failed': seat.speaks = seat.transcribing = false; player.duck(false); pumpSpeech(seat); show(); return;
       case 'transcript': {
         seat.speaks = seat.transcribing = false;
-        if (isHers(item.text, seat.herWords) || !item.text || isListening(item.text)) { player.duck(false); pumpSpeech(seat); show(); return; }
+        if (isHerLine(seat, item.text) || !item.text || isListening(item.text)) { player.duck(false); pumpSpeech(seat); show(); return; }
         seat.hangUp = null; // they go on talking
         seat.sendingChat = (seat.sendingChat ?? 0) + 1;
         seat.owed = true;

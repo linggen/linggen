@@ -85,6 +85,16 @@
  ],
  "near": [
   {
+   "theirs": "我是灵，住在你的灵泉里，帮你照看这些事。",
+   "hers": "我是 Ling，住在你的 Linggen 里，帮你照看这些事。你的手机、你的 Mac、歌、账单，都归我看着。",
+   "near": true
+  },
+  {
+   "theirs": "你的 Linggen 里现在有几首歌？",
+   "hers": "我是 Ling，住在你的 Linggen 里，帮你照看这些事。你的手机、你的 Mac、歌、账单，都归我看着。",
+   "near": false
+  },
+  {
    "theirs": "山古里又一座。",
    "hers": "山谷里有一座很老的石桥，桥下的水一年四季都不结冰。",
    "near": true

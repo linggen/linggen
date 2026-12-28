@@ -76,7 +76,7 @@ function room({ mode = 'cascade', door = () => undefined, page = {}, actualChann
   });
   return {
     controller, calls, polls, sockets, events, player, tones,
-    post, mic: (samples = new Float32Array(1600)) => mic(samples),
+    post, mic: (samples = new Float32Array(1600), late = 0) => mic(samples, late),
     micCounts: () => [openedMic, closedMic, consents], ducked: () => ducked,
     latest: () => sockets.at(-1), hear: () => sockets.findLast(s => s.url.searchParams.get('model')?.includes('asr')),
     speak: () => sockets.findLast(s => s.url.pathname.endsWith('/inference')),
@@ -644,17 +644,17 @@ test('streaming microphone uses the common worklet and releases tracks', async (
   const track = { stop() { stopped++; } };
   const node = () => ({ connect() {}, disconnect() {} });
   const tap = { ...node(), port: {} };
-  const mic = await openStreamingMicrophone(piece => pieces.push(piece), {
+  const mic = await openStreamingMicrophone((piece, late) => pieces.push([piece, late]), {
     mediaDevices: () => ({ async getUserMedia({ audio }) {
       assert.equal(audio.echoCancellation, true);
       return { getTracks: () => [track] };
     } }),
-    newAudioContext: () => ({ sampleRate: 48000, async close() { closed++; }, async resume() {}, async ready() {},
+    newAudioContext: () => ({ sampleRate: 48000, currentTime: 5, async close() { closed++; }, async resume() {}, async ready() {},
       createTap: () => tap, createMediaStreamSource: node }), onLost: () => { lost++; },
   });
-  tap.port.onmessage({ data: new Float32Array(2000).fill(0.5) });
-  tap.port.onmessage({ data: new Float32Array(7600).fill(0.5) });
-  assert.deepEqual(pieces.map(piece => [piece.length, piece[0]]), [[1600, 0.5], [1600, 0.5]]);
+  tap.port.onmessage({ data: { block: new Float32Array(2000).fill(0.5), at: 4 } });
+  tap.port.onmessage({ data: { block: new Float32Array(7600).fill(0.5), at: 4.25 } }); // the page stood still for 750 ms
+  assert.deepEqual(pieces.map(([piece, late]) => [piece.length, piece[0], late]), [[1600, 0.5, 750], [1600, 0.5, 750]]);
   track.onended(); assert.equal(lost, 1);
   mic.close(); mic.close();
   assert.deepEqual([stopped, closed, tap.port.onmessage, track.onended], [1, 1, null, null]);
@@ -720,6 +720,30 @@ for (const mode of offer.allowed) {
     await t.r.controller.end();
   });
 }
+// Hanli 2026-12-28, build 110: the app stood still, the microphone's pieces of that time came at once, and her opening line was his.
+for (const mode of offer.allowed) {
+  test(`${mode}: the page stands still for a second while she speaks: her echo is still hers`, async () => {
+    const t = await overHer(mode);
+    await t.mic(2500);
+    await t.r.time(1000);
+    for (let k = 1; k <= 10; k++) t.r.mic(MadeVoice.mic(herVoice, hisVoice, 2.5 + k / 10, { echo: 0.097 }), (10 - k) * 100);
+    await t.r.time(100);
+    assert.ok(t.sent().slice(25).every(piece => piece.every(v => v === 0)));
+    await t.r.controller.end();
+  });
+}
+test('cascade: a long piece of her line, said while she says it, is her echo though the sound looked like theirs', async () => {
+  const t = await overHer('cascade');
+  await t.mic(1500);
+  await t.mic(500, { voice: 0.06 });
+  await t.taken('山古里又一座很老的石桥');
+  assert.deepEqual(t.lines(), []);
+  assert.equal(t.r.controller.view().speaking, true);
+  await t.mic(500, { voice: 0.06 });
+  await t.taken('先停一下，明天几点下雨？');
+  assert.deepEqual(t.lines(), ['先停一下，明天几点下雨？']);
+  await t.r.controller.end();
+});
 // SHE HANGS UP: the model calls `hang_up`; the page ends the talk after her goodbye, as the button does.
 const hangsUp = body => body.name === 'hang_up' ? ok({ state: 'done', result: 'say goodbye' }) : undefined;
 async function herGoodbye({ callFirst = true, answer = hangsUp } = {}) {

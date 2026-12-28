@@ -223,6 +223,8 @@ export function createEchoGate() {
       return whose === null ? [] : letGo();
     },
     end,
+    /** Her sound plays, or did within `ms`. */
+    soundedWithin: (ms, now) => playEnd > 0 && now < playEnd + ms,
     /** Whether the page heard a voice of theirs since this was last asked. */
     heardThem() { const was = heardThem; heardThem = false; return was; },
     forget() { end(); her.forget(); playEnd = 0; heardThem = false; },
@@ -231,12 +233,15 @@ export function createEchoGate() {
 }
 
 /** A caption that is nearly her own words (`hers`: what of her line had played), misheard by a letter in three at most. For a turn in
- *  which the page heard no voice but hers: alone it proves nothing, since a person may answer in her words. */
-export function nearHerWords(theirs, hers) {
-  const letters = text => Array.from(text.toLowerCase().replace(/[\s\p{P}]+/gu, ''));
+ *  which the page heard no voice but hers: alone it proves nothing, since a person may answer in her words. In a Chinese caption a
+ *  foreign word counts as one letter: her "Ling" and "Linggen" come back as 灵 and 灵泉.
+ *  `long`: twice the letters at least. So much of her line, said while she says it, is her echo whatever the sound looked like. */
+export function nearHerWords(theirs, hers, long = false) {
+  const chinese = Array.from(theirs).some(ch => ch >= '\u2e80');
+  const letters = text => text.toLowerCase().match(chinese ? /[a-z0-9]+|[^\s\p{P}]/gu : /[^\s\p{P}]/gu) ?? [];
   const a = letters(theirs);
   const b = letters(hers);
-  if (a.length < (a.some(ch => ch >= '\u2e80') ? 4 : 8)) return false;
+  if (a.length < (chinese ? 4 : 8) * (long ? 2 : 1)) return false;
   let row = Array(b.length + 1).fill(0); // the fewest changes that make it some stretch of hers
   a.forEach((ch, i) => {
     const next = [i + 1];
