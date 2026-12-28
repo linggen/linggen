@@ -814,21 +814,20 @@ mac_session_with() { # text → "<session dir> user_id=<id>"
     [ -n \"\$f\" ] && d=\$(dirname \"\$f\") && echo \"\$d user_id=\$(sed -n 's/^user_id: *//p' \"\$d/session.yaml\" | tr -d '\"')\""
 }
 
-# F4 — a turn handed from the phone to the Mac (Ling's continue_on_mac): as B it lands in B's own day on the Mac; as A
-# in A's. The fake model answers "gate-handoff" with the hand-off (scripts/gate/fake-model.yaml). Starts from B
+# F4 — a turn handed from the phone to the Mac (Ling's continue_on_mac): as A it lands in A's own day there; as B, whose
+# Mac it is not, nothing is handed over (AppTool.requiresOwnMac, 2026-12-24; phone doc/ling.md), whatever level and model the
+# owner gave B. The fake model answers "gate-handoff" with the hand-off (scripts/gate/fake-model.yaml). Starts from B
 # linked; leaves A linked.
 case_F4() {
   local s where
   linked_as "$ACCOUNT_B" || { not_run "the phone is not linked as B"; return; }
   vouch_again F4 || { record FAIL "F4: B vouched for after asking again" "$(phone_py state)"; return 1; }
-  # A turn on the Mac runs on a model the owner gave the person (a Guest has none): the Mac's one, the fake model
-  # (vm-runtime.toml's gate-fake).
   mac_set_person "$ACCOUNT_B" '{"models": ["gate-fake"]}' || record WARN "F4: a Mac model for B" "PUT /api/people failed"
   s="$(phone_py say gate-handoff)"
   sleep 5
   where="$(mac_session_with relayed-step-7731)"
-  check_row "F4: as B, the hand-off lands in B's own day on the Mac" "$where" "$(head -c 200 <<<"$s") · Mac: ${where:-no session holds it}" \
-    bash -c '[[ "$1" == *"user_id="*"$2"* ]]' _ "$where" "$ACCOUNT_B"
+  check_row "F4: as B, the hand-off was tried and nothing of it is on A's Mac" "refused on the phone" "$(head -c 300 <<<"$s") · Mac: ${where:-no session holds it}" \
+    bash -c '[ -z "$1" ] && jq -e "[.lines[]? | select(.text == \"continue_on_mac\")] | length >= 1" <<<"$2" >/dev/null' _ "$where" "$s"
   phone_as "$TOKEN_A" "$ACCOUNT_A" && phone_py wait-link up 30 >/dev/null || { record FAIL "F4: switch to A" "$(phone_py state)"; return 1; }
   vouch_again F4 || { record FAIL "F4: A vouched for after asking again" "$(phone_py state)"; return 1; }
   s="$(phone_py say gate-handoff)"
