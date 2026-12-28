@@ -6,6 +6,9 @@ import { ChevronDown, ChevronRight, Mic } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { UNSPOKEN_SENDERS } from '../../lib/messageUtils';
 import { useUserStore } from '../../stores/userStore';
+import { useAgentPresent } from '../../hooks/useAgentPresent';
+import { ownTag } from '../../lib/ownTag.mts';
+import { COMPANION_ID } from '../../lib/agentsMet.mts';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useServerStore } from '../../stores/serverStore';
@@ -249,10 +252,9 @@ export const ChatMessageList = React.memo<{
   emptyState?: React.ReactNode;
 }>(({ messages, from, onLoadEarlier, expandedMessages, setExpandedMessages, userMsgRefs, selectedAgent, recipients, pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef, emptyState }) => {
   const planProps = useMemo(() => ({ pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef }), [pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef]);
-  // The user's name, as core memory states it — labels their bubbles. Until
-  // the real name is learned, the placeholder "Hanli" stands in (Yinyue's
-  // persona explains it and asks for the real one).
+  // What labels the person's own bubbles.
   const coreName = useUserStore((s) => s.coreName);
+  const mine = ownTag(coreName, useAgentPresent(COMPANION_ID));
   // An app's chat is the app's agent (its skill persona), not "the main agent".
   const skillChat = useSessionStore((s) => s.isSkillSession && !!s.activeSkillName);
   const loading = useChatLoading();
@@ -286,7 +288,7 @@ export const ChatMessageList = React.memo<{
         isUser={isUser}
         senderTag={
           isUser && (!msg.from || msg.from === 'user')
-            ? (coreName ?? 'Hanli') // a stand-in until the person gives a name; Yinyue explains it (agents/yinyue.md); the phone's is core_identity.dart
+            ? mine
             : agentLabel(msg, selectedAgent)
         }
         recipient={isUser ? recipients?.[(msg.to || '').toLowerCase()] : undefined}
