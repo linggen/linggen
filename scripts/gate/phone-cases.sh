@@ -128,6 +128,8 @@ phone_as() { # token account
 # A1 — fresh install, signed in as C (never signed in anywhere): no card; Ling introduces herself in the thread by
 # itself and asks the name; with the name given and a question asked, the survey. (The card is for an account new to a
 # phone already used: A2, E3.) Starts from the fresh simulator; leaves C signed in, mid-welcome.
+# She is introducing herself, or her welcome card stands: one new here (since 2026-12-24 she begins by herself after a sign-in).
+welcomed() { jq -e '.stage == "welcome" and (.introducing or .card == "newcomer")' <<<"$1" >/dev/null; }
 case_A1() {
   local s w
   s="$(phone_py state)"
@@ -148,13 +150,12 @@ case_A1() {
   check_row "A1: Ling introduces herself by herself" "stage $(jfield .stage "$s") · $(jq -c '[.lines[]? | select(.role != "user") | .speaker] ' <<<"$s")" "$s" \
     jq -e '.stage == "asking" and .tapped == false and ([.lines[]? | select(.role == "yinyue" and (.speaker // "ling") == "ling")] | length) >= 1' <<<"$s"
   w="$(phone_py welcome)"
-  check_row "A1: then she asks the name" "the name field is offered" "$w" jq -e '.name_offered == true' <<<"$w"
-  s="$(phone_py welcome-name 'Gate C')"
-  phone_py tap-label welcome.q1 >/dev/null
-  for _ in 1 2 3 4 5 6 7 8 9 10; do w="$(phone_py welcome)"; [ "$(jfield .survey_offered "$w")" = true ] && break; sleep 2; done
-  phone_shot A1-03-survey
-  check_row "A1: the name given and a question asked, then the survey" "name $(jfield .name "$s") · questions left $(jq -c .strip <<<"$w")" "$s $w" \
-    jq -e '.survey_offered == true' <<<"$w"
+  # The first day is one question about them; their name is a row of a later day (newcomer.dart nameOffered).
+  check_row "A1: then one question about them, and no name asked on the first day" "" "$w" jq -e '.survey_offered == true and .name_offered == false' <<<"$w"
+  phone_py tap-label welcome.skip >/dev/null
+  for _ in 1 2 3 4 5; do w="$(phone_py welcome)"; [ "$(jfield .survey_offered "$w")" = false ] && break; sleep 2; done
+  phone_shot A1-03-skipped
+  check_row "A1: the question skipped is not asked again" "questions left $(jq -c .strip <<<"$w")" "$w" jq -e '.survey_offered == false' <<<"$w"
 }
 
 # A3 — Start over on C: the thread empties and the welcome does not come back. Leaves C with an empty thread.
@@ -179,7 +180,7 @@ case_A2() {
   w="$(phone_py welcome)"
   phone_shot A2-01-a-arrives
   check_row "A2: A, new on this phone, is welcomed (not C's record)" "card $(jfield .card "$w")" "$w" \
-    [ "$(jfield .card "$w")" = newcomer ]
+    welcomed "$w"
   s="$(phone_py say "$mark 记住这一句")"
   t="$(phone_py thread)"
   check_row "A2: A's own line is in A's thread" "" "$s" jq -e --arg m "$mark" '[.lines[] | select(.text | contains($m))] | length >= 1' <<<"$t"
@@ -515,7 +516,7 @@ case_E3() {
     [ "$(jfield .status "$s")" = 403 ]
   w="$(phone_py welcome)"
   phone_shot E3-01-b-on-a-mac
-  check_row "E3: B, new on this phone, is welcomed though paired to A's Mac" "card $(jfield .card "$w")" "$w" [ "$(jfield .card "$w")" = newcomer ]
+  check_row "E3: B, new on this phone, is welcomed though paired to A's Mac" "card $(jfield .card "$w")" "$w" welcomed "$w"
   phone_as "$TOKEN_A" "$ACCOUNT_A" || { record FAIL "E3: switch back to A" "$(phone_py state)"; return 1; }
   for ((i = 0; i < 20; i++)); do s="$(phone_py state)"; [ "$(jfield .level "$s")" = admin ] && [ "$(jfield .own_mac "$s")" = true ] && break; sleep 1; done
   check_row "E3: back to A, A's standing returns" "${i}s · admin, own Mac" "$s" test "$(jfield .own_mac "$s")" = true -a "$(jfield .level "$s")" = admin

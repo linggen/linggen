@@ -81,7 +81,7 @@ phone_health_answered() {
   [ ! -e "$RUN/phone/health-$PHONE_SIM" ] || return 0
   at="$(idb ui describe-all --udid "$PHONE_SIM" 2>/dev/null | jq -r '[.[] | select(.type == "Application") | .frame | "\(.width | floor) \(.height | floor)"] | first // empty')"
   w="${at% *}" h="${at#* }"
-  for kind in "" symptoms; do
+  for kind in "" more symptoms; do   # each of HealthAskedAt: one sheet left unasked comes up over a later page
     phone_py health-ask $kind >"$RUN/phone/health-ask.json" & ask=$!
     for _ in 1 2 3 4 5 6 7 8; do
       sleep 4; kill -0 "$ask" 2>/dev/null || break
