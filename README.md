@@ -76,7 +76,7 @@ a local model or an API key. [What the plan adds](https://linggen.dev/docs/help/
 Skills, agents, missions — all files. New apps are a folder away, written by you or installed from any GitHub repository.
 
 - **Memory** — cross-agent semantic memory, part of Linggen: the same store reachable from Linggen, Claude Code, or Codex through the [`linggen` plugin](plugins/linggen).
-- **Model sharing** — open a room and let friends use your models over P2P WebRTC. No keys for the consumer, no cloud middleman; the owner controls budget and tools.
+- **The task wall** — one task list for every agent. Claude Code, Codex, Antigravity, Cursor and Linggen take tasks from the same board, one task one agent, and what needs you waits in its own lane. `/linggen:taskwall` makes a session its manager. [See it](https://linggen.dev/memory#task-wall).
 
 
 Architecturally, Linggen is **the root system for AI agents**. The core

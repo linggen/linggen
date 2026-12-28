@@ -1,7 +1,7 @@
 # linggen
 
-> One plugin, one local program, three capabilities: durable cross-session
-> **memory**, **agents** that take delegated work, and agent **browser
+> One plugin, one local program, four capabilities: durable cross-session
+> **memory**, a **task wall** every agent shares, **agents** that take delegated work, and agent **browser
 > control** in your own Chrome — all served by Linggen (`ling`) through one
 > MCP server, at one address.
 
