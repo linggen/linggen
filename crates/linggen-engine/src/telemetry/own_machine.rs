@@ -56,13 +56,14 @@ fn judge(f: &Facts) -> Option<Ours> {
 }
 
 /// Cargo tags its target folder with a `CACHEDIR.TAG` and keeps a
-/// `.fingerprint` folder beside what it built; a worktree seeded with a copy of
-/// one profile has only the second. `cargo install` copies the binary out, so a
+/// `.cargo-lock` file in each profile's folder (both the layout before Rust
+/// 1.101 and the one since); a worktree seeded with a copy of one profile has
+/// only the second. `cargo install` copies the binary out, so a
 /// person who installed that way still counts.
 fn in_cargo_target(exe: &Path) -> bool {
     exe.ancestors()
         .skip(1)
-        .any(|dir| dir.join("CACHEDIR.TAG").is_file() || dir.join(".fingerprint").is_dir())
+        .any(|dir| dir.join("CACHEDIR.TAG").is_file() || dir.join(".cargo-lock").is_file())
 }
 
 fn is_scratch(home: &Path, temp: &Path) -> bool {
@@ -136,7 +137,7 @@ mod tests {
 
     #[test]
     fn a_binary_run_from_cargos_target_folder_is_ours() {
-        for mark in ["CACHEDIR.TAG", "fast/.fingerprint/"] {
+        for mark in ["CACHEDIR.TAG", "fast/.cargo-lock"] {
             let target = tempfile::tempdir().unwrap();
             let exe = target.path().join("fast/ling");
             std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
@@ -147,14 +148,7 @@ mod tests {
                 }),
                 None
             );
-            match mark.ends_with('/') {
-                true => std::fs::create_dir(target.path().join(mark)).unwrap(),
-                false => std::fs::write(
-                    target.path().join(mark),
-                    "Signature: 8a477f597d28d172789f06886806bc55",
-                )
-                .unwrap(),
-            }
+            std::fs::write(target.path().join(mark), "").unwrap();
             assert_eq!(
                 judge(&Facts {
                     exe: Some(exe),
