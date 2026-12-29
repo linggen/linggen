@@ -8,6 +8,9 @@
 //! opens a browser — a launch nobody hears is just unheard, and the caller
 //! learns whether its page came up from the page itself.
 //!
+//! With `here: true` the asking window opens the page itself, so the launch is
+//! told to nobody else: one tap opens one window (Hanli 2026-12-29).
+//!
 //! `POST /api/apps/launched` {launch}: the window that opened a launch's page
 //! says so, for the turn that asked (`skill::launch::Shown`).
 
@@ -25,6 +28,10 @@ pub(crate) struct LaunchBody {
     /// to the page as `?view=`. What a view means is the page's own.
     #[serde(default)]
     view: Option<String>,
+    /// The window that asks opens the page itself (a button tapped in a
+    /// browser): it only wants the page's address, and no other window is told.
+    #[serde(default)]
+    here: bool,
 }
 
 pub(crate) async fn launch(
@@ -46,8 +53,10 @@ pub(crate) async fn launch(
         Some(v) => format!("{}?view={v}", page_url(&skill, app)),
         None => page_url(&skill, app),
     };
-    tracing::info!("[apps] launch {} over HTTP", skill.name);
-    let _ = state.events_tx.send(launched(&skill, app, url.clone(), None, None));
+    tracing::info!("[apps] launch {} over HTTP (here={})", skill.name, body.here);
+    if !body.here {
+        let _ = state.events_tx.send(launched(&skill, app, url.clone(), None, None));
+    }
     (
         StatusCode::OK,
         Json(serde_json::json!({ "ok": true, "url": url })),

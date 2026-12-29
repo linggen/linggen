@@ -72,3 +72,21 @@ async fn an_app_is_told_which_of_its_news_was_said() {
     long["about"] = json!(["k".repeat(81)]);
     assert_eq!(w.api.post_with_status("/api/yinyue/event", long).await.0, 400);
 }
+
+/// One tap opens one window: a page that opens the app itself (`here`) only
+/// learns its address, and no other window is told to open it too.
+#[tokio::test]
+async fn a_tap_that_opens_the_app_itself_tells_no_other_window() {
+    let w = World::start(Setup::default()).await;
+    let launches = |events: &[serde_json::Value]| events.iter().filter(|e| e["kind"] == "app_launched").count();
+    let ask = |here: bool| json!({"skill": "dice", "here": here});
+
+    let (status, page) = w.api.post_with_status("/api/apps/launch", ask(true)).await;
+    assert_eq!((status, page["url"].as_str()), (200, Some("/apps/dice/index.html")), "{page}");
+    // Asked without it, the windows are told; that this is the only one says
+    // the first was not.
+    let (status, _) = w.api.post_with_status("/api/apps/launch", ask(false)).await;
+    assert_eq!(status, 200);
+    let events = w.events_when(|e| launches(e) > 0).await;
+    assert_eq!(launches(&events), 1, "{events:?}");
+}

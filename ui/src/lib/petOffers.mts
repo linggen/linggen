@@ -45,13 +45,14 @@ export function needsConfirm(o: OfferButtonLike): boolean {
   return o.kind === 'tool' && o.tier !== 'read';
 }
 
-/** The one request a tap sends. */
-export function offerRequest(o: OfferButtonLike): { url: string; body: unknown } {
+/** The one request a tap sends. `here`: this window opens the page itself, so
+ *  the engine tells no other window to. */
+export function offerRequest(o: OfferButtonLike, here = false): { url: string; body: unknown } {
   if (o.kind === 'tool' && o.tool) {
     const url = `/api/skills/${encodeURIComponent(o.skill)}/tools/${encodeURIComponent(o.tool)}`;
     return { url, body: o.args ?? {} };
   }
-  return { url: '/api/apps/launch', body: { skill: o.skill, view: o.view ?? undefined } };
+  return { url: '/api/apps/launch', body: { skill: o.skill, view: o.view ?? undefined, ...(here ? { here } : {}) } };
 }
 
 /** What a tap came to, from the route's answer: a tool's own exit code. */
@@ -76,6 +77,8 @@ export function rowOffers<O extends Pick<OfferButtonLike, 'kind'>>(offers: reado
 export type TapDeps = {
   post: (url: string, body: unknown) => Promise<{ ok: boolean; text: string }>;
   open: (skill: string) => (url: string | null) => void;
+  /** Whether this window opens apps itself (`lib/appHost.ts` `opensHere`). */
+  opensHere: () => boolean;
 };
 
 /** One tap on an offer: run it as the person's own tap, open the page an
@@ -83,7 +86,7 @@ export type TapDeps = {
  *  the answer on the problem's record, which starts her result turn. A row's
  *  tap and an app moment's bubble pass no problem: they record nothing. */
 export async function tapOffer(o: OfferButtonLike, problem: string | undefined, deps: TapDeps): Promise<{ ok: boolean; result: unknown }> {
-  const { url, body } = offerRequest(o);
+  const { url, body } = offerRequest(o, deps.opensHere());
   const land = o.kind === 'open' ? deps.open(o.skill) : null;
   let launched: string | null = null;
   let ok = false;
