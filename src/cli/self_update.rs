@@ -61,7 +61,7 @@ fn verify_tarball(
         );
         return Ok(());
     };
-    let got = crate::runtime::file_sha256(path)?;
+    let got = crate::util::file_sha256(path)?;
     if !got.eq_ignore_ascii_case(expected) {
         anyhow::bail!("[{binary_name}] Download failed its integrity check (sha256 {got}, expected {expected})");
     }
@@ -569,7 +569,7 @@ mod tests {
             .unwrap()
             .success();
         assert!(ok);
-        let sha = crate::runtime::file_sha256(&tgz).unwrap();
+        let sha = crate::util::file_sha256(&tgz).unwrap();
         (std::fs::read(&tgz).unwrap(), sha)
     }
 

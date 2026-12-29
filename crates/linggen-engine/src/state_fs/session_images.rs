@@ -102,7 +102,7 @@ impl SessionStore {
         }
         let ext = crate::pictures::kind::Kind::drawable(&bytes)?.ext();
         let digest = Sha256::digest(&bytes);
-        let stem: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+        let stem = crate::util::hex(&digest[..8]);
         let name = format!("{stem}.{ext}");
         let path = dir.join(&name);
         if !path.exists() {

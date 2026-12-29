@@ -10,6 +10,26 @@ pub fn resolved_current_exe() -> std::io::Result<PathBuf> {
     Ok(path.canonicalize().unwrap_or(path))
 }
 
+/// Bytes as lowercase hex — how every digest here is written.
+pub fn hex(bytes: impl AsRef<[u8]>) -> String {
+    bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A file's SHA-256 in hex, read in pieces: a file may be larger than memory.
+pub fn file_sha256(path: &Path) -> std::io::Result<String> {
+    use sha2::Digest;
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = sha2::Sha256::new();
+    let mut piece = vec![0u8; 64 * 1024];
+    loop {
+        match file.read(&mut piece)? {
+            0 => return Ok(hex(hasher.finalize())),
+            n => hasher.update(&piece[..n]),
+        }
+    }
+}
+
 /// Mark a file we wrote as runnable (0755). Nothing to do off unix.
 #[cfg(unix)]
 pub fn set_executable(path: &std::path::Path) -> std::io::Result<()> {

@@ -10,7 +10,7 @@
 //! here must also update `schema.rs`, that table, and the store's format version.
 
 use chrono::{DateTime, SubsecRound, Utc};
-use rand::Rng;
+use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;

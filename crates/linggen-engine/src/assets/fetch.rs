@@ -175,7 +175,7 @@ async fn download_to(
     if len != want.file.size {
         return Err(bad_bytes(want, "fewer bytes than listed"));
     }
-    if format!("{:x}", hasher.finalize()) != want.file.sha256 {
+    if crate::util::hex(hasher.finalize()) != want.file.sha256 {
         return Err(bad_bytes(want, "not the listed hash"));
     }
     Ok(())

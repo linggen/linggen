@@ -17,7 +17,7 @@
 //! read-modify-write onto a temp file + rename. A file that does not parse is
 //! never written over.
 
-use rand::Rng;
+use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io;

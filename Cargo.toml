@@ -45,22 +45,22 @@ serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "cookies"] }
 uuid = { version = "1", features = ["v4"] }
-sha2 = "0.10"
+sha2 = "0.11"
 # AES-256-GCM for the sealed push note (already in the tree via rustls).
 ring = "0.17"
-qrcode = "0.14"
-base64 = "0.22"
+qrcode = "0.15"
+base64 = "0.23"
 axum = { version = "0.8", features = ["ws"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["fs", "cors"] }
+tower-http = { version = "0.7", features = ["fs", "cors"] }
 rust-embed = "8.0"
 futures-util = "0.3"
 mime_guess = "2.0"
 tracing = "0.1"
 toml = "1.0"
 serde_norway = "0.9"
-dirs = "6.0"
-notify = "8"
+dirs = "7"
+notify = "9"
 tempfile = "3"
 url = "2"
 libc = "0.2"
@@ -83,7 +83,7 @@ linggen-engine = { path = "crates/linggen-engine", default-features = false }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Bonjour: macOS registers through mDNSResponder (server/api/pair/bonjour).
-mdns-sd = "0.21"
+mdns-sd = "0.23"
 
 [[test]]
 name = "system"

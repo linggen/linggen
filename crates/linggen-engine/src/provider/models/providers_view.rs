@@ -106,10 +106,7 @@ pub fn provider_id(sign_in: SignIn, name: &str, url: &str) -> String {
         name
     };
     let parts = (class, name, url);
-    format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&parts).expect("strings serialize"))
-    )
+    crate::util::hex(Sha256::digest(serde_json::to_vec(&parts).expect("strings serialize")))
 }
 
 /// The filed endpoint settings should edit, separately from the card's label.

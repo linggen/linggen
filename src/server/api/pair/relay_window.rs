@@ -67,13 +67,7 @@ pub(super) async fn post_pair_window(instance: &str, hash: Option<String>) {
 
 pub(super) fn sha256_hex(input: &str) -> String {
     use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(input.as_bytes());
-    hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::util::hex(Sha256::digest(input.as_bytes()))
 }
 
 /// Ask linggen.dev for a relay credential belonging to a phone we have just

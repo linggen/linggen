@@ -28,7 +28,7 @@ async fn recovered_queued_picture_is_readable_by_the_agent() {
     let encoded = base64::engine::general_purpose::STANDARD.encode(&picture);
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(&picture);
-    let name: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+    let name = linggen_engine::util::hex(&digest[..8]);
     let kept = w.home.linggen_home().join("sessions").join(&sid).join("images").join(format!("{name}.png"));
     std::os::unix::fs::symlink(&kept, std::path::Path::new(&root).join("queued.png")).unwrap();
     crate::restart::leave_plan(&w, json!([{

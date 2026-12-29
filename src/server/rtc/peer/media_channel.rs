@@ -436,7 +436,7 @@ async fn finish(mut t: MediaTransfer) -> String {
             ),
         );
     }
-    let computed = format!("{:x}", t.hasher.finalize());
+    let computed = linggen_engine::util::hex(t.hasher.finalize());
     if computed != t.declared_sha {
         let _ = tokio::fs::remove_file(&t.tmp).await;
         return reply_err(&t.id, "sha256 mismatch".to_string());

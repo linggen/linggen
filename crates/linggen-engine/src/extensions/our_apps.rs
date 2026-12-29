@@ -85,7 +85,7 @@ impl OurApps {
             .get(&self.client, &self.source.file_of(THIS, &app.file))
             .await
             .with_context(|| format!("Failed to download {}", app.name))?;
-        let got = format!("{:x}", Sha256::digest(&bytes));
+        let got = crate::util::hex(Sha256::digest(&bytes));
         anyhow::ensure!(
             got.eq_ignore_ascii_case(app.sha256.trim()),
             "{} failed its integrity check (sha256 {got}, expected {})",
@@ -135,7 +135,7 @@ mod tests {
     }
 
     fn sha(bytes: &[u8]) -> String {
-        format!("{:x}", Sha256::digest(bytes))
+        crate::util::hex(Sha256::digest(bytes))
     }
 
     /// A release folder over HTTP: what a gate's mirror serves.

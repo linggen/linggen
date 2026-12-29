@@ -186,10 +186,7 @@ fn encode(img: image::DynamicImage, stem: &str) -> Option<Kept> {
 /// 16 hex digits of the content's SHA-256 — the naming the session's
 /// `images/` uses for every picture.
 fn content_stem(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)[..8]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::util::hex(&Sha256::digest(bytes)[..8])
 }
 
 #[cfg(test)]

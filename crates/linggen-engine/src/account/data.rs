@@ -56,8 +56,7 @@ impl DataAccount {
             DataAccount::Account(id) if is_plain_folder(id) => id.clone(),
             DataAccount::Account(id) => {
                 let digest = Sha256::digest(id.as_bytes());
-                let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-                format!("a-{}", &hex[..16])
+                format!("a-{}", crate::util::hex(&digest[..8]))
             }
         }
     }

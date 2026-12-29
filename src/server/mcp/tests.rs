@@ -358,7 +358,7 @@ fn canonical(v: &Value) -> String {
 fn fingerprint(v: &Value) -> String {
     use sha2::Digest;
     let digest = sha2::Sha256::digest(canonical(v).as_bytes());
-    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    crate::util::hex(&digest[..8])
 }
 
 /// The fourteen tools this door publishes to this machine and the six to an

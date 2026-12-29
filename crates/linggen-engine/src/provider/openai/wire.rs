@@ -390,8 +390,7 @@ pub(super) struct OaiStreamToolCallFunction {
 pub(super) fn prompt_cache_key(instructions: &str) -> String {
     use sha2::{Digest, Sha256};
     let d = Sha256::digest(instructions.as_bytes());
-    let hex =
-        |r: std::ops::Range<usize>| d[r].iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let hex = |r: std::ops::Range<usize>| crate::util::hex(&d[r]);
     format!(
         "{}-{}-{}-{}-{}",
         hex(0..4),

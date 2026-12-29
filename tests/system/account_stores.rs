@@ -141,7 +141,7 @@ fn not_your_app() -> Value {
 }
 
 fn sha(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    linggen_engine::util::hex(Sha256::digest(bytes))
 }
 
 /// One upload on the media channel, and the answer to it.

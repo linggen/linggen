@@ -60,7 +60,7 @@ fn side(file: &str, v: &Value) -> Files {
 
 #[test]
 fn the_cases_are_the_owners_the_copy_is_the_pinned_file() {
-    let digest = format!("{:x}", Sha256::digest(FILE.as_bytes()));
+    let digest = crate::util::hex(Sha256::digest(FILE.as_bytes()));
     assert_eq!(
         digest, PINNED,
         "further-cases.json changed without its owner (skills lingjing/tests/further-cases.json) and the phone's copy"

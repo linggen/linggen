@@ -273,7 +273,7 @@ async fn an_older_phone_is_let_go_when_it_is_another_person_here() {
 }
 
 fn sha(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    linggen_engine::util::hex(Sha256::digest(bytes))
 }
 
 fn put_begin(id: &str, bytes: &[u8], account: Option<&str>) -> Value {

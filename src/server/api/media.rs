@@ -424,17 +424,6 @@ fn append_all_jsonl(path: &Path, rows: &[Value]) -> std::io::Result<()> {
     f.write_all(lines.as_bytes())
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn sha256_file(path: &Path) -> std::io::Result<String> {
-    let mut f = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    std::io::copy(&mut f, &mut hasher)?;
-    Ok(hex(&hasher.finalize()))
-}
-
 fn now_iso() -> String {
     chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
@@ -591,7 +580,7 @@ fn record_cable_movies(media: &StoreRoot) -> anyhow::Result<()> {
     let recorded: HashSet<PathBuf> = ledger(media).into_iter().map(|(_, dest)| dest).collect();
     for movie in photo::unrecorded_movies(&recorded) {
         // One that cannot be read stays unrecorded: the phone sends it again.
-        let (Ok(sha), Ok(meta)) = (sha256_file(&movie), std::fs::metadata(&movie)) else {
+        let (Ok(sha), Ok(meta)) = (crate::util::file_sha256(&movie), std::fs::metadata(&movie)) else {
             continue;
         };
         let row = json!({"sha256": sha, "dest": movie.to_string_lossy(),
@@ -1036,7 +1025,7 @@ fn free_names(dir: &Path, stem: &str, files: &[(String, &str)]) -> anyhow::Resul
             .collect();
         let mut free = true;
         for (dest, (_, sha)) in dests.iter().zip(files) {
-            free = free && (!dest.exists() || sha256_file(dest)? == *sha);
+            free = free && (!dest.exists() || crate::util::file_sha256(dest)? == *sha);
         }
         if free {
             return Ok(dests);
@@ -1199,7 +1188,7 @@ fn ensure_archived(
     if copied {
         std::fs::copy(staging_dir(media).join(file.staged), dest)?;
     }
-    if sha256_file(dest)? != file.sha {
+    if crate::util::file_sha256(dest)? != file.sha {
         if copied {
             let _ = std::fs::remove_file(dest);
         }
@@ -1382,7 +1371,7 @@ mod tests {
     }
 
     fn sha(bytes: &str) -> String {
-        hex(&Sha256::digest(bytes.as_bytes()))
+        crate::util::hex(&Sha256::digest(bytes.as_bytes()))
     }
 
     /// Role, the bytes (`None`: the phone could not read them), iOS's name.

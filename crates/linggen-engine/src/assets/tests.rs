@@ -63,7 +63,7 @@ async fn serve(State(shelf): State<Shelf>, uri: axum::http::Uri) -> (StatusCode,
 }
 
 fn sha(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    crate::util::hex(Sha256::digest(bytes))
 }
 
 fn entry(path: &str, bytes: &[u8], pack: &str, order: u32) -> FileEntry {

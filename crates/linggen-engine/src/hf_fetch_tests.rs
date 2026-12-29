@@ -103,7 +103,7 @@ fn head(status: u16, len: usize, extra: &str) -> String {
 }
 
 fn sha256_of(bytes: &[u8]) -> String {
-    format!("{:x}", sha2::Sha256::digest(bytes))
+    crate::util::hex(sha2::Sha256::digest(bytes))
 }
 
 /// A model of four files: a big weight file (LFS, with a checksum) and three

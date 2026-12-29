@@ -1221,7 +1221,7 @@ pub fn hf_home() -> PathBuf {
 /// Download a release asset with `.part` resume and SHA-256 verification,
 /// trying GitHub first and the linggen.dev `/dl` mirror second.
 async fn download_verified(asset: &str, sha256: &str, dest: &Path) -> Result<()> {
-    if dest.exists() && file_sha256(dest)? == sha256 {
+    if dest.exists() && crate::util::file_sha256(dest)? == sha256 {
         return Ok(());
     }
     std::fs::create_dir_all(dest.parent().context("dest parent")?)?;
@@ -1233,7 +1233,7 @@ async fn download_verified(asset: &str, sha256: &str, dest: &Path) -> Result<()>
     for url in &urls {
         match download_resumable(url, &part).await {
             Ok(()) => {
-                let got = file_sha256(&part)?;
+                let got = crate::util::file_sha256(&part)?;
                 if got != sha256 {
                     // A corrupt body from one source is exactly what the
                     // other source is for — clear the .part and move on.
@@ -1280,13 +1280,6 @@ pub(crate) async fn download_resumable(url: &str, part: &Path) -> Result<()> {
     }
     file.flush().await?;
     Ok(())
-}
-
-pub fn file_sha256(path: &Path) -> Result<String> {
-    let mut hasher = sha2::Sha256::new();
-    let mut f = std::fs::File::open(path)?;
-    std::io::copy(&mut f, &mut hasher)?;
-    Ok(format!("{:x}", hasher.finalize()))
 }
 
 /// Refuse to start a stage without `need_gb` of free disk — a full disk

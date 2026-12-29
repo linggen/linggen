@@ -862,7 +862,7 @@ fn scan_skill_mds(archive: &mut ZipArchive<fs::File>) -> Result<(Vec<SkillMd>, b
     let mut found = Vec::new();
     let mut bare_root = false;
     for i in 0..archive.len() {
-        let name = archive.by_index(i)?.name().to_string();
+        let name = archive.by_index(i)?.name()?.into_owned();
         if name == "SKILL.md" || name == "skill.md" {
             bare_root = true;
             continue;
@@ -955,7 +955,7 @@ fn copy_zip_dir(archive: &mut ZipArchive<fs::File>, root: &str, target_dir: &Pat
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().to_string();
+        let name = entry.name()?.into_owned();
         let rel_path = if root.is_empty() {
             name.as_str()
         } else {
@@ -1414,10 +1414,7 @@ mod tests {
     #[test]
     fn the_user_state_cases_are_the_file_the_skills_repo_runs() {
         use sha2::{Digest, Sha256};
-        let sha: String = Sha256::digest(USER_STATE_CASES.as_bytes())
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let sha = crate::util::hex(Sha256::digest(USER_STATE_CASES.as_bytes()));
         assert_eq!(
             sha, USER_STATE_CASES_SHA256,
             "user_state_cases.json changed: copy it to skills/tests/user-state-cases.json and linggen-app/shell/src/skill_sync/user_state_cases.json, and set the sha256 in all three tests"

@@ -207,7 +207,7 @@ async fn download_verified(urls: &[String], sha256: &str) -> Result<Vec<u8>> {
     for url in urls {
         match download(&client, url).await {
             Ok(body) => {
-                let got = format!("{:x}", sha2::Sha256::digest(&body));
+                let got = crate::util::hex(sha2::Sha256::digest(&body));
                 if got.eq_ignore_ascii_case(sha256) {
                     return Ok(body);
                 }
@@ -316,7 +316,7 @@ mod tests {
     }
 
     fn sha(body: &[u8]) -> String {
-        format!("{:x}", sha2::Sha256::digest(body))
+        crate::util::hex(sha2::Sha256::digest(body))
     }
 
     /// Serves `body` at every path on 127.0.0.1.

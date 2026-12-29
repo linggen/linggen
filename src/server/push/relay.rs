@@ -78,7 +78,7 @@ pub(crate) fn outcome(status: u16, body: &serde_json::Value) -> Sent {
 pub(crate) fn collapse_id(told: &str) -> String {
     use sha2::{Digest, Sha256};
     let h = Sha256::digest(told.as_bytes());
-    h.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    crate::util::hex(&h[..8])
 }
 
 #[cfg(test)]

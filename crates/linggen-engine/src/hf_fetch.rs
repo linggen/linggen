@@ -585,7 +585,7 @@ fn verify(part: &Path, file: &Sibling) -> Result<()> {
         anyhow::ensure!(len == size, "{} came to {len} bytes, the Hub says {size}", file.rfilename);
     }
     if let Some(lfs) = &file.lfs {
-        let got = crate::runtime::file_sha256(part)?;
+        let got = crate::util::file_sha256(part)?;
         anyhow::ensure!(got == lfs.sha256, "{} does not match the Hub's checksum", file.rfilename);
     }
     Ok(())

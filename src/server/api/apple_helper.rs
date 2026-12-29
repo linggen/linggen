@@ -24,7 +24,7 @@ const PREFIX: &str = "ling-hear-";
 pub(super) fn on_disk() -> Result<PathBuf> {
     anyhow::ensure!(!HELPER.is_empty(), "this build carries no hearing helper");
     let dir = crate::runtime::runtime_dir().join("bin");
-    let name = format!("{PREFIX}{}", &hex(&Sha256::digest(HELPER))[..16]);
+    let name = format!("{PREFIX}{}", &crate::util::hex(&Sha256::digest(HELPER))[..16]);
     let path = dir.join(&name);
     if std::fs::metadata(&path).is_ok_and(|m| m.len() == HELPER.len() as u64) {
         return Ok(path);
@@ -58,10 +58,6 @@ fn forget_older(dir: &std::path::Path, keep: &str) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(all(test, target_os = "macos"))]

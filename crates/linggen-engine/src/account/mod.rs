@@ -328,7 +328,7 @@ fn invalidate_entitlement_cache() {
 pub(crate) fn account_key(token: &str) -> String {
     use sha2::Digest;
     let digest = sha2::Sha256::digest(token.as_bytes());
-    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    crate::util::hex(&digest[..8])
 }
 
 /// The cached entitlement of `account`, and whether it is still fresh.
