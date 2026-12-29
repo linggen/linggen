@@ -1304,7 +1304,8 @@ async fn the_last_look_knows_the_day_and_keeps_no_number_nobody_said() {
     until("the last look", async || w.model.looks().len() == 3).await;
     until("its writes", async || memory_writes(&w, &sid).len() == 2).await;
 
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    // The test world runs in UTC, whatever this Mac's zone is.
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
     let first = &w.model.looks()[0];
     let note = first.thread().into_iter().map(|(_, text)| text).find(|t| t.contains("The live talk has just ended"));
     let note = note.expect("the last look's note");
