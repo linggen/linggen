@@ -670,7 +670,7 @@ async fn her_held_fact_is_not_used_up_by_a_notice() {
             Agent::Yinyue,
             vec![
                 text("I'm here."),
-                crate::support::error(400, "her model refused"),
+                crate::support::error(400, "AUTH_REQUIRED"),
                 crate::support::say(READY_LINE),
                 crate::support::say("FAULT-LINE the beacon failed."),
             ],

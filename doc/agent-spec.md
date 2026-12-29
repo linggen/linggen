@@ -438,8 +438,8 @@ turn, to put the line in the tags or answer `SILENT`; that reply is the last, an
 a tool it calls does not run. Anything else, an empty reply included, is silence.
 
 A turn of hers nobody asked for that fails leaves nothing in the thread, only in
-the log and the run's record; her next unprompted turn on her own thread is
-handed the fact. An answer a person asked for still shows its
+the log and the run's record. Only a missing sign-in, which the person can mend,
+is handed to her next unprompted turn on her own thread. An answer a person asked for still shows its
 failure. See [perception](perception-spec.md) for conditions worth raising.
 
 ## Speaking first

@@ -78,8 +78,8 @@ async fn tell_now(state: &Arc<ServerState>, herald: Herald) {
     if herald.agent() == YINYUE_AGENT {
         // Her own failure is not news of Ling's work: it rides her next
         // woken turn (`run_fault`). Nothing else of hers is told.
-        if let Herald::Failed { auth, .. } = herald {
-            hold_her_own_failure(state, auth).await;
+        if let Herald::Failed { auth: true, .. } = herald {
+            hold_her_own_sign_in(state).await;
         }
         return;
     }
@@ -115,18 +115,18 @@ async fn tell_now(state: &Arc<ServerState>, herald: Herald) {
             tracing::info!("[yinyue-watch] run by '{agent}' failed; Yinyue is handed the fact");
             // Said now or not at all: held, it would ride a later turn of
             // hers and land as a row — a notice is never one.
-            let fact = super::run_fault::fact(&agent, auth, false);
+            let fact = super::run_fault::fact(&agent, auth);
             let about = About::Run { session, run };
             wake(state, (fact, Origin::Fault, "neutral"), about).await;
         }
     }
 }
 
-async fn hold_her_own_failure(state: &Arc<ServerState>, auth: bool) {
+async fn hold_her_own_sign_in(state: &Arc<ServerState>) {
     if !error_announce_allowed() || !state.manager.get_config_snapshot().await.pet.enabled {
         return;
     }
-    super::run_fault::hold(super::run_fault::fact(YINYUE_AGENT, auth, true));
+    super::run_fault::hold(super::run_fault::her_sign_in());
 }
 
 /// Whether what happens in session `session_id` may be handed to the

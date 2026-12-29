@@ -407,8 +407,10 @@ async fn an_engine_started_turn_that_comes_back_empty_holds_no_failure() {
     assert!(!a_failure_is_held_after(vec![text(""), text(""), text("")]).await);
 }
 
-/// A call the provider refuses is a failure of hers, held and handed to her.
+/// A failure the person cannot mend is the log's alone; one that wants their
+/// sign-in is held and handed to her.
 #[tokio::test]
-async fn an_engine_started_turn_the_provider_refused_is_still_held() {
-    assert!(a_failure_is_held_after(vec![crate::support::error(400, "her model refused")]).await);
+async fn of_her_own_failures_only_a_missing_sign_in_is_held() {
+    assert!(!a_failure_is_held_after(vec![crate::support::error(400, "her model refused")]).await);
+    assert!(a_failure_is_held_after(vec![crate::support::error(400, "AUTH_REQUIRED")]).await);
 }
