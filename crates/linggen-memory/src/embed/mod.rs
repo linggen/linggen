@@ -30,15 +30,17 @@
 mod fake;
 mod load_once;
 mod model_fetch;
-pub use load_once::{LoadOnce, Patience, WARM_WAIT};
 pub(crate) use load_once::{next_try, WarmingUp};
+pub use load_once::{LoadOnce, Patience, WARM_WAIT};
 pub use model_fetch::ensure_model_cached;
 
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use candle_core::{DType, Device};
-use fastembed::Qwen3TextEmbedding;
+use candle_nn::VarBuilder;
+use fastembed::{Qwen3Config, Qwen3Model, Qwen3TextEmbedding};
+use tokenizers::{PaddingDirection, PaddingParams, Tokenizer, TruncationParams};
 
 use crate::memory::VECTOR_DIM;
 
@@ -112,17 +114,16 @@ impl Embedder {
         // hf-hub is cache-first, so the retry loads offline. Errors that
         // aren't about missing model bytes (bad device, corrupt weights)
         // fail again identically on the retry and surface unchanged.
-        let inner = match Qwen3TextEmbedding::from_hf(MODEL_REPO, &device, DType::F16, MAX_SEQ_LEN)
-        {
+        let inner = match load_qwen3(&device) {
             Ok(inner) => inner,
             Err(first_err) => {
                 tracing::warn!(
-                    "embedder: HuggingFace load failed ({first_err}); \
+                    "embedder: HuggingFace load failed ({first_err:#}); \
                      trying ModelScope fallback"
                 );
                 model_fetch::ensure_model_cached()
                     .context("downloading embedding model from ModelScope fallback")?;
-                Qwen3TextEmbedding::from_hf(MODEL_REPO, &device, DType::F16, MAX_SEQ_LEN)
+                load_qwen3(&device)
                     .context("initializing Qwen3 text embedder (after ModelScope fallback)")?
             }
         };
@@ -405,6 +406,32 @@ fn clamp_bytes(s: &str, max: usize) -> &str {
         end -= 1;
     }
     &s[..end]
+}
+
+/// The model from the files [`model_fetch::model_files`] finds. What fastembed's
+/// `from_hf` does, less its choice of folder.
+fn load_qwen3(device: &Device) -> Result<Qwen3TextEmbedding> {
+    let files = model_fetch::model_files()?;
+    let config: Qwen3Config = serde_json::from_slice(&std::fs::read(&files.config)?)
+        .context("reading the model's config")?;
+    // SAFETY: the weights are written once, by rename, and never changed in place.
+    let weights =
+        unsafe { VarBuilder::from_mmaped_safetensors(&[files.weights], DType::F16, device)? };
+    let model = Qwen3Model::new(config, weights)?;
+    let mut tokenizer = Tokenizer::from_file(&files.tokenizer)
+        .map_err(|e| anyhow::anyhow!("reading the tokenizer: {e}"))?;
+    // Left: the pooling reads each text's last token at the last position.
+    tokenizer.with_padding(Some(PaddingParams {
+        direction: PaddingDirection::Left,
+        ..Default::default()
+    }));
+    tokenizer
+        .with_truncation(Some(TruncationParams {
+            max_length: MAX_SEQ_LEN,
+            ..Default::default()
+        }))
+        .map_err(|e| anyhow::anyhow!("setting the tokenizer's length: {e}"))?;
+    Ok(Qwen3TextEmbedding::new(model, tokenizer))
 }
 
 /// Pick the best available compute device for candle: Metal on macOS,

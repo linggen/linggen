@@ -1,18 +1,16 @@
-//! ModelScope fallback download for the embedding model.
+//! Where the embedding model's files are, and how they get there.
 //!
-//! fastembed fetches Qwen3-Embedding-0.6B through `hf_hub`'s
-//! `ApiBuilder::new()`, which hardcodes both the `https://huggingface.co`
-//! endpoint and the default cache (`~/.cache/huggingface/hub`) — neither
-//! `HF_ENDPOINT` nor `HF_HOME` reaches that path. huggingface.co is blocked
-//! in mainland China, so on a CN machine the first-ever embedder init fails
-//! and memory is dead on arrival.
+//! [`hub_root`] is the one place that says where: `~/.cache/huggingface/hub`,
+//! the folder every install already holds the model in. fastembed's own loader
+//! (`from_hf`) is not used: since 6 it keeps the model in `.fastembed_cache`
+//! under the current folder, so an upgrade would download 1.2 GB again.
 //!
-//! The fallback: when the HF load fails, fetch the same three files from
+//! [`model_files`] reads that folder first and asks huggingface.co only for a
+//! file that is missing. huggingface.co is blocked in mainland China, so when
+//! that fails [`ensure_model_cached`] fetches the same three files from
 //! ModelScope (modelscope.cn — Qwen's official China distribution, also
-//! reachable elsewhere), verify each against a SHA-256 pinned HERE, lay them
-//! into the hf-hub cache layout, and retry. `hf_hub`'s `ApiRepo::get` is
-//! cache-first — with the snapshot present it does no network at all — so
-//! the retry loads offline and fastembed needs no changes.
+//! reachable elsewhere), verifies each against a SHA-256 pinned HERE and lays
+//! them into the same folder, where the next look finds them offline.
 //!
 //! Trust model: the mirror is untrusted-but-verified, the same discipline as
 //! install-bin.sh — pinned hashes decide, not the host. The pins were taken
@@ -35,8 +33,7 @@ const MS_BASE: &str = "https://modelscope.cn/models/Qwen/Qwen3-Embedding-0.6B/re
 /// `ls ~/.cache/huggingface/hub` self-explanatory.
 const FALLBACK_REVISION: &str = "modelscope-fallback";
 
-/// The exact files `Qwen3TextEmbedding::from_hf` asks for, with pinned
-/// SHA-256 + size. Everything the loader needs and nothing more.
+/// The exact files [`model_files`] asks for, with pinned SHA-256 + size. Everything the loader needs and nothing more.
 const FILES: &[(&str, &str, u64)] = &[
     (
         "config.json",
@@ -55,18 +52,49 @@ const FILES: &[(&str, &str, u64)] = &[
     ),
 ];
 
-/// Populate the default hf-hub cache with the embedding model from
-/// ModelScope. Idempotent: files already present with matching hashes are
-/// kept. Called only after the normal HuggingFace load has failed.
-pub fn ensure_model_cached() -> Result<()> {
-    // Mirror hf_hub's Cache::default() — fastembed uses ApiBuilder::new(),
-    // so this fixed path is the one place the loader will look.
-    let root = dirs::home_dir()
+/// The folder the model lives in, on every machine.
+fn hub_root() -> Result<PathBuf> {
+    Ok(dirs::home_dir()
         .ok_or_else(|| anyhow!("no home directory"))?
         .join(".cache")
         .join("huggingface")
-        .join("hub");
-    ensure_model_cached_at(&root)
+        .join("hub"))
+}
+
+/// The three files the model is built from, on disk.
+pub(super) struct ModelFiles {
+    pub config: PathBuf,
+    pub tokenizer: PathBuf,
+    pub weights: PathBuf,
+}
+
+/// The model's files, from the cache; one that is missing is downloaded from
+/// huggingface.co into it.
+pub(super) fn model_files() -> Result<ModelFiles> {
+    model_files_at(hub_root()?)
+}
+
+fn model_files_at(root: PathBuf) -> Result<ModelFiles> {
+    let cache = hf_hub::Cache::new(root);
+    let api = hf_hub::api::sync::ApiBuilder::from_cache(cache)
+        .with_progress(true)
+        .build()
+        .context("opening the model cache")?;
+    // `get` is cache-first: with the file present it does no network at all.
+    let repo = api.model(super::MODEL_REPO.to_string());
+    let get = |name: &str| repo.get(name).with_context(|| format!("fetching {name}"));
+    Ok(ModelFiles {
+        config: get("config.json")?,
+        tokenizer: get("tokenizer.json")?,
+        weights: get("model.safetensors")?,
+    })
+}
+
+/// Populate the model cache from ModelScope. Idempotent: files already present
+/// with matching hashes are kept. Called only after the normal HuggingFace load
+/// has failed.
+pub fn ensure_model_cached() -> Result<()> {
+    ensure_model_cached_at(&hub_root()?)
 }
 
 /// Testable core: same work against an explicit cache root.
@@ -151,6 +179,27 @@ fn download_verified(url: &str, dest: &Path, expected_sha: &str, expected_size: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An upgrade must find the model a person already has. The path is spelled
+    /// out here on purpose: changing it makes every install download 1.2 GB again.
+    #[test]
+    fn the_model_an_install_already_has_is_found_without_the_network() {
+        assert!(hub_root().unwrap().ends_with(".cache/huggingface/hub"));
+
+        let root = tempfile::tempdir().unwrap();
+        let repo = root.path().join("models--Qwen--Qwen3-Embedding-0.6B");
+        let snap = repo.join("snapshots/abc");
+        fs::create_dir_all(&snap).unwrap();
+        fs::create_dir_all(repo.join("refs")).unwrap();
+        fs::write(repo.join("refs/main"), "abc").unwrap();
+        for (name, _, _) in FILES {
+            fs::write(snap.join(name), "x").unwrap();
+        }
+        let files = model_files_at(root.path().to_path_buf()).unwrap();
+        assert_eq!(files.config, snap.join("config.json"));
+        assert_eq!(files.tokenizer, snap.join("tokenizer.json"));
+        assert_eq!(files.weights, snap.join("model.safetensors"));
+    }
 
     /// Full fallback against a temp cache root: downloads ~1.2GB from
     /// ModelScope, verifies pins, checks the hf-hub layout resolves.

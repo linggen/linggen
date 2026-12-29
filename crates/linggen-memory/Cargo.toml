@@ -61,10 +61,15 @@ once_cell = "1"
 # Its default features are off: they bring the ONNX runtime, which nothing here uses.
 # 7, not 8: 8 builds on tokenizers 1 while candle 0.11 builds on 0.23, two
 # tokenizers in the tree. Move to 8 when candle takes tokenizers 1.
-fastembed = { version = "7", default-features = false, features = ["qwen3-text", "hf-hub-rustls-tls", "onig"] }
-# candle-core provides the Device + DType types Qwen3TextEmbedding::from_hf needs.
-# Version must align with the candle-core pulled in by fastembed's qwen3 feature.
+fastembed = { version = "7", default-features = false, features = ["qwen3-text", "onig"] }
+# What `embed::load_qwen3` builds the model from. These must stay the versions
+# fastembed uses, or its types are not ours.
 candle-core = "0.11"
+candle-nn = "0.11"
+tokenizers = { version = "0.23", default-features = false, features = ["onig"] }
+# Finds the model's files (embed/model_fetch.rs). Ours and not fastembed's, whose
+# own loader keeps them in the current folder.
+hf-hub = { version = "0.5", default-features = false, features = ["ureq", "rustls-tls"] }
 
 # Storage — keep arrow aligned with the lance version lancedb pins internally.
 # Bumping arrow past that duplicates the arrow types ling-mem uses directly
@@ -100,4 +105,4 @@ libc = "0.2"
 
 # macOS-only Metal acceleration for the Qwen3 embedder (candle backend).
 [target.'cfg(target_os = "macos")'.dependencies]
-fastembed = { version = "7", default-features = false, features = ["qwen3-text", "hf-hub-rustls-tls", "onig", "metal"] }
+fastembed = { version = "7", default-features = false, features = ["qwen3-text", "onig", "metal"] }
