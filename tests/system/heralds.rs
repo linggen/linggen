@@ -508,7 +508,7 @@ async fn a_question_folded_into_a_telling_that_came_to_nothing_is_told() {
             vec![
                 text("I'm here."),
                 // Slow: the second question comes while this telling still runs.
-                crate::support::model::slow(text("He is away, so no line from me now.")),
+                crate::support::model::slow(text("He is away, no line now.\n\nSILENT")),
                 crate::support::say("SECOND-TOLD they need you."),
             ],
         );

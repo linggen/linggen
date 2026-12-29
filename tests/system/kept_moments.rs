@@ -45,7 +45,7 @@ async fn news_handed_over_before_a_restart_is_told_after_it() {
 /// spoke is answered as said, still so after a restart.
 #[tokio::test]
 async fn an_app_is_told_which_of_its_news_was_said() {
-    let setup = Setup::default().script(Agent::Yinyue, vec![text("Not now."), say("Your herbs are ripe.")]);
+    let setup = Setup::default().script(Agent::Yinyue, vec![text("SILENT"), say("Your herbs are ripe.")]);
     let mut w = World::start(setup).await;
     let news = json!({"app": "dice", "text": HERBS, "big": true, "news": true, "keep": 3600, "about": ["0@day"]});
     let beat = json!({"surface": "main-ui", "focused": true, "typing": false, "idle_ms": 200_000, "app": "dice"});

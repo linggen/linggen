@@ -97,7 +97,7 @@ pub(crate) mod toolset;
 pub use toolset::hands;
 pub(crate) use toolset::{InstantElsewhere, PlaceTools, VOICE_HAND};
 pub mod turn;
-pub use turn::{Kickoff, RunSetup, TurnSettings};
+pub use turn::{Kickoff, RunSetup, SecondAsk, TurnSettings};
 
 #[cfg(test)]
 mod lock_tests;

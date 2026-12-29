@@ -3,7 +3,7 @@
 use crate::engine::side::Side;
 use crate::server::live_talk::Talk;
 
-pub(crate) use crate::state_fs::row_author::{is_engine_prompt, HIDDEN, SAY_CONTRACT, SPOKEN_CONTRACT};
+pub(crate) use crate::state_fs::row_author::{is_engine_prompt, HIDDEN, SAY_AGAIN, SAY_CONTRACT, SPOKEN_CONTRACT};
 
 /// The spoken contract's word for "say nothing": a reply whose final
 /// paragraph is this word is silence — never spoken, never a chat bubble.
@@ -110,6 +110,14 @@ impl Origin {
             Self::Asked => Some(SPOKEN_CONTRACT),
             _ => Some(SAY_CONTRACT),
         }
+    }
+
+    /// What a turn of this origin is asked once more after its reply
+    /// ([`say_again`]); a turn read as an answer is asked nothing. The turn
+    /// core asks it inside the run (`RunSetup::second_ask`), the light path
+    /// itself (`herald::herald_line`).
+    pub(crate) fn second_ask(self) -> Option<crate::engine::turn_place::SecondAsk> {
+        self.held().then_some(say_again as crate::engine::turn_place::SecondAsk)
     }
 
     /// The kickoff as the thread keeps it: an engine-authored one is a hidden
@@ -587,6 +595,14 @@ fn envelope(reply: &str) -> Result<(&str, &str), Rejected> {
         .ok_or(Rejected::Unclosed)
 }
 
+/// The second ask of an engine-started turn: `Some` for bare text, which may
+/// be her line or her thinking — a small model often leaves the tags out.
+/// Silence is an answer, and a broken envelope stays dropped.
+fn say_again(reply: &str) -> Option<&'static str> {
+    let silent = reply.trim().is_empty() || answer_line(reply).is_none();
+    (!silent && envelope(reply) == Err(Rejected::NoEnvelope)).then_some(SAY_AGAIN)
+}
+
 /// The line an engine-started turn's reply speaks, with her labels on the
 /// offers it raised; `Err` says why it is nothing. The envelope must be the
 /// last thing in the reply: only her offer labels (metadata) may follow it.
@@ -987,6 +1003,20 @@ mod tests {
         let ui = include_str!("../../../ui/src/lib/hiddenRows.mts");
         let mirror = format!("export const SILENT = '{}';", super::SILENT);
         assert!(ui.contains(&mirror), "hiddenRows.mts must declare {mirror}");
+    }
+
+    /// Bare text of an engine-started turn is asked about; silence, an
+    /// envelope (whole or broken) and every answer to a person are not.
+    #[test]
+    fn only_bare_text_of_an_engine_started_turn_is_asked_about_again() {
+        let ask = Origin::Glance.second_ask().unwrap();
+        for bare in ["The radishes are ripe.", "他不在，先不说。", "Thinking.\n\nMore."] {
+            assert_eq!(ask(bare), Some(super::SAY_AGAIN), "{bare:?}");
+        }
+        for settled in ["", " \n", "SILENT", "[SILENT].", "He is away.\n\nSILENT", "<say>Hi.</say>", "<say>Unclosed", "<say>Hi.</say> more"] {
+            assert_eq!(ask(settled), None, "{settled:?}");
+        }
+        assert!(Origin::Person.second_ask().is_none() && Origin::Asked.second_ask().is_none());
     }
 
     #[test]

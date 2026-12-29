@@ -90,3 +90,21 @@ async fn a_held_turn_answered_by_nothing_ends_clean_with_no_reply() {
         .expect("an empty answer is no failure of the turn");
     assert_eq!(engine.last_assistant_text, None, "nothing was said");
 }
+
+/// The second ask is put once: whatever comes back ends the run, and the
+/// words of it are the reply its caller reads.
+#[tokio::test]
+async fn a_second_ask_is_put_once_and_its_words_are_the_reply() {
+    let (mut engine, _root) = engine_without_native_tools("The build is done.").await;
+    static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = crate::engine::turn_place::RunSetup::task("tell her the build is done");
+    engine.begin_run(run.reply_held(true).second_ask(Some(|_| {
+        ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some("Was that your line?")
+    })));
+    run_held(&mut engine).await.unwrap();
+    assert_eq!(ASKED.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(engine.last_assistant_text.as_deref(), Some("The build is done."));
+    let replies = engine.chat_history.iter().filter(|m| m.role == "assistant").count();
+    assert_eq!(replies, 1, "the second reply is taken as words, by no other path");
+}

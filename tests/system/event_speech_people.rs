@@ -152,6 +152,15 @@ async fn a_question_waits_while_away(
     her_reply: crate::support::model::Reply,
     answer_first: bool,
 ) -> World {
+    a_question_waits_while_away_with(app, vec![her_reply, say("Your reply is ready.")], answer_first).await
+}
+
+/// [`a_question_waits_while_away`], her replies after the hello all named.
+async fn a_question_waits_while_away_with(
+    app: &str,
+    her_replies: Vec<crate::support::model::Reply>,
+    answer_first: bool,
+) -> World {
     use crate::day_session::{day_world_at, grant_until, install_app, say as say_in};
     let question = "QUESTION-TEXT: which box?";
     let setup = Setup::default()
@@ -168,7 +177,7 @@ async fn a_question_waits_while_away(
                 text("Red it is."),
             ],
         )
-        .script(Agent::Yinyue, vec![text("I'm here."), her_reply, say("Your reply is ready.")]);
+        .script(Agent::Yinyue, [vec![text("I'm here.")], her_replies].concat());
     let (w, _) = day_world_at(12, setup).await;
     install_app(&w, app, "Bash, AskUser").await;
     let mark = w.mark();
@@ -242,6 +251,18 @@ async fn an_ask_herald_without_the_envelope_says_nothing_public_or_private() {
         let w = a_question_waits_while_away("porter", text(reply), false).await;
         nothing_of(&w, why, reply);
     }
+}
+
+/// The light path asks once more too: a bare call for the person, then the
+/// same line in the envelope, is said once.
+#[tokio::test]
+async fn a_bare_ask_herald_is_asked_about_once_and_said_once() {
+    let line = "ASK-LINE they need you.";
+    let w = a_question_waits_while_away_with("porter", vec![text(line), say(line), say("Your reply is ready.")], false).await;
+    let said: Vec<_> = w.events().into_iter().filter(|e| e["kind"] == "pet_speak" && e["text"] == line).collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    let asked = w.model.calls_of(Agent::Yinyue).into_iter().filter(|c| c.last_user().contains("Nobody has seen that reply.")).count();
+    assert_eq!(asked, 1);
 }
 
 /// The permission or question herald, her line ready only after the question

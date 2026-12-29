@@ -133,6 +133,9 @@ const MAX_CUT_REPLIES: usize = 3;
 struct Steps {
     taken: usize,
     limit: usize,
+    /// The caller's second ask is out (`RunSetup::second_ask`): the next
+    /// reply is the run's last, whatever it is.
+    asked_again: bool,
 }
 
 impl Steps {
@@ -603,7 +606,7 @@ impl AgentEngine {
         let log_run = self.run_id.clone().unwrap_or_else(|| "root".to_string());
 
         let mut cut_streak = 0;
-        let mut steps = Steps { taken: 0, limit: self.step_limit() };
+        let mut steps = Steps { taken: 0, limit: self.step_limit(), asked_again: false };
         loop {
             if steps.taken >= steps.limit {
                 if self
@@ -674,6 +677,11 @@ impl AgentEngine {
                 self.keep_steered_reply(stream_result.full_text, &mut state.messages, session_id)
                     .await;
                 continue;
+            }
+            if steps.asked_again {
+                self.keep_second_reply(&stream_result);
+                self.active_skill.clear();
+                return Ok(AgentOutcome::None);
             }
             if stream_result.cut.is_some() {
                 cut_streak += 1;
@@ -1056,7 +1064,29 @@ impl AgentEngine {
             steps.leave_one();
             return Ok(AfterReply::GoOn);
         }
+        if let Some(again) = self.second_ask.and_then(|ask| ask(reply)) {
+            if let Some(kept) = kept.filter(|text| !text.is_empty()) {
+                self.push_tracked_message(&mut state.messages, ChatMessage::new("assistant", kept));
+            }
+            self.push_tracked_message(&mut state.messages, ChatMessage::new("user", again));
+            steps.asked_again = true;
+            steps.leave_one();
+            return Ok(AfterReply::GoOn);
+        }
         Ok(AfterReply::Over)
+    }
+
+    /// The reply to the caller's second ask (`RunSetup::second_ask`): its
+    /// words alone. A call it makes is not run (the tools stay on the request,
+    /// so its cached prefix holds), and a cut or empty one leaves the first
+    /// reply as the run's.
+    fn keep_second_reply(&mut self, reply: &types::StreamResult) {
+        let text = reply.full_text.trim();
+        if text.is_empty() || reply.cut.is_some() || !reply.tool_calls.is_empty() {
+            return;
+        }
+        self.chat_history.push(ChatMessage::new("assistant", text));
+        self.keep_last_reply(text);
     }
 
     /// The loop would end. A delegated run whose own background work still

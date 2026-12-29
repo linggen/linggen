@@ -58,6 +58,7 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
         .reply_held(held)
         .task_kept(ctx.start.keeps_its_kickoff())
         .keeps_words_over_a_silence(ctx.start.keeps_words_over_a_silence())
+        .second_ask(ctx.start.origin().second_ask())
         .streamed(!held);
     if !ctx.images.is_empty() {
         run = run.images(ctx.images.clone());

@@ -89,6 +89,10 @@ pub struct Kickoff {
     pub then: BTreeMap<String, Vec<String>>,
 }
 
+/// What the turn's caller asks once more when it cannot use the run's reply as
+/// it stands: the words to ask it with, or `None` when the reply is an answer.
+pub type SecondAsk = fn(&str) -> Option<&'static str>;
+
 /// What one run of the loop inside a turn starts with.
 #[derive(Debug, Default)]
 pub struct RunSetup {
@@ -98,6 +102,7 @@ pub struct RunSetup {
     /// The task is a note to this run alone: no row records it.
     task_unkept: bool,
     words_over_silence: bool,
+    second_ask: Option<SecondAsk>,
     plan_mode: bool,
     streamed: bool,
 }
@@ -136,6 +141,14 @@ impl RunSetup {
     /// (a look beside a live talk, `TurnStart::keeps_words_over_a_silence`).
     pub fn keeps_words_over_a_silence(mut self, ok: bool) -> Self {
         self.words_over_silence = ok;
+        self
+    }
+
+    /// The one question the caller may put after the run's reply
+    /// ([`SecondAsk`]). It is asked at most once and answered in words: a tool
+    /// the model calls then is not run.
+    pub fn second_ask(mut self, ask: Option<SecondAsk>) -> Self {
+        self.second_ask = ask;
         self
     }
 
@@ -299,6 +312,7 @@ impl AgentEngine {
         self.reply_held = run.reply_held;
         self.task_unkept = run.task_unkept;
         self.words_over_silence = run.words_over_silence;
+        self.second_ask = run.second_ask;
         self.plan_mode = run.plan_mode;
         self.streamed = run.streamed;
     }
@@ -311,6 +325,7 @@ impl AgentEngine {
         self.reply_held = false;
         self.task_unkept = false;
         self.words_over_silence = false;
+        self.second_ask = None;
         self.inbox = None;
         self.live_authority = None;
     }

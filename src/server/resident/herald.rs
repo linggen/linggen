@@ -436,8 +436,16 @@ async fn herald_line(state: &Arc<ServerState>, kickoff: String) -> Option<Turned
     let ask = super::spoken::with_contract(kickoff, origin);
     // The person's language, set here as it is for every turn of hers.
     let language = super::turn::language_of_turn(state, &sid, origin, None).await;
-    let text =
-        crate::server::chat::reply_now(state.clone(), &sid, YINYUE_AGENT, (&ask, language)).await?;
+    let mut text =
+        crate::server::chat::reply_now(state.clone(), &sid, YINYUE_AGENT, (&ask, language.clone()))
+            .await?;
+    // Asked once more, as the turn core does for a full turn.
+    if let Some(again) = origin.second_ask().and_then(|second| second(&text)) {
+        let ask = format!("{ask}\n\nYou answered: \"{text}\"\n\n{again}");
+        let second =
+            crate::server::chat::reply_now(state.clone(), &sid, YINYUE_AGENT, (&ask, language));
+        text = second.await.unwrap_or(text);
+    }
     Some(Turned::of(text, origin))
 }
 

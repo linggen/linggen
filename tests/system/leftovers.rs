@@ -68,7 +68,7 @@ async fn a_finished_runs_kickoff_never_reaches_a_persons_turn() {
 #[tokio::test]
 async fn a_delivery_after_her_sealed_moment_is_not_sealed() {
     let setup = Setup::default()
-        .script(Agent::Yinyue, vec![text("Clouds over the harbor."), text("Noted.")])
+        .script(Agent::Yinyue, vec![text("Clouds over the harbor."), text("SILENT")])
         .script(
             Agent::Ling,
             vec![
