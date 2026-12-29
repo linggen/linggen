@@ -84,7 +84,7 @@ arrow-schema = "58"
 # Daemon: HTTP server + signals
 axum = "0.8"
 tower = "0.5"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query", "form", "charset", "gzip", "http2", "system-proxy"] }
 # Sync HTTP for the embedding-model ModelScope fallback (embed/model_fetch.rs).
 # Already in the tree via hf-hub; a direct dep so the fallback can stream
 # without touching the async reqwest stack from sync embedder init.

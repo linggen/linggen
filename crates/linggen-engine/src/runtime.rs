@@ -15,7 +15,6 @@
 //! `linggen/linggen-releases` so the linggen.dev `/dl` mirror covers it.
 
 use anyhow::{bail, Context, Result};
-use sha2::Digest;
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
 

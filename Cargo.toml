@@ -43,7 +43,9 @@ ignore = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "time"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "cookies"] }
+# Every feature we rely on is named: `system-proxy` is how a person behind a proxy
+# gets out at all, and it used to come on only through another crate.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query", "form", "charset", "gzip", "http2", "system-proxy", "stream", "cookies"] }
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
 # AES-256-GCM for the sealed push note (already in the tree via rustls).
