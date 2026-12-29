@@ -119,3 +119,18 @@ async fn a_first_message_meets_the_apps_presence_rule() {
     assert_eq!(refused["status"], "absent", "{refused}");
     assert!(w.model.calls_of(Agent::Yinyue).is_empty(), "a model call ran for her");
 }
+
+/// What an app tells her outside itself (`news`, no session) asks whether she
+/// is on this machine, not whether the app's world has her in it just now:
+/// ripe herbs were refused for as long as the story stood in a scene without
+/// her (2026-12-29). A passing moment of that world is still refused.
+#[tokio::test]
+async fn news_reaches_her_while_the_apps_world_keeps_her_away() {
+    let w = World::start(Setup::default().setting_off()).await;
+    install_gated(&w).await;
+    let passing = json!({"app": "gated", "text": "A door opened."});
+    assert_eq!(w.api.post_with_status("/api/yinyue/event", passing).await.0, 409);
+    let news = json!({"app": "gated", "text": "The herbs are ripe.", "news": true, "keep": 3600, "about": ["0@a"]});
+    let (status, body) = w.api.post_with_status("/api/yinyue/event", news).await;
+    assert_eq!(status, 200, "{body}");
+}
