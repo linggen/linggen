@@ -37,7 +37,7 @@ it's not about the person (goal, preference, cross-project learning) →
 long-term (`tier=semantic`), scoped to the directory it is about
 (`scope`) or `global` when it holds everywhere. You write either tier
 yourself only on the person's "remember this" or a standing rule they state
-(`user_directed:true`; CLI `--user-directed`); in every other case omit the tier — the row lands
+(`user_directed:true`); in every other case omit the tier — the row lands
 episodic and the nightly dream promotes what holds. Plans, prices, release
 decisions and go-aheads never pass question 1, even in the user's words.
 If either answer is NO → it is no long-term row: a note by the rule above, or
@@ -187,8 +187,7 @@ plain chat text + numbered options when neither exists.
 
 - Never delete a `semantic` row **silently** to resolve a contradiction.
   Ask first via AskUser; on the user's pick, write the winner with
-  `ling mem add "<winner>" --type ... --from ... --replace <id>
-  --user-directed` (losers archived, one atomic call). Silent deletion
+  `memory_add`, `replace_ids` and `user_directed:true` (losers archived, one atomic call). Silent deletion
   is the floor violation.
 - Never write a contradicting pair as separate atoms hoping live recall
   resolves it later. That's drift accumulation — the cost we're trying
@@ -207,8 +206,8 @@ When a candidate emerges, route to one of two tiers or drop it.
 
 | tier | When | Action |
 |:---|:---|:---|
-| `core` | Universal about the person (no scope, never a preference) | `ling mem add "..." --tier core --user-directed --type fact ...` |
-| `semantic` | Preference / standing rule / learning the person asked to remember | `ling mem add "..." --tier semantic --user-directed --type <type> [--scope <dir>\|--global] ...` |
+| `core` | Universal about the person (no scope, never a preference) | `memory_add {tier:"core", type:"fact", user_directed:true, …}` |
+| `semantic` | Preference / standing rule / learning the person asked to remember | `memory_add {tier:"semantic", type, user_directed:true, …}` with `scope` or `global:true` |
 | (skip) | Project-internal implementation detail / activity / session-arc / meta-feedback | Drop. The agent reads code or user-authored project files when needed. |
 
 Most candidates for long-term skip. The core tier grows slowly by design — a noisy

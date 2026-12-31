@@ -378,6 +378,12 @@ pub(crate) fn with_line(content: &str, day: &str, text: &str) -> String {
     format!("{content}\n{line}")
 }
 
+/// `content` with `text` as its next log line, stamped now: what `log_line`
+/// means, for the store's update and the command line's offline one.
+pub(crate) fn add_line(content: &str, text: &str) -> Result<String, MemError> {
+    Ok(with_line(content, &line_stamp(), line_text(text)?))
+}
+
 /// When `sent` is `row`'s own words and one log line after them
 /// (`[YYYY-MM-DD HH:MM] text`), that line's text.
 pub(super) fn appended_line(row: &str, sent: &str) -> Option<String> {

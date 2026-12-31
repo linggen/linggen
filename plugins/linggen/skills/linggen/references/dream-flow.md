@@ -10,8 +10,7 @@ is the canonical dream procedure every trigger runs:
   skill session runs only **scan** (`/linggen scan <date>`) and
   explicit chat requests.
 - **Claude Code / Codex** — no mission runtime; the host
-  agent runs the same steps via the memory MCP tools (or the `ling mem`
-  CLI).
+  agent runs the same steps via the memory MCP tools.
 
 Day-granular: the unit of work is one **local calendar day** of
 episodic staging. Pending days drain **oldest first**.
@@ -25,12 +24,6 @@ memory tools: `memory_search` (`op:"list"` for a day's worklist,
 step: `days`, `remember_day`, `sweep`, `chains`, `role`,
 `dream_status`. Each call below is
 written as `<tool> {arguments}`.
-The CLI is 1:1: `ling mem days [--undreamed]`,
-`ling mem list --tier episodic --day <date>`, `ling mem add`,
-`ling mem remember-day <date>`, `ling mem harvest-day <date>`,
-`ling mem sweep` — only when Linggen runs on this machine (elsewhere the
-MCP tools are the only path). Always pipe CLI list/search output through
-`jq -c 'del(.vector)'`.
 
 State lives in memory (`.days.json` sidecar + the two tables) —
 the old `.dream-state.json` / `.dream-history.jsonl` files are retired;
@@ -85,8 +78,7 @@ has one.
    its mission runs). If `memory_upkeep {"op":"dream_status"}` answers
    and reports `in_flight: true`, the Linggen engine is
    already dreaming — stop and say so; never run two dreams at once.
-1. Fetch the worklist: `memory_upkeep {"op":"days","undreamed_only":true}` (CLI:
-   `ling mem days --undreamed`). Empty → run **Forget** below, then
+1. Fetch the worklist: `memory_upkeep {"op":"days","undreamed_only":true}`. Empty → run **Forget** below, then
    **Audit** below, reply that memory is up to date, done.
 2. Take the **oldest** undreamed day → run **Remember one day** below.
 3. Repeat from 1. If a day you already stamped in this pass comes
@@ -167,8 +159,7 @@ has one.
      (`from=agent` — built/fixed/tried/learned) and the new row
      completes or obsoletes them ("impl not started" → "shipped"),
      write ONE current-truth row with `replace_ids` listing those
-     semantic losers (atomic on every path; CLI:
-     `ling mem add ... --replace <id> --replace <id>`). Never list a user-voice row
+     semantic losers (one atomic call). Never list a user-voice row
      (`from=user`) or an episodic id.
    - **Skip** noise (activity logs, file-derivable facts,
      passing remarks about work) and already-in-semantic facts: do
@@ -189,7 +180,7 @@ has one.
 
 ## Forget (the sweep)
 
-`memory_upkeep {"op":"sweep"}` (CLI: `ling mem sweep`). Mechanical, zero-LLM,
+`memory_upkeep {"op":"sweep"}`. Mechanical, zero-LLM,
 self-guarding: evicts only rows that are past the episodic TTL **and**
 on a remembered day **and** created before that day's stamp. Un-judged
 rows are untouchable — an undreamed day keeps its rows forever until
@@ -205,7 +196,7 @@ this run is the only writer.
 A doubt stands on its row; there is no list beside the memory.
 `status: todo` on a long-term row = an old row to check, with what you
 saw as one line: `memory_update {"id":"<id>","status":"todo","log_line":"<one plain line, ≤ 300 characters>"}`
-(`log_line` is taken though the tool's fields do not list it: the store
+(the store
 writes `[<today>] …` under the row's text and changes nothing else in
 it). A question about several rows is one line on the **newest**, naming
 the others by id. Only Linggen's own dream may add a line to a row in the
@@ -216,8 +207,7 @@ is the user's: leave it.
 
 Three capped passes:
 
-1. **Condense cited chains** — `memory_upkeep {"op":"chains","kind":"cited","limit":10,"derived_only":true}`
-   (CLI: `ling mem chains --kind cited --derived-only --limit 10`).
+1. **Condense cited chains** — `memory_upkeep {"op":"chains","kind":"cited","limit":10,"derived_only":true}`.
    Pre-confirmed id-citation chains of your own notes: collapse each
    into ONE current-truth row via `replace_ids`. See
    `references/condense-flow.md` for drafting rules.
@@ -272,8 +262,7 @@ Three capped passes:
    Never pass `user_directed:true` in a dream.
 
 3. **Digest the quiet** —
-   `memory_upkeep {"op":"chains","kind":"subject","limit":5,"derived_only":true}`
-   (CLI: `ling mem chains --kind subject --derived-only --limit 5`).
+   `memory_upkeep {"op":"chains","kind":"subject","limit":5,"derived_only":true}`.
    Memory serves only QUIET clusters (newest member >30 days),
    only your own notes, never rows a doubt or a ruling covers.
    Read the members in full, then per cluster exactly one of:
@@ -309,13 +298,11 @@ the line and says so in `summary_note`; a pass a host runs itself has no
 stamp, so hold to it yourself). A row's scope and summary say where it is
 filed and how its directory's index shows it, not what it says. A long-term
 row with a `summary` is in the index, every other row is not: change them
-on any row, `from=user` included, via `memory_update` (CLI: `ling mem
-edit`) — never its `content`. While judging, fix:
+on any row, `from=user` included, via `memory_update` — never its `content`. While judging, fix:
 
 - **scope** — filed under the wrong directory →
-  `memory_update {"id":"<id>","scope":"<absolute dir>"}` (CLI: `--scope <dir>`); about
-  the person but filed under a project → `{"id":"<id>","global":true}`
-  (CLI: `--clear-scope`);
+  `memory_update {"id":"<id>","scope":"<absolute dir>"}`; about
+  the person but filed under a project → `{"id":"<id>","global":true}`;
 - **index in** — a long-term `from=user` standing rule ("always…",
   "never…", "from now on…", "以后都…") with no `summary` →
   `{"id":"<id>","summary":"<one line, ≤ 80 chars>"}`. A row that has one is

@@ -9,8 +9,8 @@ a recall window; condense cures what no recall ever touches.
   agent (ships cron-disabled, monthly once enabled). Trigger from the
   memory app / mission API.
 - **Claude Code / Codex** — no mission runtime; the host
-  agent runs the steps below via the `ling mem` CLI (or the
-  `memory_upkeep` op=chains / `memory_add` MCP calls), on demand.
+  agent runs the steps below with `memory_upkeep` op=chains and
+  `memory_add`, on demand.
 
 ## Before the first run — back up
 
@@ -18,7 +18,7 @@ a recall window; condense cures what no recall ever touches.
 ling mem export ~/condense-backup-$(date +%F).ndjson
 ```
 
-Run it on the machine that runs Linggen; it works with Linggen running.
+No tool makes a backup, so this one is a command. Run it on the machine that runs Linggen; it works with Linggen running.
 
 Condense retires rows (atomically, via `replace_ids`), and the first
 runs should be supervised: watch the `MERGE` lines, spot-check a few
@@ -26,13 +26,11 @@ survivors, keep the export until you trust the pass.
 
 ## The scan — `chains`
 
-```bash
-ling mem chains --derived-only --limit 3                  # cited chains
-ling mem chains --kind marker --derived-only --limit 5    # marker candidates
-ling mem chains --kind subject --derived-only --limit 2   # subject clusters (v2)
+```json
+memory_upkeep {"op":"chains","kind":"cited","derived_only":true,"limit":3}
+memory_upkeep {"op":"chains","kind":"marker","derived_only":true,"limit":5}
+memory_upkeep {"op":"chains","kind":"subject","derived_only":true,"limit":2}
 ```
-
-(MCP: `memory_upkeep {"op":"chains","kind":"cited","derived_only":true,"limit":3}`.)
 
 Three kinds, one law:
 
@@ -58,7 +56,7 @@ without the user. A user-voice cluster is the user's to resolve
 
 ## The collapse — one current-truth row per chain
 
-One atomic write per chain (MCP/HTTP):
+One atomic write per chain:
 
 ```json
 memory_add {
@@ -73,8 +71,6 @@ No `cwd` / `scope`: with `replace_ids` memory files the survivor
 under the members' common directory (none when any member has none).
 Pass no `summary` unless the merged rule's line must change: the survivor
 keeps the first member's index line itself.
-CLI: `ling mem add "<survivor>" --tier semantic --replace <id>` per
-member — the same atomic call.
 
 Drafting rules (same as the memory agent's):
 

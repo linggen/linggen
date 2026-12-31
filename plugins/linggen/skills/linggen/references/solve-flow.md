@@ -18,8 +18,7 @@ are the solver**, with this session's model, tools, and user.
    `Memory is dreamed on the primary (<upstream>)` and stop — old
    rows are checked on the primary.
 1. **Back up, then list.** `ling mem export` first (on the machine that runs Linggen; it works with Linggen running) (one snapshot per
-   solve session), then `memory_upkeep {"op":"chains","kind":"solve","limit":100}`
-   (CLI: `ling mem chains --kind solve --limit 100 --format json`) — every
+   solve session), then `memory_upkeep {"op":"chains","kind":"solve","limit":100}` — every
    row to check, whatever directory it is about, each in full. Empty →
    say so, done.
    **Work them all in this run.** Every row ends `close`, or left
@@ -33,8 +32,7 @@ are the solver**, with this session's model, tools, and user.
    git via Bash) and is the only writer (`memory_add`,
    `memory_update`).
 2. **Per row, gather evidence at solve time — solve it yourself
-   first.** Fetch the other rows the doubt names (`memory_search {op:"get", id}`, CLI
-   `ling mem get <row_id>`), then read
+   first.** Fetch the other rows the doubt names (`memory_search {op:"get", id}`), then read
    whatever settles the question: git history
    (`git log --oneline --since=<row date>` in the named repo), the
    code, docs, files. The row was written before the world moved;
@@ -53,10 +51,10 @@ are the solver**, with this session's model, tools, and user.
    affected row is your own note (`from=agent`) → solve directly, no
    ask: correct the row where it stands,
    `memory_update {"id":"<id>","content":"<what is true now>","status":"close"}`
-   (CLI: `ling mem edit <id> --content "…" --status close`; memory keeps
+   (memory keeps
    its `[YYYY-MM-DD HH:MM] …` lines under your text, do not repeat them), or, when
    several rows become one, one `memory_add` with `replace_ids` and
-   `"status":"close"` (CLI: `add --replace <id> --status close`)
+   `"status":"close"`
    writing current truth — without the status the new row would be
    `todo` like the one it replaces. Ask the user ONLY when evidence cannot
    settle it after a real attempt, or a user-voice row (`from=user`)
@@ -69,13 +67,12 @@ are the solver**, with this session's model, tools, and user.
    their answer.
 4. **One subject, or several?** Rule on coherence yourself from the full
    member contents: one genuine subject → digest per the condense
-   drafting rules (`add --replace <id>` per member, status `close`);
+   drafting rules (`replace_ids` every member, status `close`);
    distinct workstreams → leave them apart: each of them
    `"status":"close"` — that IS the ruling; the detector never serves
    that cluster again. Ask only when you genuinely can't tell.
 5. **Settle as you go.** A row that is right as it stands:
-   `memory_update {"id":"<id>","status":"close"}` (CLI: `ling mem edit
-   <id> --status close`) — no ask, no word changes. Never leave a row you
+   `memory_update {"id":"<id>","status":"close"}` — no ask, no word changes. Never leave a row you
    corrected at `todo`, and set the others its doubt names `close` too
    when they stay.
 6. **Report once, at the end** — one line per row: `SOLVED <id> <what

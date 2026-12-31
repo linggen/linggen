@@ -211,6 +211,9 @@ pub(crate) async fn update(base: &str, args: UpdateArgs, format: OutputFormat) -
     if let Some(content) = args.content {
         body["content"] = Value::String(content);
     }
+    if let Some(line) = args.log_line {
+        body["log_line"] = Value::String(line);
+    }
     if let Some(summary) = args.summary {
         body["summary"] = Value::String(summary);
     }

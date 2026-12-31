@@ -5,9 +5,7 @@ episodic rows; the dream judges them later (`dream-flow.md`). Read this
 file when scanning, together with `extractor-prompt.md` (what to stage)
 and `routing-rules.md` (where it goes).
 
-Calls are written as `<tool> {arguments}` for the memory MCP tools; the
-`ling mem` CLI form follows where one exists (CLI only when Linggen runs
-on this machine).
+Calls are written as `<tool> {arguments}` for the memory MCP tools.
 
 ## Before the scan
 
@@ -34,8 +32,7 @@ on this machine).
    `tier`), `occurred_at` set to the session time and `source_session`
    the scanned session's id. What the user said in their own words is
    `from=user`; never pass `user_directed` in a scan.
-4. **Stamp scanned** — `memory_upkeep {"op":"harvest_day","date":"<date>"}`
-   (CLI: `ling mem harvest-day <date>`). This does **not** mark the day
+4. **Stamp scanned** — `memory_upkeep {"op":"harvest_day","date":"<date>"}`. This does **not** mark the day
    remembered: new rows clear its `dreamed` flag, and the next dream
    (nightly or the day's dream button) judges them. Nothing new staged →
    still stamp, report `CLEAN`.

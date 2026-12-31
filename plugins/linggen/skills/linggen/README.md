@@ -24,19 +24,12 @@ Install from your agent's marketplace (pick one per host): Claude Code
 linggen/linggen` then `codex plugin add linggen@linggen`. Any MCP agent can add `http://127.0.0.1:9527/mcp` as an MCP server (tools only). Linggen (`ling`)
 installs on first use.
 
-```bash
-# Add a fact
-ling mem add "prefers concise replies, no hedging" --type preference --from user
+Then talk as you always do: the agent looks things up, saves and corrects
+through the memory tools. Say "remember that I prefer concise replies",
+"what do you know about my log format?", or "forget that".
 
-# Semantic search
-ling mem search "how do I format logs" --limit 5 --format json
-
-# List by filter
-ling mem list --type preference --limit 20
-
-# Forget a specific row
-ling mem delete <id>
-```
+At a terminal, `ling mem search "how do I format logs"` reads the same
+store, and `ling mem export` backs it up.
 
 ## How each host uses it
 
@@ -55,7 +48,7 @@ Intel Macs are not supported yet.
 
 ## What's stored
 
-- Stored: durable signal you (or the agent on your behalf) add via `memory_add` / `ling mem add`. Indexed in `~/.linggen/memory/memory.lancedb/` (two tables: `semantic` for promoted core/long-term rows, `episodic` for recently-encoded staging).
+- Stored: durable signal you (or the agent on your behalf) add via `memory_add`. Indexed in `~/.linggen/memory/memory.lancedb/` (two tables: `semantic` for promoted core/long-term rows, `episodic` for recently-encoded staging).
 - Not stored: session transcripts, code you don't explicitly save, anything not added through memory's tools or CLI.
 
 ## Links
