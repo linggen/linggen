@@ -226,6 +226,14 @@ fn file_id(path: &Path) -> Option<FileId> {
     path.metadata().ok().map(|m| (m.dev(), m.ino()))
 }
 
+/// Whether a protected place still has the identity the snapshot kept: ext4
+/// gives a deleted folder's number to the next one made, and an ordinary
+/// project made in that half second was taken for a folder of keys.
+#[cfg(unix)]
+fn still_has_id(id: FileId, raw: &Path, resolved: &Path) -> bool {
+    file_id(raw) == Some(id) || file_id(resolved) == Some(id)
+}
+
 fn starts_with_ascii_ci(text: &str, prefix: &str) -> bool {
     text.len() >= prefix.len()
         && text.is_char_boundary(prefix.len())
@@ -580,7 +588,8 @@ pub(super) fn kind_of(path: &Path) -> Option<(Kind, PathBuf)> {
                 } else {
                     *real_id.get_or_insert_with(|| file_id(&real))
                 };
-                p_id == secret.id || r_id == secret.id
+                (p_id == secret.id || r_id == secret.id)
+                    && secret.id.is_some_and(|id| still_has_id(id, &secret.raw, &secret.resolved))
             };
         #[cfg(not(unix))]
         let id_match = false;
@@ -653,7 +662,11 @@ fn kind_at(candidate: &Path, snapshot: &RootsSnapshot) -> Option<(Kind, PathBuf)
                 for &(ancestor, _) in &ancestors {
                     if let Some(id) = file_id(ancestor) {
                         if let Some(&idx) = snapshot.root_ids.get(&id) {
-                            if idx < limit && best.is_none_or(|b| idx < b) {
+                            let root = &snapshot.roots[idx];
+                            if idx < limit
+                                && best.is_none_or(|b| idx < b)
+                                && still_has_id(id, &root.raw, &root.resolved)
+                            {
                                 best = Some(idx);
                                 if idx == 0 {
                                     break;
@@ -731,6 +744,21 @@ fn write_rule(kind: Kind) -> Option<OnWrite> {
 mod tests {
     use super::super::{check_permission_at_turn, PermissionCheckResult, PermissionMode, PromptKind, ReadOrigin, SessionPermissions};
     use super::*;
+
+    /// A place's kept number counts only while the place still has it.
+    #[cfg(unix)]
+    #[test]
+    fn a_number_a_deleted_place_had_names_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (keys, project) = (dir.path().join("keys"), dir.path().join("project"));
+        std::fs::create_dir(&keys).unwrap();
+        let kept = file_id(&keys).unwrap();
+        assert!(still_has_id(kept, &keys, &keys));
+        // The number moves to an ordinary folder, as ext4 hands it on.
+        std::fs::rename(&keys, &project).unwrap();
+        assert_eq!(file_id(&project), Some(kept));
+        assert!(!still_has_id(kept, &keys, &keys));
+    }
 
     /// `perms` with one more grant.
     fn granting(mut perms: SessionPermissions, path: &Path, mode: PermissionMode) -> SessionPermissions {
