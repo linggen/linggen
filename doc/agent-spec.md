@@ -87,6 +87,10 @@ good company.
   live voice, a lesson, a light turn, a push line, a mission. `care_tests.rs`
   walks the roads and refuses a second copy. The phone copies the file
   (`tool/sync_persona.sh`) and holds it with `test/care_rule_test.dart`.
+- **Before the save.** The reminder beside each message has memory come first;
+  `agents/shared/care-turn.md` stands before it (`turn_reminder`), so such words are
+  answered at once, with no tool and no note, and a tired or sad day is not taken
+  for them.
 - **Numbers.** One table, `agents/shared/crisis_numbers.json`, each number read
   on an official page first. The prompt gets only the row for where the device
   is, so she cannot mix countries. To change one, read its page again and change

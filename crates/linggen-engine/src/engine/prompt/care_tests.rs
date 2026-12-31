@@ -74,7 +74,7 @@ fn it_is_written_in_one_place() {
     for dir in ["agents", "agents/places", "agents/shared", "prompts"] {
         for entry in std::fs::read_dir(root.join(dir)).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e == "json") || path.ends_with("care.md") {
+            if path.extension().is_none_or(|e| e == "json") || path.ends_with("care.md") || path.ends_with("care-turn.md") {
                 continue;
             }
             let text = one_line(&std::fs::read_to_string(&path).unwrap_or_default());
@@ -155,6 +155,16 @@ fn a_turn_typed_in_chinese_ends_on_its_language() {
     assert!(last(|_| {}, "今晚我睡不着。"));
     assert!(!last(|_| {}, "I can't sleep tonight."));
     assert!(!last(at_app, "今晚我睡不着。"));
+}
+
+/// Beside each message, their safety stands before the save, and an ordinary
+/// sad day is told apart from it.
+#[test]
+fn a_turn_puts_safety_before_the_save() {
+    let said = super::turn_reminder();
+    let at = |words: &str| said.find(words).unwrap_or_else(|| panic!("{words:?} in {said}"));
+    assert!(at("wanting to die") < at("ordinary day") && at("ordinary day") < at("Memory comes first"));
+    assert!(CARE.contains("Call no tool before or with that first reply."));
 }
 
 /// The prompt has the row for this machine, never the table.

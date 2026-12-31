@@ -458,13 +458,14 @@ pub(crate) async fn recall_into_thread(
     // For every turn that keeps memory as the owner's chat does, so a mission
     // and a turn held to its app stay out. Not persisted to the recall
     // widget: it's an instruction to the agent, not a recalled row. Memory's
-    // words (`ling_mem::reminders`), which recall.sh prints too.
+    // words (`ling_mem::reminders`), which recall.sh prints too, after the
+    // one thing that comes before them (`turn_reminder`).
     if engine.carries_owner_memory() {
         super::thread::add(
             engine,
             crate::message::ChatMessage::new(
                 "system",
-                ling_mem::reminders::CAPTURE_REMINDER.to_string(),
+                crate::engine::prompt::turn_reminder(),
             ),
         );
     }

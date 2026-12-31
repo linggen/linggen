@@ -225,6 +225,18 @@ fn workspace_listing(ws_root: &std::path::Path) -> String {
 /// same file (linggen-mobile `tool/sync_persona.sh`).
 const CARE: &str = include_str!("../../../../../agents/shared/care.md");
 
+/// Said beside each message before memory's own reminder, which otherwise has
+/// the save come first: on 2026-12-30 a cloud model called a tool before it
+/// answered 11 of 32 such messages, and none of 32 with these words. The phone
+/// copies this file too (`note_rule.dart`).
+const CARE_TURN: &str = include_str!("../../../../../agents/shared/care-turn.md");
+
+/// What stands beside each message of a chat that keeps memory: who may not be
+/// safe is answered before anything is noted, then memory's reminder.
+pub fn turn_reminder() -> String {
+    format!("{} {}", CARE_TURN.trim(), ling_mem::reminders::CAPTURE_REMINDER)
+}
+
 /// [`CARE`] with the numbers for where this machine is.
 fn care() -> String {
     CARE.trim()
