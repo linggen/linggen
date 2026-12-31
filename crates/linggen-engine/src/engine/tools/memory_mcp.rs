@@ -1208,8 +1208,10 @@ mod tests {
         let said = reg.call(&update, sent).await.unwrap_or_else(|e| format!("{e:#}"));
         assert!(said.contains("BLOCKED by the user-voice merge guard"), "{said}");
         let sent = augment_in(&reg, &as_agent(dream), &update, doubt).await.unwrap();
-        let row: Value = serde_json::from_str(&reg.call(&update, sent).await.unwrap()).unwrap();
-        assert_eq!(row["status"], "todo", "{row}");
+        let answer: Value = serde_json::from_str(&reg.call(&update, sent).await.unwrap()).unwrap();
+        assert_eq!(answer["status"], "todo", "{answer}");
+        let read = qualify(BUILTIN_MEMORY, "memory_search");
+        let row: Value = serde_json::from_str(&reg.call(&read, json!({"op": "get", "id": rule})).await.unwrap()).unwrap();
         let content = row["content"].as_str().unwrap();
         assert!(content.starts_with("Always run the tests first\n["), "{content}");
         assert!(content.ends_with("] still first? a newer note says last"), "{content}");

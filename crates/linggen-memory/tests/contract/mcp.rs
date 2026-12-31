@@ -83,7 +83,25 @@ async fn an_empty_summary_takes_a_row_out_of_the_index() {
     assert_eq!(kept["summary"], "sign commits");
     let out = call(&m, "memory_update", json!({"id": id, "summary": "", "content": ""})).await;
     assert!(out.get("summary").is_none(), "{out}");
-    assert_eq!(out["content"], "Alex signs commits");
+    let row = call(&m, "memory_search", json!({"op": "get", "id": id})).await;
+    assert_eq!(row["content"], "Alex signs commits", "{row}");
+}
+
+/// A task moved on by one line: the line is dated under the text, every
+/// other word stays, the answer does not read the text back.
+#[tokio::test]
+async fn one_line_moves_a_task_on_and_keeps_every_word() {
+    let m = Mem::start().await;
+    let text = "Move the shop\nNow: plan written.\n[2026-12-09 10:00] Alex asked: \"to Wednesday\"";
+    let task = call(&m, "memory_add", json!({"content": text, "status": "todo"})).await;
+    let id = &task["fact"]["id"];
+    let out = call(&m, "memory_update", json!({"id": id, "status": "active", "log_line": "the sign is up"})).await;
+    assert_eq!((&out["title"], &out["status"]), (&json!("Move the shop"), &json!("active")), "{out}");
+    assert!(out.get("content").is_none(), "{out}");
+    let row = call(&m, "memory_search", json!({"op": "get", "id": id})).await;
+    let (kept, line) = row["content"].as_str().unwrap().rsplit_once('\n').unwrap();
+    assert_eq!(kept, text);
+    assert!(line.starts_with("[20") && line.ends_with("] the sign is up"), "{line}");
 }
 
 #[tokio::test]

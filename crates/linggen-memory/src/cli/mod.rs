@@ -1186,7 +1186,7 @@ async fn cmd_update(
     }
     let summary = settled.summary;
     let content = match &args.log_line {
-        Some(line) => Some(crate::ops::memory::settle::add_line(&row.content, line)?),
+        Some(line) => Some(crate::ops::memory::settle::add_line(&row.content, line).map_err(|e| anyhow!(e.message))?),
         None => args.content,
     };
     let patch = MemoryPatch {
