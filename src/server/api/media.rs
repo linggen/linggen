@@ -32,7 +32,6 @@ use axum::{
 use crate::account::data::{Store, StoreRoot};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -1277,6 +1276,7 @@ fn ensure_wireless_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
 
     const A: &str = "phone-a";
     const B: &str = "phone-b";
