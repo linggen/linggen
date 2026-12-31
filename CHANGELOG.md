@@ -1,6 +1,6 @@
 # Changelog
 
-## [3.3.0] - unreleased — Ling follows through, and does more by voice
+## [3.3.0] - 2026-12-29 — Ling follows through, and does more by voice
 
 **Ling**
 
@@ -29,9 +29,13 @@
 
 - **Lingjing's card duels are new**: thirty cards, ten 灵力, seven places,
   cards that work together, and beasts each with a deck and a way of its own.
+- **After Volume One** you stay in the future piece: the fireworks and the Arcade,
+  the spirit field and the small games are all there.
 - **Shifu's copy to a disk** says which folder gets only what is new, and which
   gets a full copy.
 - An app's page and the chat around it are Chinese throughout in Chinese.
+- A button in Yinyue's words opens the app in the window you tapped, and in no
+  other.
 
 **Installing apps**
 

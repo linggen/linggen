@@ -133,6 +133,14 @@ export function openAppLater(skill: string): (url: string | null) => void {
   };
 }
 
+/** Whether a tap on this surface opens the app right here (`openApp`), rather
+ *  than leaving it to the main window's `app_launched`: the pet window and,
+ *  in the desktop app, an app's own chat leave it. */
+export function opensHere(): boolean {
+  const where = surface();
+  return where === 'main' || where === 'consumer' || (where === 'embed' && !inShell());
+}
+
 /** Whether a tap here on a page of `skill` ends in a new browser tab, by the
  *  same surfaces as `openApp`. */
 function opensBrowserTab(skill: string): boolean {

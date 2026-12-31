@@ -419,6 +419,9 @@ pub struct AgentEngine {
     /// A SILENT after words leaves the words as this run's reply
     /// (`RunSetup::keeps_words_over_a_silence`; `keep_last_reply`).
     pub(crate) words_over_silence: bool,
+    /// What this run's caller may ask once more after its reply
+    /// (`RunSetup::second_ask`).
+    pub(crate) second_ask: Option<crate::engine::turn_place::SecondAsk>,
     /// Where a person's messages sent during this turn wait: each step takes
     /// them in, so they join the running turn instead of ending it.
     pub(crate) inbox: Option<Inbox>,
@@ -830,6 +833,7 @@ impl AgentEngine {
             reply_held: false,
             task_unkept: false,
             words_over_silence: false,
+            second_ask: None,
             inbox: None,
             live_authority: None,
             plan_mode: false,

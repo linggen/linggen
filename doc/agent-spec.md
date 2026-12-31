@@ -382,7 +382,7 @@ run is not news, nor is a completed run whose only failures are known refusals.
 
 An app reports a fact, not the sentence she should say. She words the line
 herself or stays silent: the kickoff is hidden, and her turn ends in `<say>` or
-`SILENT`.
+`SILENT` (§ Speaking unprompted).
 
 - **When.** An ordinary moment waits for a quiet pause (90 s) and a 10-minute
   cooldown; a big one settles in seconds, with a shorter cooldown. An asked
@@ -432,8 +432,14 @@ Mission faults wait for presence and quiet hours but do not spend that ceiling.
 Replies, asked moments and live work notices have their own gates. A glance
 speaks or makes an offer; it does not act.
 
+Only the line in her one `<say>…</say>` is said. When such a turn ends in bare
+text, which may be her line or her thinking, she is asked once more, in the same
+turn, to put the line in the tags or answer `SILENT`; that reply is the last, and
+a tool it calls does not run. Anything else, an empty reply included, is silence.
+
 A turn of hers nobody asked for that fails leaves nothing in the thread, only in
-the log and the run's record. An answer a person asked for still shows its
+the log and the run's record. Only a missing sign-in, which the person can mend,
+is handed to her next unprompted turn on her own thread. An answer a person asked for still shows its
 failure. See [perception](perception-spec.md) for conditions worth raising.
 
 ## Speaking first

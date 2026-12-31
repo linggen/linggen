@@ -508,7 +508,7 @@ async fn a_question_folded_into_a_telling_that_came_to_nothing_is_told() {
             vec![
                 text("I'm here."),
                 // Slow: the second question comes while this telling still runs.
-                crate::support::model::slow(text("He is away, so no line from me now.")),
+                crate::support::model::slow(text("He is away, no line now.\n\nSILENT")),
                 crate::support::say("SECOND-TOLD they need you."),
             ],
         );
@@ -670,7 +670,7 @@ async fn her_held_fact_is_not_used_up_by_a_notice() {
             Agent::Yinyue,
             vec![
                 text("I'm here."),
-                crate::support::error(400, "her model refused"),
+                crate::support::error(400, "AUTH_REQUIRED"),
                 crate::support::say(READY_LINE),
                 crate::support::say("FAULT-LINE the beacon failed."),
             ],

@@ -1626,7 +1626,8 @@ mod tests {
     #[test]
     fn an_unroutable_candidate_is_a_lost_datagram_not_the_end() {
         use std::io::{Error, ErrorKind};
-        assert!(is_lost_datagram(&Error::from_raw_os_error(65))); // EHOSTUNREACH, macOS
+        // The number differs by system (65 on macOS, 113 on Linux).
+        assert!(is_lost_datagram(&Error::from_raw_os_error(libc::EHOSTUNREACH)));
         assert!(is_lost_datagram(&Error::from(ErrorKind::NetworkUnreachable)));
         assert!(is_lost_datagram(&Error::from(ErrorKind::AddrNotAvailable)));
         assert!(!is_lost_datagram(&Error::from(ErrorKind::PermissionDenied)));

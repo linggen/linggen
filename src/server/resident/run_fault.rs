@@ -3,7 +3,9 @@
 //! Another agent's run failing is a notice of Ling's work, told at once or
 //! not at all (`super::herald::tell`). Her own run failing cannot be: waking
 //! her to say her mind is unreachable runs the very thing that failed, and
-//! loops. So that fact is held, one at a time, and rides the next unprompted
+//! loops. One she can say later is held only when the person can mend it — her
+//! model wants a sign-in; a dropped connection in a turn nobody asked for is
+//! the log's alone. It is held, one at a time, and rides the next unprompted
 //! turn on her own thread, beside whatever woke it. While her model stays
 //! down nothing is said at all — the failed run's own chat shows its error. Held is never dropped: a turn
 //! that fails again holds it again. The hold lives in memory; a restart loses
@@ -13,14 +15,18 @@ use std::sync::Mutex;
 
 static HELD: Mutex<Option<String>> = Mutex::new(None);
 
-/// The facts of a failed run, for her. `auth_required`: it failed for want
-/// of a sign-in — the fix is the person's, in Settings.
-pub(super) fn fact(agent_id: &str, auth_required: bool, her_own: bool) -> String {
-    let who = if her_own {
-        "one of your own turns".to_string()
-    } else {
-        format!("a run by the agent \"{agent_id}\"")
-    };
+/// The facts of another agent's failed run, for her. `auth_required`: it
+/// failed for want of a sign-in — the fix is the person's, in Settings.
+pub(super) fn fact(agent_id: &str, auth_required: bool) -> String {
+    told(&format!("a run by the agent \"{agent_id}\""), auth_required)
+}
+
+/// The one failure of her own she tells: her model wants a sign-in.
+pub(super) fn her_sign_in() -> String {
+    told("one of your own turns", true)
+}
+
+fn told(who: &str, auth_required: bool) -> String {
     let why = if auth_required {
         "it needs a sign-in; the person signs in at Settings › Account"
     } else {
@@ -51,9 +57,9 @@ mod tests {
 
     #[test]
     fn a_failed_run_is_facts_she_words_never_a_line_of_the_engines() {
-        let f = fact("ling", false, false);
+        let f = fact("ling", false);
         assert!(f.contains("\"ling\""), "{f}");
-        let auth = fact("yinyue", true, true);
+        let auth = her_sign_in();
         assert!(auth.contains("one of your own turns") && auth.contains("Settings › Account"));
         // The four rotated apologies and the auth line are gone from the
         // engine: no sentence a person reads is written here.

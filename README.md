@@ -130,6 +130,9 @@ agent / app / script) follow the same drop-in pattern. Skills use the open
 [Agent Skills](https://agentskills.io) standard and work in Claude Code
 and Codex too.
 
+An app is a skill with a page and tools of its own. [`examples/plants`](examples/)
+is a whole one in three files: copy it and make it yours.
+
 ---
 
 ## Where Linggen sits

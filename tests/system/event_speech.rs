@@ -102,7 +102,7 @@ async fn an_app_moment_answered_without_the_envelope_says_nothing() {
 #[tokio::test]
 async fn a_fault_answered_without_the_envelope_says_nothing() {
     for (why, reply) in unspoken() {
-        let setup = failing_run_script_with(text(reply));
+        let setup = failing_run_script_with(vec![text(reply)]);
         let w = World::start(setup).await;
         install_beacon(&w.home.linggen_home().join("skills"));
         w.api.post("/api/skills/reload", json!({})).await;
@@ -117,8 +117,8 @@ async fn a_fault_answered_without_the_envelope_says_nothing() {
     }
 }
 
-/// The mission script, with her reply to the fault chosen.
-fn failing_run_script_with(reply: Reply) -> Setup {
+/// The mission script, with her replies chosen.
+fn failing_run_script_with(replies: Vec<Reply>) -> Setup {
     let _ = failing_run_script;
     Setup::default()
         .script(
@@ -128,7 +128,7 @@ fn failing_run_script_with(reply: Reply) -> Setup {
                 text("The lamp check did not complete. DONE"),
             ],
         )
-        .script(Agent::Yinyue, vec![reply])
+        .script(Agent::Yinyue, replies)
 }
 
 #[tokio::test]
@@ -323,4 +323,94 @@ async fn a_condition_is_not_attempted_while_her_thread_is_busy() {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     told_after_its_line(&w, "old-plugin").await;
+}
+
+/// What the engine asks once when a reply of an engine-started turn is bare
+/// text (`row_author::SAY_AGAIN`).
+const ASKED_AGAIN: &str = "Nobody has seen that reply.";
+const RIPE: &str = "The radishes are ripe.";
+
+/// An unasked app moment, answered by `replies` one call after the other.
+async fn a_moment_answered_by(replies: Vec<Reply>) -> World {
+    let w = World::start(Setup::default().script(Agent::Yinyue, replies)).await;
+    let mark = w.mark();
+    dice_in_front(&w).await;
+    let moment = json!({"app": "dice", "text": "The radishes ripened.", "big": true});
+    w.api.post("/api/yinyue/event", moment).await;
+    w.wait_agent(Agent::Yinyue, mark).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    w
+}
+
+/// She left the tags out: asked once in the same turn, her line is said once,
+/// and one row keeps it.
+#[tokio::test]
+async fn a_bare_line_is_asked_about_once_and_said_once() {
+    let w = a_moment_answered_by(vec![text(RIPE), say(RIPE), say("THIRD-LINE")]).await;
+    let calls = w.model.calls_of(Agent::Yinyue);
+    assert_eq!(calls.len(), 2, "one second ask");
+    assert!(!calls[0].text().contains(ASKED_AGAIN));
+    assert!(calls[1].last_user().contains(ASKED_AGAIN), "{:?}", calls[1].thread());
+    assert_eq!(spoken(&w), [RIPE]);
+    let rows = every_row(&w);
+    assert_eq!(rows.matches(RIPE).count(), 1, "{rows}");
+    assert!(!rows.contains(ASKED_AGAIN), "the second ask became a row");
+}
+
+/// Thinking, a silence, nothing, or a tool call after the one second ask:
+/// nothing is said, no tool runs and she is not asked a third time.
+#[tokio::test]
+async fn a_second_reply_that_is_no_line_says_nothing_and_ends_the_turn() {
+    let act = crate::support::tool("note_write", json!({"text": "SECOND-ACT"}));
+    for second in [text("BARE-PROSE again: he is busy."), text("SILENT"), text(""), act] {
+        let why = format!("{second:?}");
+        let w = a_moment_answered_by(vec![text("BARE-PROSE he is busy."), second, say("THIRD-LINE")]).await;
+        assert_eq!(w.model.calls_of(Agent::Yinyue).len(), 2, "{why}");
+        nothing_shown(&w, &why, "BARE-PROSE");
+        assert!(spoken(&w).is_empty(), "{why}: {:?}", spoken(&w));
+        let notes = std::fs::read_to_string(w.home.linggen_home().join("notes/yinyue.json"));
+        assert!(!notes.unwrap_or_default().contains("SECOND-ACT"), "a tool ran on the second ask");
+    }
+}
+
+/// Her woken note is answered by `woken`; then a mission's fault wakes her on
+/// the turn that carries any failure of hers held for the person. Whether one
+/// of her later turns was handed such a failure.
+async fn a_failure_is_held_after(woken: Vec<Reply>) -> bool {
+    let first = 2 + woken.len();
+    let mut hers = vec![
+        crate::support::tool("note_write", json!({"text": "the parcel arrives tomorrow", "look_again": "+40m"})),
+        text("Noted."),
+    ];
+    hers.extend(woken);
+    hers.extend([say("LATER-ONE"), say("LATER-TWO")]);
+    let w = World::start(failing_run_script_with(hers)).await;
+    install_beacon(&w.home.linggen_home().join("skills"));
+    w.api.post("/api/skills/reload", json!({})).await;
+    she_writes_the_note(&w).await;
+    let mark = w.mark();
+    the_clock_moves(&w);
+    w.wait_agent(Agent::Yinyue, mark).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    set_exit(&w, 3);
+    beat_present(&w).await;
+    run_once(&w).await;
+    crate::notes::wait_for("a later turn of hers", || w.model.calls_of(Agent::Yinyue).len() > first).await;
+    let calls = w.model.calls_of(Agent::Yinyue);
+    calls[first..].iter().any(|c| c.text().contains("one of your own turns"))
+}
+
+/// A model that answers an engine-started turn with nothing, to the end: that
+/// is silence, and no failure is held for the person.
+#[tokio::test]
+async fn an_engine_started_turn_that_comes_back_empty_holds_no_failure() {
+    assert!(!a_failure_is_held_after(vec![text(""), text(""), text("")]).await);
+}
+
+/// A failure the person cannot mend is the log's alone; one that wants their
+/// sign-in is held and handed to her.
+#[tokio::test]
+async fn of_her_own_failures_only_a_missing_sign_in_is_held() {
+    assert!(!a_failure_is_held_after(vec![crate::support::error(400, "her model refused")]).await);
+    assert!(a_failure_is_held_after(vec![crate::support::error(400, "AUTH_REQUIRED")]).await);
 }

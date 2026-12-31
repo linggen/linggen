@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plants</title>
+<!-- Carries this page's fetch('/api/…') to the engine, from this Mac or from far away. -->
+<script src="/shared/channel.js"></script>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { max-width: 28rem; margin: 0 auto; padding: 1.5rem; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; align-items: center; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid #8884; }
+  li div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  small { display: block; opacity: .7; }
+  form { display: flex; gap: .5rem; }
+  input { flex: 1; min-width: 0; }
+  input, button { font: inherit; padding: .5rem .8rem; }
+</style>
+</head>
+<body>
+<h1>Plants</h1>
+<ul id="list"></ul>
+<form id="add">
+  <input name="plant" aria-label="A new plant" placeholder="A new plant" required>
+  <button>Add</button>
+</form>
+<p id="said" role="status"></p>
+
+<script type="module">
+const APP = 'plants';
+const list = document.getElementById('list');
+const said = document.getElementById('said');
+
+/** Run one of the app's tools, the same command Ling runs. */
+async function run(tool, args = {}) {
+  const res = await fetch(`/api/skills/${APP}/tools/${tool}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  if (!res.ok) throw new Error(`Linggen answered ${res.status}.`);
+  const { exit_code, stdout, stderr } = await res.json();
+  if (exit_code !== 0) throw new Error(stderr.trim());
+  return stdout.trim();
+}
+
+function row(line) {
+  const [day, name] = line.split('\t');
+  const li = document.createElement('li');
+  const text = document.createElement('div');
+  const when = document.createElement('small');
+  const button = document.createElement('button');
+  // textContent, never innerHTML: a name is whatever someone typed.
+  text.textContent = name;
+  when.textContent = day === 'never' ? 'Not watered yet' : `Watered ${day}`;
+  text.append(when);
+  button.textContent = 'Water';
+  button.setAttribute('aria-label', `Water ${name}`);
+  button.onclick = () => act('WaterPlant', { name });
+  li.append(text, button);
+  return li;
+}
+
+async function show() {
+  const lines = (await run('ListPlants')).split('\n').filter(Boolean);
+  list.replaceChildren(...lines.map(row));
+  if (!lines.length) list.textContent = 'No plants yet.';
+}
+
+async function act(tool, args) {
+  try {
+    said.textContent = await run(tool, args);
+    await show();
+    return true;
+  } catch (e) {
+    said.textContent = e.message;
+    return false;
+  }
+}
+
+document.getElementById('add').onsubmit = async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  if (await act('AddPlant', { name: form.plant.value.trim() })) form.reset();
+};
+
+// Ling may have changed the list while the page was behind another.
+addEventListener('focus', () => show().catch(() => {}));
+show().catch((e) => { said.textContent = e.message; });
+</script>
+</body>
+</html>

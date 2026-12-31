@@ -308,7 +308,7 @@ pub(crate) async fn event_handler(
     // from a world she is not in.
     let theirs = !crate::server::day_session::shares_builders(&state.manager, &crate::server::person::Person::from_wire(req.user_id.as_deref())).await;
     // An app whose world she hasn't entered yet tells her nothing there.
-    if theirs || absent_for_moment(&state, app, session.as_deref()).await {
+    if theirs || absent_for_moment(&state, app, session.as_deref(), req.news).await {
         return (StatusCode::CONFLICT, "absent").into_response();
     }
     // Her turns run as the owner's: a moment below admin wakes none.
@@ -348,12 +348,15 @@ pub(crate) async fn event_handler(
 }
 
 /// Whether the app a moment comes from keeps her away right now — by the
-/// skill of the chat it names, else the skill named as the app.
-async fn absent_for_moment(state: &Arc<ServerState>, app: &str, session: Option<&str>) -> bool {
+/// skill of the chat it names, else the skill named as the app. News with no
+/// chat is told at home, not in the app: there she is when she is there at
+/// all, wherever the app's own world has her just now.
+async fn absent_for_moment(state: &Arc<ServerState>, app: &str, session: Option<&str>, news: bool) -> bool {
     use crate::server::chat::presence;
     let companion = crate::engine::agent::COMPANION_AGENT_ID;
     match session {
         Some(sid) => presence::absent_in_session(&state.manager, sid, companion).await,
+        None if news => !state.manager.agent_present_now(companion).await,
         None => presence::absent_in_skill(&state.manager, app, companion).await,
     }
 }

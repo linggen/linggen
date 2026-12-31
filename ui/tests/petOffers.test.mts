@@ -70,6 +70,7 @@ function deps(answer = '{"ok":true,"url":"/apps/lingjing/index.html?view=lingtia
         assert.equal(posts.length, 0, 'the place is asked for in the click, before the launch goes out');
         return (url: string | null) => { opened.push(url); };
       },
+      opensHere: () => true,
     },
   };
 }
@@ -81,6 +82,15 @@ test('a row\'s tap opens the place and answers nothing', async () => {
   assert.deepEqual(t.posts.map((p) => p.url), ['/api/apps/launch']);
   assert.ok(!t.posts.some((p) => p.url === '/api/yinyue/answer'), 'a row tap posted an answer');
   assert.deepEqual(t.opened, ['/apps/lingjing/index.html?view=lingtian']);
+});
+
+test('a window that opens the page itself has no other window told', async () => {
+  for (const here of [true, false]) {
+    const t = deps();
+    t.d.opensHere = () => here;
+    await tapOffer({ ...files, view: 'lingtian' }, undefined, t.d);
+    assert.equal((t.posts[0].body as { here?: boolean }).here ?? false, here);
+  }
 });
 
 test('a condition\'s tap is answered on its problem with the outcome', async () => {

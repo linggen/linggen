@@ -43,9 +43,16 @@ pub const SPOKEN_CONTRACT: &str =
     "If you need to think first, do it above a blank line: only your \
     final paragraph is spoken aloud, the rest is discarded.";
 /// What an engine-started kickoff carries: the one way to speak. Anything
-/// else she writes in that turn is dropped (`finalize_event`).
+/// else she writes in that turn is dropped (`finalize_event`); bare text is
+/// asked about once first ([`SAY_AGAIN`]).
 pub const SAY_CONTRACT: &str =
     "To speak, put one line in <say>…</say>. Otherwise leave it out.";
+/// Asked once, in the same turn, when an engine-started reply is bare text:
+/// the engine cannot tell her line from her thinking, so she says which.
+pub const SAY_AGAIN: &str =
+    "Nobody has seen that reply. If it is a line meant for the person, send \
+    only that line, in <say>…</say>. If it is a thought, a note, or why you \
+    stay quiet, answer SILENT. Call no tool.";
 /// The marker on a prompt the engine wrote: kept for the model, never shown
 /// as anyone's words (`doc/session.md`, hidden rows).
 pub const HIDDEN: &str = "[HIDDEN]";

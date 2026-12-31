@@ -460,7 +460,7 @@ place:
 - **`withhold`** — the skill's own tools that agent never calls, at the table or through `AppTool`. Any other name refuses the skill at load.
 - **`absent_until`** — the agent isn't there until the value at `path` in the skill's JSON `file` is set: present and not `null`, `false`, `0`, `""`, `[]` or `{}`. Unreadable, or outside the skill folder, counts as unset. A session bound to params may read `session_file: "data/saves/{{session.save}}/state.json"` instead. While absent:
   - a message to it runs no turn: `/api/chat` answers `{"status": "absent", …}` and the page hears `linggen-skill-event` `agent_absent {agent, text}` and says its own line;
-  - an app moment for it is refused (`409 absent`), never queued.
+  - an app moment for it is refused (`409 absent`), never queued. Not `news` that names no session: it is told outside the app, so the machine decides, as with no gate.
 - With no gate declared, the machine decides: an agent that appears only once met (`met_when`, `agent-spec.md`) is not at the table before it is met.
 - An entry with an unknown key or a wrong type is logged and keeps that agent away: a gate written wrong never lets its agent in early.
 
