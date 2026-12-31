@@ -19,11 +19,12 @@ use serde_json::Value;
 use std::sync::Arc;
 
 pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result<Value, MemError> {
-    if req.log_line.is_some() && (req.content.is_some() || req.from.is_some()) {
+    if req.log_line.is_some() && req.from.is_some() {
         return Err(MemError::bad_request(
-            "log_line adds one line to the row as it is; send it without content or from",
+            "log_line adds one line to the row; send it without from",
         ));
     }
+    let new_text = req.content.is_some();
     let warrant = Warrant::of(req.user_directed, req.dream);
     let writer = claim::Writer::of(&req.by, req.dream);
     // To call the person's words someone else's is the first step of
@@ -111,9 +112,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         false => super::settle::appended_line(&existing.content, sent).map(Some),
     });
     if let Some(text) = &req.log_line {
-        let added = super::settle::add_line(&existing.content, text)?;
+        super::settle::line_text(text)?;
         voice::check(std::slice::from_ref(&existing), VoiceAction::AddLine, warrant)?;
-        patch.content = Some(added);
+        patch.content.get_or_insert_with(|| existing.content.clone());
     }
     let resumed_status = super::settle::resume_lapsed(&existing, patch.status, &writer);
     let resumed = patch.status.is_none() && resumed_status.is_some();
@@ -121,15 +122,20 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     if super::settle::reopening(&existing, patch.status) {
         voice::check(std::slice::from_ref(&existing), VoiceAction::Reopen, warrant)?;
     }
-    patch.status = super::settle::changed_status(&existing, patch.status, patch.content.as_deref());
     let mut log_check = None;
     if let Some(content) = patch.content.as_mut() {
-        let sent = std::mem::take(content);
+        let mut sent = std::mem::take(content);
         *content = super::settle::preserve(&existing, &sent);
+        // After the old lines are back: the new one is the last.
+        if let Some(text) = &req.log_line {
+            *content = super::settle::add_line(content, text)?;
+            sent = super::settle::add_line(&sent, text)?;
+        }
         if super::settle::unsettled(&existing) {
             log_check = Some(super::settle::check_log(&existing.content, &sent, content)?);
         }
     }
+    patch.status = super::settle::changed_status(&existing, patch.status, patch.content.as_deref());
     super::settle::why_todo(Some(&existing), patch.status, patch.content.as_deref().unwrap_or(&existing.content))?;
     super::settle::require_waiting_for(patch.status.unwrap_or(existing.status), patch.content.as_deref().unwrap_or(&existing.content))?;
     crate::ops::tasks::check_dates(
@@ -185,7 +191,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
             patch.tier = Some(allowed);
             placement = Some(line);
         }
-    } else if (patch.content.is_some() && req.log_line.is_none()) || target_tier != existing.tier {
+    } else if new_text || target_tier != existing.tier {
         // Metadata-only patches leave an old long row alone, and so does an
         // added line, which has a cap of its own (`log_line`, or one sent
         // after the row's words, `only_a_line`).

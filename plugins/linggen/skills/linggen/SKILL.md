@@ -92,7 +92,7 @@ installed but not running. To update later: use Linggen.app on Mac or `ling upda
 | List   | `memory_search {op:"list", …}` — filters: type, tier, day, source_session, limit |
 | Add    | `memory_add {content, type, from, …}` — no `tier` = episodic; `scope` for the directory it is about, `global:true` when it is about the person; `replace_ids` merges |
 | Update | `memory_update {id, content}` — the whole new text |
-| One step of a task | `memory_update {id, log_line, status}` — one line, dated by the store; the text is not sent again |
+| One step of a task | `memory_update {id, log_line, status}` — one line, dated by the store; the text is not sent again. The top changed too → `content` with it, without the older lines |
 | Settle | `memory_update {id, status:"close"}` — the row is checked: corrected, or fine as it is |
 | Delete | `memory_delete {id}` |
 | Days   | `memory_upkeep {op:"days", undreamed_only:true}` — the dream worklist, oldest first |

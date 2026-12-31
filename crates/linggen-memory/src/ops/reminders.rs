@@ -91,7 +91,7 @@ pub const RECONCILE_NOTE: &str = "Note: a recalled row is wrong if it disagrees 
 /// session's start ([`OPEN_HEADER`]) and `task_get` ([`TASK_GET`]).
 macro_rules! move_on_rule {
     () => {
-        "When one moves on: memory_update THAT row by id: send `log_line` (what changed, one line; the store dates it), and correct the top with `content` when what it says no longer holds; status=active while you work on it, close when done or given up."
+        "When one moves on: memory_update THAT row by id: send `log_line` (what changed, one line; the store dates it), and in the same call the corrected top as `content` when what it says no longer holds; status=active while you work on it, close when done or given up."
     };
 }
 
@@ -153,7 +153,7 @@ If `task_get` is not among your tools, ignore this block.
 - A todo that cannot start yet carries one line 「开始: 2026-12-20」 and/or 「开始: 等 <task id>」; until the date has come and those tasks are closed, do not take it.
 - A task's text: first line the title; then what holds now and what is left; a line 「完成标准: …」 saying what done means; then one `[YYYY-MM-DD HH:MM] what changed` line per change, local time, 24 h.
 - Split a job of several steps into one task per step, each naming its parent's id.
-- At each change, memory_update THAT row: `log_line` for the one dated line; when the top no longer says what holds, `content` with the top corrected and the line in it. Set status close (done or given up) in the same turn the work lands.
+- At each change, memory_update THAT row: `log_line` says what changed (the store dates it and keeps the older lines); when the top no longer says what holds, send it corrected as `content` in the same call. Set status close (done or given up) in the same turn the work lands.
 - A rule and the work to carry it out are two rows: the rule long-term, the work a short-term task naming the rule's id.
 - Brief a subagent with the task id plus how to run it: the worktree, the model, the tests, and the report form (what changed / what was verified / what was not). One task, one agent at a time.
 - A commit for a task carries the trailer line `Task: <id>`, or `Task: <id> close` when the commit finishes it."

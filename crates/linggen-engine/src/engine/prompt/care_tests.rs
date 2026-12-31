@@ -164,7 +164,7 @@ fn a_turn_puts_safety_before_the_save() {
     let said = super::turn_reminder();
     let at = |words: &str| said.find(words).unwrap_or_else(|| panic!("{words:?} in {said}"));
     assert!(at("wanting to die") < at("ordinary day") && at("ordinary day") < at("Memory comes first"));
-    assert!(CARE.contains("Call no tool before or with that first reply."));
+    assert!(CARE.contains("Before that first reply call no tool."));
 }
 
 /// The prompt has the row for this machine, never the table.

@@ -41,7 +41,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_update",
-        description: "Edit one row in place by id (content, type, tier, scope, global or summary); a tier change keeps the id. A standing rule's one-line summary puts it in its directory's index at once; summary:\"\" on its own takes it out. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): only progress to say → log_line alone, with status if it changes: the store dates it and keeps every other word. What the top says no longer holds → content, the top corrected and one line \"[YYYY-MM-DD HH:MM] what changed\" (a dropped [YYYY-MM-DD HH:MM] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close. A todo that must wait for a date or for other tasks carries one line \"开始: YYYY-MM-DD\" and/or \"开始: 等 <task id>\" (the store refuses other words); until it is met no reminder names it as the next todo. Never edit a task another session has active.",
+        description: "Edit one row in place by id (content, type, tier, scope, global or summary); a tier change keeps the id. A standing rule's one-line summary puts it in its directory's index at once; summary:\"\" on its own takes it out. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): every change is one log_line (the store dates it and keeps the older lines), with status if it changes; when the top no longer says what holds, the corrected top as content in the same call; when it is finished or given up set status=close. A todo that must wait for a date or for other tasks carries one line \"开始: YYYY-MM-DD\" and/or \"开始: 等 <task id>\" (the store refuses other words); until it is met no reminder names it as the next todo. Never edit a task another session has active.",
         implicit_op: None,
     },
     ToolDoc {
@@ -456,7 +456,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "properties": {
                     "id":       {"type": "string"},
                     "content":  {"type": "string", "description": "Replacement fact text, whole. Only a step to add? Send log_line instead."},
-                    "log_line": {"type": "string", "description": "One line to add under the row's text (≤ 300 characters, no line break, no date: the store writes \"[YYYY-MM-DD HH:MM]\" before it); nothing else changes. Goes with status, never with content."},
+                    "log_line": {"type": "string", "description": "One line to add under the row's text (≤ 300 characters, no line break, no date: the store writes \"[YYYY-MM-DD HH:MM]\" before it); nothing else changes. Goes with status, and with content when the text above it is new."},
                     "status": {"type": "string", "enum": Status::NAMES, "description": STATUS_WORDS},
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": "Moving tier relocates the row across tables, id preserved. Raising a row to semantic or core needs the user's \"remember this\" (user_directed:true)."},

@@ -351,7 +351,8 @@ then what holds now and what is left; then one line per change, local time:
 - A new talk corrects the top and adds a line. Never a second row.
 - Only a step to say: `memory_update` with `log_line` (and `status`) alone. The store
   dates the line and keeps every other word; the row's text is not sent again. When
-  what the top says no longer holds, `content` corrects it. Either way the answer to
+  what the top says no longer holds, `content` in the same call carries the new top;
+  the older lines need not be sent. Either way the answer to
   an agent is the row without its text (`catalog/memory.rs` `finish`).
 - While a row is open the store puts back a dated line an edit dropped, when its
   date or one of the person's 「…」 quotes is gone, and says so. The log stays

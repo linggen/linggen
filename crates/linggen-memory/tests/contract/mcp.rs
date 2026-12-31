@@ -102,6 +102,12 @@ async fn one_line_moves_a_task_on_and_keeps_every_word() {
     let (kept, line) = row["content"].as_str().unwrap().rsplit_once('\n').unwrap();
     assert_eq!(kept, text);
     assert!(line.starts_with("[20") && line.ends_with("] the sign is up"), "{line}");
+    // The top corrected in the same call, without the older lines: they stay, the new one last.
+    call(&m, "memory_update", json!({"id": id, "content": "Move the shop\nNow: open.", "log_line": "opened"})).await;
+    let row = call(&m, "memory_search", json!({"op": "get", "id": id})).await;
+    let lines: Vec<&str> = row["content"].as_str().unwrap().lines().collect();
+    assert_eq!(lines[..3], ["Move the shop", "Now: open.", "[2026-12-09 10:00] Alex asked: \"to Wednesday\""], "{row}");
+    assert!(lines.len() == 5 && lines[3].ends_with("] the sign is up") && lines[4].ends_with("] opened"), "{row}");
 }
 
 #[tokio::test]
