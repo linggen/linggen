@@ -94,7 +94,7 @@ fn signed_in() -> Option<(String, Option<String>)> {
 // ---- the home latch ----------------------------------------------------
 
 /// `~/.linggen/accounts/`: every account's own app roots, and the home latch.
-fn accounts_dir() -> PathBuf {
+pub(super) fn accounts_dir() -> PathBuf {
     crate::paths::linggen_home().join("accounts")
 }
 

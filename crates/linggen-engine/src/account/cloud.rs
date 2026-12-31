@@ -294,6 +294,7 @@ mod tests {
                 api_token: "tok".into(),
                 user_id: id.map(String::from),
                 user_name: None,
+                user_email: None,
                 avatar_url: None,
             })
         };

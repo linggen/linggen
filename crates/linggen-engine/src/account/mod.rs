@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+pub mod arrival;
 pub mod cloud;
 pub mod cloud_picture;
 pub mod cloud_save;
@@ -109,6 +110,9 @@ pub struct AccountConfig {
     pub user_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_name: Option<String>,
+    /// Tells two accounts of one person apart (`arrival`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_email: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,
 }
@@ -130,7 +134,9 @@ pub fn read_local_account() -> Result<Option<AccountConfig>> {
     }
 }
 
-pub fn save_account(config: &AccountConfig) -> Result<()> {
+/// Private on purpose: a sign-in comes in through [`arrival::arrive`], which
+/// asks before this computer changes accounts.
+fn save_account(config: &AccountConfig) -> Result<()> {
     // A freshly saved key is a new fact; the site has not judged it yet.
     *TOKEN_REJECTED.lock_ok() = None;
     let path = account_path();
@@ -187,6 +193,7 @@ fn migrate_from(
                 api_token: token.clone(),
                 user_id: None,
                 user_name: None,
+                user_email: None,
                 avatar_url: None,
             };
             if let Err(e) = save(&account) {
@@ -213,12 +220,21 @@ pub fn delete_account() -> Result<bool> {
     if !path.exists() {
         return Ok(false);
     }
+    // Whose it was outlives the sign-out, so another account is asked about.
+    if let Some(Err(e)) = load_account().map(|a| arrival::remember(&a)) {
+        tracing::warn!("[accounts] the account signing out could not be remembered: {e}");
+    }
     std::fs::remove_file(&path).context("remove account.toml")?;
+    forget_readings();
+    Ok(true)
+}
+
+/// Let go of what was read of the account that leaves.
+fn forget_readings() {
     let _ = std::fs::remove_file(entitlement_snapshot_path());
     invalidate_entitlement_cache();
     cloud::forget_readings();
     cloud_voice::forget();
-    Ok(true)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -233,9 +249,12 @@ pub enum TokenSource {
 /// one device row and nothing else. Silent on any failure — a sign-out must
 /// not hang on the network, and a key that stays alive unused is harmless.
 pub async fn revoke_own_token() {
-    let Some((token, _)) = resolve_token() else {
-        return;
-    };
+    if let Some((token, _)) = resolve_token() {
+        revoke(&token).await;
+    }
+}
+
+async fn revoke(token: &str) {
     let _ = http()
         .delete(format!("{}/api/auth/token", site_url()))
         .bearer_auth(token)
@@ -302,6 +321,7 @@ pub fn config_from_me(token: String, me: &serde_json::Value) -> AccountConfig {
             .get("display_name")
             .and_then(|v| v.as_str())
             .map(String::from),
+        user_email: me.get("email").and_then(|v| v.as_str()).map(String::from),
         avatar_url: avatar,
     }
 }

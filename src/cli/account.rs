@@ -2,9 +2,9 @@
 //! account credential to `account.toml` and registers this machine; the web UI
 //! sign-in does exactly the same thing, so the two are interchangeable.
 
-use crate::account;
+use crate::account::{self, arrival};
 use anyhow::{bail, Result};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 
 /// Start a one-shot localhost HTTP server that receives the token via redirect.
 /// The browser hands the token back here; it goes straight to account.toml.
@@ -23,7 +23,8 @@ pub(super) async fn receive_token_via_callback() -> Result<Option<String>> {
     );
     println!("  Opening browser for authentication...\n");
 
-    if open::that(&link_url).is_err() {
+    // `LINGGEN_NO_BROWSER`: as in `server::api::account`, a run with no one at its screen.
+    if std::env::var_os("LINGGEN_NO_BROWSER").is_some() || open::that(&link_url).is_err() {
         println!("  Could not open browser. Please visit:");
         println!("  {link_url}\n");
     }
@@ -68,7 +69,7 @@ pub(super) async fn receive_token_via_callback() -> Result<Option<String>> {
         });
 
         // Send a response to close the browser tab
-        let html = "<html><body><h2>✅ Authenticated!</h2><p>You can close this tab and return to the terminal.</p><script>window.close()</script></body></html>";
+        let html = "<html><body><h2>✅ Authenticated!</h2><p>Return to the terminal to finish. You can close this tab.</p><script>window.close()</script></body></html>";
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
             html.len(),
@@ -109,16 +110,29 @@ pub async fn run_login() -> Result<()> {
         _ => bail!("Sign-in did not complete. Please try again."),
     };
 
-    // Best-effort profile fetch; sign-in succeeds even if it fails.
-    let me = account::fetch_me(&token).await.unwrap_or_default();
-    let config = account::config_from_me(token, &me);
+    let config = match arrival::arrive(token).await? {
+        arrival::Arrival::In(config) => config,
+        arrival::Arrival::Asks(switch) => match confirmed(&switch).await? {
+            true => switch.agree().await?,
+            false => {
+                switch.refuse().await;
+                println!(
+                    "  {}\n",
+                    if crate::language::in_chinese() {
+                        "没有换，账号和数据都和之前一样。"
+                    } else {
+                        "Nothing changed: the account and its data are as they were."
+                    }
+                );
+                return Ok(());
+            }
+        },
+    };
     let who = config
         .user_name
         .clone()
         .map(|n| format!(" as {n}"))
         .unwrap_or_default();
-    account::save_account(&config)?;
-
     // Signed in ⇒ this machine is reachable. Same step the web UI runs.
     match account::register_instance().await {
         Ok(_) => println!("\n  ✅ Signed in{who} — this machine is linked."),
@@ -126,6 +140,22 @@ pub async fn run_login() -> Result<()> {
     }
     println!("  Saved to ~/.linggen/account.toml\n");
     Ok(())
+}
+
+/// Ask on the terminal whether to change accounts. Only a clear yes is one:
+/// an empty line, or no one there to answer, leaves things as they are.
+async fn confirmed(switch: &arrival::Switch) -> Result<bool> {
+    print!("\n  {} [y/N] ", switch.question());
+    std::io::Write::flush(&mut std::io::stdout())?;
+    let mut line = String::new();
+    tokio::io::BufReader::new(tokio::io::stdin())
+        .read_line(&mut line)
+        .await?;
+    println!();
+    Ok(matches!(
+        line.trim().to_lowercase().as_str(),
+        "y" | "yes" | "是" | "好"
+    ))
 }
 
 pub async fn run_logout() -> Result<()> {

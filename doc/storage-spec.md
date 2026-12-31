@@ -55,6 +55,7 @@ Where everything Linggen keeps lives on disk. No database server: files, and the
 ├── ling-events/, moments/            # What Ling and Yinyue are still to say, kept past a restart
 ├── accounts/                         # Whose data is whose (§ Accounts)
 │   ├── home.json                     # This Mac's home account
+│   ├── last.json                     # The account that signed out last: its id and name, never its key
 │   └── {folder}/                     # Another account's own part: apps/{skill}/ and the stores above
 ├── notes/{agent}.json                # An agent's own open notes
 ├── met/{agent}.json                  # The latch of an agent that appears only once met
@@ -127,6 +128,8 @@ Read and written only by `server::people`, atomically. What it means is in `perm
 ### Accounts (`accounts/`)
 
 `home.json` names this Mac's home account. It is written once, when the Mac is first signed in, and never changes: a second account never replaces it. The home account's data stays where each app and store always kept it; nothing moves. While there is no latch, a signed-out Mac is home. A latch that does not read makes no account home and is never written over.
+
+`last.json` is written at a sign-out: `{ "account", "label" }`. A finished sign-in is compared with the account signed in, else `last.json`, else the home account. The same one, or a first one, is taken at once; another one waits for the person's yes, and until then nothing here changes. `account::arrival` decides it, for the web UI and `ling account login`.
 
 Any other account — a signed-out Mac too, once a home is kept — has its own folder, `accounts/{folder}/`:
 

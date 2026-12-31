@@ -191,6 +191,9 @@ async fn run() -> Result<()> {
         (Config::default(), None)
     });
 
+    // A command speaks the person's language too, not only the engine.
+    crate::language::set_setting(config.language.clone());
+
     let cli = Cli::parse();
     #[cfg(feature = "test-support")]
     if cli.test_prepare_empty {

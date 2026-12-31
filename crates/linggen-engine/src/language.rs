@@ -38,6 +38,11 @@ pub fn effective() -> String {
         .unwrap_or_else(|| FALLBACK.to_string())
 }
 
+/// Whether the language in effect is Chinese: for a line with two wordings.
+pub fn in_chinese() -> bool {
+    effective().starts_with("zh")
+}
+
 /// The language's English name, for the prompt ("Simplified Chinese").
 /// An unknown tag names itself.
 pub fn display_name(tag: &str) -> String {
