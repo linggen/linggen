@@ -4,7 +4,7 @@
 use super::Routes;
 use crate::server::api;
 use crate::server::api::account::{
-    get_account, get_account_callback, post_account_checkout, post_account_login,
+    get_account, get_account_callback, post_account_checkout, post_account_login, post_account_switch,
     post_account_logout,
 };
 use crate::server::api::agents::{
@@ -113,6 +113,7 @@ pub(super) fn routes() -> Routes {
         .route("/api/user/language", get(get_user_language).post(set_user_language))
         .route("/api/account/login", post(post_account_login))
         .route("/api/account/callback", get(get_account_callback))
+        .route("/api/account/switch", post(post_account_switch))
         .route("/api/account/logout", post(post_account_logout))
         .route("/api/account/checkout", post(post_account_checkout))
         // Utilities

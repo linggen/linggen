@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- **Another account asks first.** Signing in with an account this Mac did not use
+  before asks "This Mac was using X. Switch to Y?", on the page and in
+  `ling account login`. Until the yes, the old sign-in and its data stay in use.
+
 ## [3.3.0] - 2026-12-29 — Ling follows through, and does more by voice
 
 **Ling**

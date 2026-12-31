@@ -2,11 +2,12 @@
 //! (app shells, web UI, CLI). The daemon owns the token; callers never see
 //! it. See linggensite/doc/entitlement-spec.md.
 
-use crate::account;
+use crate::account::{self, arrival};
+use crate::language::in_chinese;
 use crate::server::ServerState;
 use crate::util::LockExt;
 use axum::{
-    extract::{Json, Query, State},
+    extract::{Form, Json, Query, State},
     http::StatusCode,
     response::{Html, IntoResponse},
 };
@@ -115,27 +116,116 @@ pub(crate) async fn get_account_callback(
     State(state): State<Arc<ServerState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
-    if let Err(page) = accept_callback(params).await {
-        return page;
+    match accept_callback(params).await {
+        Err(page) => page,
+        Ok(arrival::Arrival::In(_)) => signed_in(&state).await,
+        Ok(arrival::Arrival::Asks(switch)) => ask_to_switch(switch),
     }
-    super::config::adopt_default_after_sign_in(&state, crate::config::SignIn::LinggenAccount).await;
+}
+
+/// What every finished sign-in does, asked about or not.
+async fn signed_in(state: &Arc<ServerState>) -> Html<String> {
+    super::config::adopt_default_after_sign_in(state, crate::config::SignIn::LinggenAccount).await;
     // Signed in ⇒ this machine is reachable. Registering here is what makes
     // "signed in on the web UI" and "online on the dashboard" the same fact;
     // the relay supervisor picks up the new credential within 30s.
     if let Err(e) = account::register_instance().await {
         tracing::warn!("Signed in, but machine registration failed: {e}");
     }
-    crate::server::ling_events::signed_in(&state);
-    Html(
-        "<html><body><h2>Signed in!</h2><p>You can close this tab and return to the app.</p>\
-         <script>window.close()</script></body></html>"
-            .to_string(),
-    )
+    crate::server::ling_events::signed_in(state);
+    page(match in_chinese() {
+        true => "<h2>已登录</h2><p>可以关掉这个页面，回到 Linggen。</p><script>window.close()</script>",
+        false => "<h2>Signed in!</h2><p>You can close this tab and return to the app.</p><script>window.close()</script>",
+    })
 }
 
-/// Verify the single-use CSRF state, then store the token in
-/// ~/.linggen/account.toml. The page to show when it did not work.
-async fn accept_callback(params: HashMap<String, String>) -> Result<(), Html<String>> {
+/// Another account than this computer used before, waiting for the person's
+/// word on the page the callback showed (`arrival`). One at a time; `id` is
+/// that page's own, so an older page answers nothing.
+struct PendingSwitch {
+    id: String,
+    switch: arrival::Switch,
+}
+
+static PENDING_SWITCH: Mutex<Option<PendingSwitch>> = Mutex::new(None);
+
+/// The question, as a page with its two answers. A plain form: it needs no
+/// script, and only a page of this engine's own may post it.
+fn ask_to_switch(switch: arrival::Switch) -> Html<String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let question = html_text(&switch.question());
+    let (yes, no) = match in_chinese() {
+        true => ("换成这个账号", "不换，保持原样"),
+        false => ("Switch", "Keep it as it is"),
+    };
+    let page = page(&format!(
+        "<h2>{question}</h2><form method=\"post\" action=\"/api/account/switch\">\
+         <input type=\"hidden\" name=\"id\" value=\"{id}\">\
+         <button name=\"answer\" value=\"no\">{no}</button> \
+         <button name=\"answer\" value=\"yes\">{yes}</button></form>"
+    ));
+    let older = PENDING_SWITCH
+        .lock_ok()
+        .replace(PendingSwitch { id, switch });
+    if let Some(older) = older {
+        tokio::spawn(older.switch.refuse());
+    }
+    page
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct SwitchAnswer {
+    id: String,
+    answer: String,
+}
+
+/// POST /api/account/switch {id, answer} — the person's word on
+/// [`ask_to_switch`]'s page: `yes` signs in the new account, anything else
+/// leaves the old one as it was.
+pub(crate) async fn post_account_switch(
+    State(state): State<Arc<ServerState>>,
+    Form(said): Form<SwitchAnswer>,
+) -> Html<String> {
+    let pending = PENDING_SWITCH.lock_ok().take_if(|p| p.id == said.id);
+    let Some(PendingSwitch { switch, .. }) = pending else {
+        return fail_page(match in_chinese() {
+            true => "这个问题已经过去了，请重新登录。",
+            false => "This question has passed. Please sign in again.",
+        });
+    };
+    if said.answer != "yes" {
+        switch.refuse().await;
+        return page(match in_chinese() {
+            true => "<h2>没有换</h2><p>账号和数据都和之前一样。可以关掉这个页面了。</p>",
+            false => "<h2>Nothing changed</h2><p>The account and its data are as they were. You can close this tab.</p>",
+        });
+    }
+    match switch.agree().await {
+        Ok(_) => signed_in(&state).await,
+        Err(e) => fail_page(&html_text(&format!("Could not save account: {e}"))),
+    }
+}
+
+fn page(body: &str) -> Html<String> {
+    Html(format!(
+        "<html><head><meta charset=\"utf-8\"><style>body{{font:16px/1.5 system-ui;max-width:30em;margin:20vh auto;padding:0 1em;text-align:center}}\
+         button{{font:inherit;padding:.5em 1.2em;margin:.3em}}</style></head><body>{body}</body></html>"
+    ))
+}
+
+/// `text` as words on a page, never as markup: a name is the person's own.
+fn html_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Verify the single-use CSRF state, then hand the token to
+/// [`arrival::arrive`]. The page to show when it did not work.
+async fn accept_callback(
+    params: HashMap<String, String>,
+) -> Result<arrival::Arrival, Html<String>> {
     // Only the matching state spends the pending sign-in: a call with
     // another one changes nothing.
     let state_ok = {
@@ -158,16 +248,18 @@ async fn accept_callback(params: HashMap<String, String>) -> Result<(), Html<Str
         Some(t) if t.starts_with("usr_") => t.clone(),
         _ => return Err(fail_page("No valid token received.")),
     };
-    // Best-effort profile fetch; sign-in succeeds even if it fails.
-    let me = account::fetch_me(&token).await.unwrap_or_default();
-    account::save_account(&account::config_from_me(token, &me))
-        .map_err(|e| fail_page(&format!("Could not save account: {e}")))
+    arrival::arrive(token)
+        .await
+        .map_err(|e| fail_page(&html_text(&e.to_string())))
 }
 
 fn fail_page(reason: &str) -> Html<String> {
-    Html(format!(
-        "<html><body><h2>Sign-in failed</h2><p>{reason}</p></body></html>"
-    ))
+    let title = if in_chinese() {
+        "登录没有成功"
+    } else {
+        "Sign-in failed"
+    };
+    page(&format!("<h2>{title}</h2><p>{reason}</p>"))
 }
 
 /// POST /api/account/logout — remove account.toml (billing sign-out).

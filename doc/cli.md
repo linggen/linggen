@@ -103,7 +103,7 @@ There a sha256 is required, and a failed fetch is an error, never a fallback to 
 
 ## account and auth
 
-`ling account login` signs in to linggen.dev in the browser. It is the one account credential, for billing, cloud models, remote access and rooms, kept in `~/.linggen/account.toml`. Signing in also registers this machine, so a signed-in engine is an online one, and signing out takes it offline. `status` shows subscriptions and trial use. The page does the same and is the usual way; the command is for terminals.
+`ling account login` signs in to linggen.dev in the browser. It is the one account credential, for billing, cloud models, remote access and rooms, kept in `~/.linggen/account.toml`. Signing in also registers this machine, so a signed-in engine is an online one, and signing out takes it offline. `status` shows subscriptions and trial use. The page does the same and is the usual way; the command is for terminals. When the account is not the one this Mac used before, both ask first ("This Mac was using X. Switch to Y?"); only a yes changes it, and with no one at the terminal the answer is no.
 
 `ling auth` is the sign-in to a ChatGPT subscription, whose models Linggen can then use.
 
