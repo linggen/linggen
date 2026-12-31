@@ -349,6 +349,10 @@ open task is never swept or promoted; closed, it lives its 30 days from then.
 then what holds now and what is left; then one line per change, local time:
 `[2026-12-02 09:15] moved to Wednesday, "a few days later"`.
 - A new talk corrects the top and adds a line. Never a second row.
+- Only a step to say: `memory_update` with `log_line` (and `status`) alone. The store
+  dates the line and keeps every other word; the row's text is not sent again. When
+  what the top says no longer holds, `content` corrects it. Either way the answer to
+  an agent is the row without its text (`catalog/memory.rs` `finish`).
 - While a row is open the store puts back a dated line an edit dropped, when its
   date or one of the person's 「…」 quotes is gone, and says so. The log stays
   in date order.

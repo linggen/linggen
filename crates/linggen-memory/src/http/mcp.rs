@@ -510,16 +510,31 @@ mod tests {
         assert_eq!(reached.len(), 17, "{reached:?}");
     }
 
-    /// The audit says what it cannot settle on the row itself: the line is
-    /// taken with the status, and shown in no tool's text.
+    /// One line added to a row, with its status: a field the tool's text
+    /// shows for an update, and no other tool takes.
     #[test]
-    fn the_dream_can_say_its_doubt_on_a_row() {
+    fn an_update_takes_one_line_with_its_status() {
         let sent = json!({"id": "a", "status": "todo", "log_line": "is it still so?"});
         assert_eq!(ran("memory_update", sent.clone()), sent);
-        let shown = serde_json::to_string(&tool_defs()).unwrap();
-        assert!(!shown.contains("log_line"), "{shown}");
+        let shows = |tool: &Value| tool["inputSchema"]["properties"].get("log_line").is_some();
+        let with: Vec<Value> = tool_defs().into_iter().filter(shows).collect();
+        assert_eq!(with.len(), 1);
+        assert_eq!(with[0]["name"], "memory_update");
         let why = refused("memory_add", json!({"content": "x", "log_line": "y"}));
         assert!(why.contains("unknown field `log_line`"), "{why}");
+    }
+
+    /// An update answers which row and how it stands, never its whole text.
+    #[test]
+    fn an_updates_answer_leaves_the_rows_text_out() {
+        let mut row = json!({"id": "a", "status": "active", "content": "Title\nlong\n[2026-12-30 10:00] a",
+            "log": {"restored": ["[2026-12-30 10:00] a"], "top_changed": false}});
+        apply_response_fixes("update", &mut row);
+        assert_eq!(row, json!({"id": "a", "status": "active", "title": "Title",
+            "log": {"restored": 1, "top_changed": false}}));
+        let mut read = json!({"content": "Title\nlong"});
+        apply_response_fixes("get", &mut read);
+        assert_eq!(read["content"], "Title\nlong");
     }
 
     /// An op the review queue had: nothing runs, the agent is told what to

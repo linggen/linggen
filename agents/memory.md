@@ -291,8 +291,7 @@ There is no list beside the memory. A row says itself how it stands:
 - **`todo`** on a long-term row — an old row to check. You set it when
   you doubt a row and cannot settle it, with what you saw as one line:
   `memory_update {"id":"<id>","status":"todo","log_line":"<one plain line, ≤ 300 characters>"}`.
-  `log_line` is yours to send though the tool's fields do not list it:
-  the store writes it under the row's own text as `[<today>] …` and
+  The store writes `log_line` under the row's own text as `[<today>] …` and
   leaves every other character as it is, so you may add it to a row in
   the user's own words, a core row and a standing rule too. Never send
   `content` with it.

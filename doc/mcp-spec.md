@@ -50,7 +50,7 @@ Who may call, and what they see, does not depend on the revision. The door annou
 What a row, a tier and a task are: `memory-spec.md`.
 
 - **`memory_search`** — with only a `query`, a ranked search. `op=get` reads one row by id; `op=list` browses by filter.
-- **`memory_add`**, **`memory_update`**, **`memory_delete`** — one row at a time. `replace_ids` on an add merges rows in one step. An unknown field is refused, never dropped.
+- **`memory_add`**, **`memory_update`**, **`memory_delete`** — one row at a time. `replace_ids` on an add merges rows in one step. `log_line` on an update adds one dated line and leaves the rest of the row alone. An unknown field is refused, never dropped.
 - **`task_get`** — the person's open tasks, one by id, or those with one status.
 - **`memory_upkeep`** — needs an `op`. `session_start`, `recall` and `task_commit` are the hosts' own calls: what a session loads, what a turn recalls, and a commit whose `Task: <id>` lines move those tasks. The rest are the steps of the scan, dream and solve runbooks.
   - `dream_status` says what upkeep is due and why the last run failed.

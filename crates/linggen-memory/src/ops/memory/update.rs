@@ -111,10 +111,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         false => super::settle::appended_line(&existing.content, sent).map(Some),
     });
     if let Some(text) = &req.log_line {
-        let text = super::settle::line_text(text)?;
+        let added = super::settle::add_line(&existing.content, text)?;
         voice::check(std::slice::from_ref(&existing), VoiceAction::AddLine, warrant)?;
-        let day = super::settle::line_stamp();
-        patch.content = Some(super::settle::with_line(&existing.content, &day, text));
+        patch.content = Some(added);
     }
     let resumed_status = super::settle::resume_lapsed(&existing, patch.status, &writer);
     let resumed = patch.status.is_none() && resumed_status.is_some();

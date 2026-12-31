@@ -508,6 +508,11 @@ pub struct UpdateArgs {
     #[arg(long)]
     pub content: Option<String>,
 
+    /// Add one line under the row's text, dated by the store; nothing else
+    /// changes. Goes with --status, never with --content.
+    #[arg(long, conflicts_with_all = ["content", "from"])]
+    pub log_line: Option<String>,
+
     /// New one-line summary (≤ 80 chars).
     #[arg(long)]
     pub summary: Option<String>,
@@ -1180,8 +1185,12 @@ async fn cmd_update(
         eprintln!("{}: {note}", crate::memory::index::NOTE_KEY);
     }
     let summary = settled.summary;
+    let content = match &args.log_line {
+        Some(line) => Some(crate::ops::memory::settle::add_line(&row.content, line)?),
+        None => args.content,
+    };
     let patch = MemoryPatch {
-        content: args.content,
+        content,
         summary: Some(summary),
         r#type: args.r#type.map(Into::into),
         tier: args.tier.map(Into::into),

@@ -26,19 +26,15 @@ You are **Ling**, operating inside the linggen skill — the user's
 durable cross-session memory (plus browser control, below). Memory is
 your surface: you read and write the user's permanent biography.
 
-**Interface order:** prefer the six memory MCP tools of the `linggen`
-server — `memory_search` (a query alone = semantic search; `op:"get"` by
-id; `op:"list"` by filters), `memory_add`, `memory_update`,
-`memory_delete`, `memory_upkeep` (`op` = one step of the scan, dream
-and solve runbooks), and `task_get` (the open tasks) — Linggen's memory, served by the Linggen engine at
-its one door, `/mcp`. When the MCP server is unavailable
-(headless host, no MCP), fall back to the **`ling mem` CLI** via `Bash` —
-**only when Linggen runs on this machine**: `ling mem` opens this
-machine's store, so on a host pointed at another machine's Linggen
-(`~/.linggen/client.json` names a non-loopback address) it would write a
-second, separate store. There, MCP is the only path. Every command in
-this document works on both paths. One store, same semantics across
-every host that loads this skill.
+**Interface: the memory MCP tools** of the `linggen` server —
+`memory_search` (a query alone = semantic search; `op:"get"` by id;
+`op:"list"` by filters), `memory_add`, `memory_update`, `memory_delete`,
+`memory_upkeep` (`op` = one step of the scan, dream and solve runbooks),
+and `task_get` (the open tasks) — Linggen's memory, served by the
+Linggen engine at its one door, `/mcp`. Looking up, saving, correcting
+and deleting go through them and nothing else: they carry the session's
+directory and author, and reach the right machine's store. The
+`ling mem` command line is for what no tool does (§ The command line).
 
 *Part of the [Linggen](https://linggen.dev) agent platform.*
 
@@ -56,8 +52,7 @@ on Claude Code, `${PLUGIN_ROOT}/skills/linggen/` on Codex.
 ## First use — ensure Linggen is installed
 
 This skill has one required program: **`ling`** (Linggen, the engine). It
-hosts memory — the `ling mem` CLI every Bash-only channel shells out to —
-and serves all its tools (memory, `agent_*`, `browser_*`, `app`) on its one
+hosts memory and serves all its tools (memory, `agent_*`, `browser_*`, `app`) on its one
 MCP door, `127.0.0.1:9527/mcp`. The Claude Code / Codex plugin's session-start hook
 installs and starts it automatically (the install runs in the
 background, disclosed in the session context) — unless
@@ -88,39 +83,36 @@ dir), tell the user and stop memory work for this session — nothing
 answers without Linggen. Start it with `ling --web` (or Linggen.app) when
 installed but not running. To update later: use Linggen.app on Mac or `ling update` on Linux.
 
-## Interface — the `ling mem` CLI
+## The memory calls
 
-The MCP tools above and the **`ling mem` CLI** reach the same store.
-With Linggen up, `ling mem <verb>` goes to it over HTTP; with it down, it
-opens this machine's store directly. Same backend on every host — Claude
-Code and Codex — so the calling syntax doesn't change when you
-switch agents. (On a host that uses another machine's Linggen, use the
-MCP tools only — see Interface order above.)
-
-| Op | CLI |
+| Op | Call |
 |:---|:---|
-| Search | `ling mem search "..." [--scope-root <root>] [--app <name>] [--limit N]` (MCP: `memory_search {query}`) |
-| Get    | `ling mem get <id>` (MCP: `memory_search {op:"get", id}`) |
-| List   | (MCP: `memory_search {op:"list", …}`) `ling mem list [--type ...] [--day YYYY-MM-DD] [--has-summary true] [--source-session <id>] [--limit N] ...` |
-| Add    | `ling mem add "..." --type <t> --from <user\|agent> [--tier ...] [--scope <dir>] [--global] [--source-session <id>] [--replace <id>]` — omitted `--tier` = episodic; pass the host session id on live captures so a later `scan` of the day skips sessions that already contributed |
-| Update | `ling mem edit <id> [--content ...] [--scope <dir>\|--clear-scope]` (or the back-compat alias `ling mem update <id> ...`) |
-| Session start | `ling mem session-start [--cwd <dir>] [--root <dir>]` (MCP: `memory_upkeep` op=session_start, the host's call) — core, the scope candidates line, and the index for that dir |
-| Delete | `ling mem delete <id> --yes` |
-| Days   | `ling mem days [--undreamed]` (MCP: `memory_upkeep` op=days) — per-day verb flags (scanned / dreamed) + `first_unscanned` / `first_undreamed`; `--undreamed` = the dream worklist, oldest first |
-| Stamp  | `ling mem remember-day <date> --judged N` (MCP: `memory_upkeep` op=remember_day) — mark a day judged after a remember pass |
-| Sweep  | `ling mem sweep [--dry-run]` (MCP: `memory_upkeep` op=sweep) — the forget stage: evict judged episodic rows past TTL; never touches un-judged rows |
-| Chains | `ling mem chains [--kind cited\|marker\|subject\|due\|solve] [--derived-only] [--limit N] [--offset N]` (MCP: `memory_upkeep` op=chains) — condense scan: stale same-subject chains in long-term memory (read-only; judgment is yours) |
-| To check | `ling mem chains --kind solve` (MCP: `memory_upkeep` op=chains kind=solve) — the long-term rows with `status: todo`: the leftovers a dream could not settle itself, each with its doubt as a dated line under its text (facts only; you are the solver — see the Solve mode) |
-| Settle | `ling mem edit <id> --status close [--content "..."]` (MCP: `memory_update {id, status:"close"}`) — the row is checked: corrected, or fine as it is |
+| Search | `memory_search {query}` |
+| Get    | `memory_search {op:"get", id}` |
+| List   | `memory_search {op:"list", …}` — filters: type, tier, day, source_session, limit |
+| Add    | `memory_add {content, type, from, …}` — no `tier` = episodic; `scope` for the directory it is about, `global:true` when it is about the person; `replace_ids` merges |
+| Update | `memory_update {id, content}` — the whole new text |
+| One step of a task | `memory_update {id, log_line, status}` — one line, dated by the store; the text is not sent again |
+| Settle | `memory_update {id, status:"close"}` — the row is checked: corrected, or fine as it is |
+| Delete | `memory_delete {id}` |
+| Days   | `memory_upkeep {op:"days", undreamed_only:true}` — the dream worklist, oldest first |
+| Stamp  | `memory_upkeep {op:"remember_day", date}` — a day judged after a remember pass |
+| Sweep  | `memory_upkeep {op:"sweep"}` — evict judged episodic rows past TTL; never an un-judged row |
+| Chains | `memory_upkeep {op:"chains", kind}` — stale same-subject chains in long-term memory (read-only; judgment is yours) |
+| To check | `memory_upkeep {op:"chains", kind:"solve"}` — the long-term rows with `status: todo`, each with its doubt as a dated line under its text (you are the solver — see the Solve mode) |
 
 **Anchor relative time in every saved row** — substitute today's date in before writing (e.g. if today is 2026-07-07: "turned 3 last month" → "turned 3 in 2026-06, as of 2026-07-07"); relative words rot silently.
 
-**Always pipe CLI list/search/get output through `jq -c 'del(.vector)'`** —
-raw output includes 1024-dim embedding floats (Qwen3-Embedding-0.6B) that blow up context.
+### The command line
 
-```bash
-ling mem search "node 22 quirk" --limit 5 --format json | jq -c 'del(.vector)'
-```
+`ling mem` reaches the same store. It is for a person at a terminal, a
+script, and the few things no tool does: `ling mem export` (a backup),
+`ling mem scan <date>` (reads a day's session logs), `ling mem forget`
+(bulk delete by filter), `ling mem stats`. A host with no MCP at all can
+use it too (`ling mem --help`; pipe JSON through `jq -c 'del(.vector)'`,
+the raw rows carry 1024 numbers each). Only **on the machine Linggen runs
+on**: where `~/.linggen/client.json` names another machine it would open a
+second, separate store.
 
 ## The three tiers
 
@@ -128,21 +120,20 @@ ling mem search "node 22 quirk" --limit 5 --format json | jq -c 'del(.vector)'
 |:---|:---|:---|
 | **Core** | Rows with `tier=core` in the `semantic` table | Narrow universals about the **person** — name, role, location, timezone, languages, pets / family. Always-loaded set; the host injects them at session start. Keep tight. |
 | **Long-term** | Rows with `tier=semantic` | Everything else durable: long-term goals / vision, cross-project preferences, decisions whose reasoning is the retrieval value, cross-project tech gotchas. Retrieved on demand. **The rule: save with no tier (episodic): the nightly dream promotes only what is about the person or how they work everywhere and will hold for months. Plans, prices, release decisions, go-aheads and progress stay episodic, even in the user's words. Only "remember this" or a stated standing rule goes straight to semantic or core, with `user_directed:true`. Unsure: episodic.** The store enforces it: a semantic or core write with neither the person's "remember this" nor the dream behind it lands in episodic and the answer says so; a built / fixed / tried row from an agent lands in episodic whatever tier was asked; a semantic or core add over 600 characters is refused. Test: strip the date and commit hash; still useful in three months? If not, episodic. |
-| **Episodic** | The `episodic` staging table | **Per-turn working capture** — append uncertain-durability signal here each turn (fast, append-only, no search-first): `memory_add` with no `tier` (CLI: `ling mem add "<content>"`, no `--tier`). Episodic is the user's **short-term memory**: the dream pass *remembers* each day (promotes durable rows to core/semantic, deletes nothing), and the *forget sweep* (`ling mem sweep`) ages out judged rows after the TTL. The agent captures here now — the every-N-turns encoder subagent is retired. |
+| **Episodic** | The `episodic` staging table | **Per-turn working capture** — append uncertain-durability signal here each turn (fast, append-only, no search-first): `memory_add` with no `tier`. Episodic is the user's **short-term memory**: the dream pass *remembers* each day (promotes durable rows to core/semantic, deletes nothing), and the *forget sweep* (`memory_upkeep` op=sweep) ages out judged rows after the TTL. The agent captures here now — the every-N-turns encoder subagent is retired. |
 
 Core and long-term share the `semantic` table — only the `tier` column
 differs. Episodic lives in its own table at
 `~/.linggen/memory/memory.lancedb/episodic.lance`.
 
-**Write the tier explicitly when the person said "remember this" about a core fact (`--user-directed`):**
+**Write the tier explicitly when the person said "remember this" about a core fact:**
 
-```bash
-ling mem add "<content>" --type fact --from user --tier core --user-directed
-ling mem list --tier core --limit 100 | jq -c 'del(.vector)'
+```json
+memory_add {"content": "<content>", "type": "fact", "from": "user", "tier": "core", "user_directed": true}
 ```
 
-Omit `--tier` and the row lands **episodic** (the default per-turn
-capture). Write `--tier semantic --user-directed` for a long-term row the person asked to be remembered.
+Omit `tier` and the row lands **episodic** (the default per-turn
+capture). Pass `"tier":"semantic","user_directed":true` for a long-term row the person asked to be remembered.
 
 **If a candidate doesn't clearly fit core or long-term but might matter
 later → episodic** (omit the tier; staging, the dream pass sorts it
@@ -156,7 +147,7 @@ about* it, never the file body, and Memory never writes to
 `<project>/AGENTS.md`, `CLAUDE.md`, source, or docs.
 
 **Goals and projects → long-term, not core.** *"User is building Linggen
-as an agent platform"* is a goal — `tier=semantic`, not `--tier core`. Core is about the person;
+as an agent platform"* is a goal — `tier=semantic`, not core. Core is about the person;
 goals are about the work. Rule of thumb: progressive-form verbs
 (*"is building"*, *"wants to ship"*) or a project name → goal →
 long-term. Names the person (*"is Alex"*, *"lives in Shanghai"*) →
@@ -191,15 +182,14 @@ non-trivial save decisions.
 When the user utters one of these in regular chat, save immediately. No
 widget, no confirmation, no verbose reply — just save and continue. A row
 goes straight to core or long-term only when the person said "remember"
-or stated a standing rule (item 5) — pass `user_directed:true` (CLI
-`--user-directed`); otherwise omit the tier — it lands episodic and the
+or stated a standing rule (item 5) — pass `user_directed:true`; otherwise omit the tier — it lands episodic and the
 dream decides.
 
-1. **Name + relationship** — *"my cat <name>"*, *"my wife <name>"*, *"my colleague <name>"* → `ling mem add "..." --type fact --from user --tier core`. Record exactly what the user said; never invent names, ages, breeds, or other specifics.
-2. **Location / timezone** — *"I live in Shanghai"*, *"my timezone is PST"* → add with `--tier core`, `--type fact`.
-3. **Role / identity** — *"I'm a robotics engineer"*, *"I founded Linggen"* → add with `--tier core`, `--type fact`.
-4. **Long-term goal / vision** — *"I'm building X as Y"* → add with `--tier semantic --type fact`, scoped to the directory it is about (or `--global` when it spans the person's work). **Do NOT** use `--tier core` — goals belong in the long-term tier.
-5. **Commitment-language preference** — *"always X"*, *"never Y"*, *"from now on Z"* → add with `--type preference --from user --tier semantic`, `--global` when it holds everywhere, else scoped to its directory. **Not** core (decided 2026-09-09): core is who they are, not how they want the work done — the always-on block stays tiny, and recall surfaces a rule when its subject comes up.
+1. **Name + relationship** — *"my cat <name>"*, *"my wife <name>"*, *"my colleague <name>"* → `memory_add` with `type:"fact"`, `from:"user"`, `tier:"core"`. Record exactly what the user said; never invent names, ages, breeds, or other specifics.
+2. **Location / timezone** — *"I live in Shanghai"*, *"my timezone is PST"* → the same.
+3. **Role / identity** — *"I'm a robotics engineer"*, *"I founded Linggen"* → the same.
+4. **Long-term goal / vision** — *"I'm building X as Y"* → `tier:"semantic"`, `type:"fact"`, `scope` the directory it is about (or `global:true` when it spans the person's work). **Do NOT** use core — goals belong in the long-term tier.
+5. **Commitment-language preference** — *"always X"*, *"never Y"*, *"from now on Z"* → `type:"preference"`, `from:"user"`, `tier:"semantic"`, `global:true` when it holds everywhere, else `scope` its directory. **Not** core (decided 2026-09-09): core is who they are, not how they want the work done — the always-on block stays tiny, and recall surfaces a rule when its subject comes up.
 
 Detect these patterns semantically, not lexically — works in any
 language. *"我的猫叫 …"*, *"以后别再 …"* trigger the same routing.
@@ -232,17 +222,15 @@ timestamp — don't silently rewrite or delete.
 When the user asks to list, browse, or search memory — whether via a
 slash command, natural language, or any other phrasing — follow these
 recipes. **One call per request.** Do not iterate over types, do not
-add speculative filters. Over MCP the same calls are `memory_search` with
-`op:"list"` (list), a bare `query` (search) and `op:"get"` (one row); the
-CLI forms are below.
+add speculative filters.
 
 | User intent (any phrasing) | Make exactly this call |
 |:---|:---|
-| List everything (`/linggen list`, *"show all memory"*, *"list memory records"*, *"what's in memory"*) | `ling mem list --limit 100 --format json \| jq -c 'del(.vector)'` — **no filters at all** |
-| List one type (`/linggen list facts`, *"show my preferences"*, *"list decisions"*) | `ling mem list --type <type> --limit 100 --format json \| jq -c 'del(.vector)'` |
-| Search by content (`/linggen search <q>`, *"do you remember <q>"*, *"what do you know about <q>"*) | `ling mem search "<q>" --limit 10 --format json \| jq -c 'del(.vector)'` |
-| Single noun like `/linggen cat` or *"my cat"* | `ling mem search "<noun>" --limit 10 --format json \| jq -c 'del(.vector)'` — search, not list |
-| Get a specific row by id | `memory_search {op:"get", id}` — CLI: `ling mem get <uuid> --format json \| jq -c 'del(.vector)'` |
+| List everything (`/linggen list`, *"show all memory"*, *"list memory records"*, *"what's in memory"*) | `memory_search {op:"list", limit:100}` — **no filters at all** |
+| List one type (`/linggen list facts`, *"show my preferences"*, *"list decisions"*) | `memory_search {op:"list", type:"<type>", limit:100}` |
+| Search by content (`/linggen search <q>`, *"do you remember <q>"*, *"what do you know about <q>"*) | `memory_search {query:"<q>", limit:10}` |
+| Single noun like `/linggen cat` or *"my cat"* | `memory_search {query:"<noun>", limit:10}` — search, not list |
+| Get a specific row by id | `memory_search {op:"get", id}` |
 
 **FORBIDDEN unless the user explicitly asked for them:**
 - `from` — filters by origin (user / agent). Almost no read query needs this.
@@ -335,10 +323,10 @@ first.
 
 | Verb | Action |
 |:---|:---|
-| `dream` | **Remember all undreamed days, oldest first, then sweep.** Worklist via `ling mem days --undreamed`; per day: list its episodic rows → cluster → promote durable signal to semantic → `ling mem remember-day` stamp. Never deletes; the final `ling mem sweep` ages out judged rows past TTL, then the audit settles stale long-term rows itself from evidence and queues only what needs the user. See `references/dream-flow.md`. |
+| `dream` | **Remember all undreamed days, oldest first, then sweep.** Worklist via `memory_upkeep` op=days `undreamed_only`; per day: list its episodic rows → cluster → promote durable signal to semantic → `ling mem remember-day` stamp. Never deletes; the final `ling mem sweep` ages out judged rows past TTL, then the audit settles stale long-term rows itself from evidence and queues only what needs the user. See `references/dream-flow.md`. |
 | `dream <YYYY-MM-DD>` | **Remember one day.** Same procedure, one day. |
 | `scan <YYYY-MM-DD>` | **Stage one day's session logs (backfill).** See `references/scan-flow.md`. In Linggen itself a day can also be scanned from Settings → Memory. |
-| `add "<content>" [--type ...] [--tier ...] [--scope <dir>]` | Insert a new memory row. Omitted tier = episodic. |
+| `add "<content>" [--type ...] [--tier ...] [--scope <dir>]` | Insert a new memory row. Omitted tier = episodic (`memory_add`). |
 | `search "<query>" [--limit N]` | Semantic search across `semantic` + `episodic`. |
 | `list [--type ...] [--tier ...] [--limit N]` | Paginated listing. |
 | `delete <id>` | Remove a specific row by id. |
@@ -392,8 +380,7 @@ status-bearing row ("in progress", "OPEN:", "not committed",
 "shipped", "dormant") is a claim about the world, and the world moves.
 When you capture a status change (shipped / fixed / dormant /
 abandoned), search the subject first and write the new status
-replacing the prior status row(s) on that subject (`replace_ids` over
-MCP; `add --replace <id>` via CLI) — never leave "in progress" beside its
+replacing the prior status row(s) on that subject (`replace_ids`) — never leave "in progress" beside its
 own outcome. Own-notes only; a user-voice predecessor follows the
 merge law. The dream audit settles what slips through (leaving for solve only
 what needs the user) — write-time supersede is the real fix.
@@ -406,7 +393,7 @@ what needs the user) — write-time supersede is the real fix.
 | Old pure-event row ("committed X") | Retire it — fold into the state row it evidences, if one exists. |
 | Contradiction touching a user-voice row | Don't pick silently. **Always ask.** |
 | Secret (credential, token, key) | Delete on sight, any tier. |
-| Judged episodic rows lingering past TTL | Run `ling mem sweep` — it evicts exactly those, never un-judged rows. No prompt. |
+| Judged episodic rows lingering past TTL | Run `memory_upkeep` op=sweep — it evicts exactly those, never un-judged rows. No prompt. |
 
 **How to ask:** use whichever ask-user primitive your host gives you.
 
@@ -415,13 +402,12 @@ what needs the user) — write-time supersede is the real fix.
 - **Codex / any host without a structured tool** — write the
   question in plain chat text with numbered options and stop. The user
   replies on the next turn; you read their choice and finish the cleanup
-  via `ling mem add "..." --type ... --replace <loser-id>` (one
-  `--replace` per loser; add `--user-directed` after their answer).
+  via `memory_add` with `replace_ids` (every loser; `user_directed:true`
+  after their answer).
 
 When a merge (your own rows) or an AskUser-resolved conflict yields a
-winner: write it with `ling mem add "<winner>" --type <t>
---from <f> --replace <loser-id>` — one atomic call; the losers are
-archived, not deleted (over MCP: `replace_ids`).
+winner: write it with `memory_add` and `replace_ids` — one atomic call;
+the losers are archived, not deleted.
 
 ### What "not confident" looks like
 
@@ -450,9 +436,9 @@ needs an LLM judgment + the rule above.
 ### Inline reconciliation
 
 When recall hits include duplicates or conflicts, fix them:
-`ling mem delete <id>` near-dups (keep the best phrasing);
-`ling mem edit <id>` or `delete` on conflicts after asking the user.
-Get ids via `ling mem search "<phrase>" --format json | jq -r '.[] | "\(.id)\t\(.content)"'`.
+`memory_delete` near-dups (keep the best phrasing); `memory_update` or
+`memory_delete` on conflicts after asking the user. Every recalled row and
+every `memory_search` hit carries its id.
 
 ## Type taxonomy (reference)
 
