@@ -1282,6 +1282,47 @@ async fn while_the_talk_is_open_a_look_keeps_no_memory_and_at_a_lesson_none_afte
     w.assert_all_scripted();
 }
 
+/// An ask in a new talk is never handed to the last look of the talk before,
+/// still at its end in the same session: it gets a look of its own, on its
+/// own talk's note, and its writes are judged by its own place. Handed over,
+/// what they asked to be kept in the studio was refused as a line said in
+/// practice at the school (seen on GitHub's slower machine, 2026-12-31).
+#[tokio::test]
+async fn an_ask_in_a_new_talk_is_not_the_last_talks_looks() {
+    let row = json!({"content": "Alex has a daughter.", "global": true});
+    let looks = vec![
+        // The school's last look, long at its end.
+        tool("Bash", json!({"cmd": "sleep 5"})),
+        text("SILENT"),
+        // The studio's own look.
+        tool("mcp__memory__memory_add", row),
+        text("SILENT"),
+    ];
+    let w = World::start(Setup::default().looks(looks)).await;
+    let look = action("Look", "read", false, "echo looked {{what}}");
+    let front = "allowed-tools: [Look]\n";
+    install_app_with(&w, "school", "A lesson.", &format!("{front}memory-scan: false\n"), &look).await;
+    install_app_with(&w, "studio", "A studio.", front, &look).await;
+
+    let sid = w.api.create_session(json!({"title": "school", "skill": "school"})).await;
+    let school = Page::open(&w, &sid, Some("school"), json!({})).await;
+    school.say(&[("p0", "person", "I have seen my daughter yesterday.")]).await;
+    assert_eq!(school.post("end", json!({})).await["state"], "ended");
+    until("the school's last look at work", async || w.model.looks().len() == 1).await;
+
+    let next = w.api.create_session(json!({"title": "studio", "skill": "studio"})).await;
+    assert_eq!(next, sid, "both pages stand in the day's session");
+    let studio = Page::open(&w, &next, Some("studio"), json!({})).await;
+    let keep = json!({"op": "remember", "what": "Alex has a daughter"});
+    studio.call("t1", "text_side", keep).await;
+    assert_eq!(w.model.looks().len(), 1, "the school's look still ran as she asked");
+    until("the studio's own look", async || w.model.looks().len() == 4).await;
+    until("its write", async || !memory_writes(&w, &sid).is_empty()).await;
+    let writes = memory_writes(&w, &sid);
+    assert!(!refused_as_practice(&writes[0]) && !refused_while_open(&writes[0]), "{writes:?}");
+    w.assert_all_scripted();
+}
+
 /// The last look is told the day, and a long number nobody said in the talk
 /// is not kept: once it was told no day and dated their words months off, and
 /// kept a phone number of its own making as theirs (2026-12-25;

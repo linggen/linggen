@@ -722,28 +722,42 @@ fn where_an_ask_goes(st: &State) -> AskGoes {
     }
 }
 
-/// The looks whose run has not begun yet, by session: the talk and the
-/// look's number. A look holds its session's turn, so the next held run of
-/// its agent to begin there is its own.
-static AWAITING: Mutex<Vec<(String, std::sync::Weak<Talk>, u64)>> = Mutex::new(Vec::new());
+/// A look whose turn runs, at every talk: until its run begins `run` is
+/// `None`.
+struct LookTurn {
+    session: String,
+    talk: std::sync::Weak<Talk>,
+    n: u64,
+    run: Option<String>,
+}
+
+/// The looks whose turn runs now. A look holds its session's turn, so the
+/// next held run of its agent to begin there is its own, and a session has
+/// one at most.
+static LOOK_TURNS: Mutex<Vec<LookTurn>> = Mutex::new(Vec::new());
 
 /// Held while a look's turn runs: its run, as it begins, is handed to it.
 struct AwaitingRun(String, u64);
 
 impl AwaitingRun {
     fn of(talk: &Arc<Talk>, n: u64) -> Self {
-        let mut awaiting = AWAITING.lock_ok();
-        awaiting.retain(|(session, _, _)| session != &talk.session);
-        awaiting.push((talk.session.clone(), Arc::downgrade(talk), n));
+        let mut turns = LOOK_TURNS.lock_ok();
+        turns.retain(|turn| turn.session != talk.session);
+        turns.push(LookTurn {
+            session: talk.session.clone(),
+            talk: Arc::downgrade(talk),
+            n,
+            run: None,
+        });
         Self(talk.session.clone(), n)
     }
 }
 
 impl Drop for AwaitingRun {
     fn drop(&mut self) {
-        AWAITING
+        LOOK_TURNS
             .lock_ok()
-            .retain(|(session, _, n)| !(session == &self.0 && *n == self.1));
+            .retain(|turn| !(turn.session == self.0 && turn.n == self.1));
     }
 }
 
@@ -756,22 +770,31 @@ pub(crate) fn a_held_run_began(
     run: &str,
 ) {
     let Some(session) = session else { return };
-    let found = {
-        let mut awaiting = AWAITING.lock_ok();
-        let at = awaiting.iter().position(|(s, talk, _)| {
-            s == session && talk.upgrade().is_some_and(|t| t.agent == agent)
-        });
-        at.map(|at| awaiting.remove(at))
-    };
-    if let Some((_, talk, n)) = found {
-        if let Some(talk) = talk.upgrade() {
-            talk.its_run_began(manager, n, run);
-        }
+    let found = LOOK_TURNS.lock_ok().iter_mut().find_map(|turn| {
+        let talk = turn.talk.upgrade()?;
+        let its = turn.session == session && turn.run.is_none() && talk.agent == agent;
+        its.then(|| {
+            turn.run = Some(run.to_string());
+            (talk, turn.n)
+        })
+    });
+    if let Some((talk, n)) = found {
+        talk.its_run_began(manager, n, run);
     }
 }
 
-/// A typed turn in flight in the talk's session, when no look runs: a
-/// top-level run of its agent that is not the voice's.
+/// Whether `run` is a look's, of any talk.
+fn is_a_look(run: &str) -> bool {
+    LOOK_TURNS
+        .lock_ok()
+        .iter()
+        .any(|turn| turn.run.as_deref() == Some(run))
+}
+
+/// A typed turn in flight in the talk's session, when no look of its own
+/// runs: a top-level run of its agent that is not the voice's. Never a look
+/// of the talk before, still at its end: that one runs on the other talk's
+/// note, and its memory writes are judged by the other talk's place.
 fn text_run_in_flight(state: &ServerState, talk: &Talk) -> Option<String> {
     let voice = talk.run();
     let runs = state.manager.run_store.list_runs(Some(&talk.session));
@@ -781,6 +804,7 @@ fn text_run_in_flight(state: &ServerState, talk: &Talk) -> Option<String> {
                 && run.agent_id == talk.agent
                 && run.status == AgentRunStatus::Running
                 && Some(&run.run_id) != voice.as_ref()
+                && !is_a_look(&run.run_id)
         })
         .map(|run| run.run_id)
 }

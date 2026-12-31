@@ -344,7 +344,7 @@ this is.
     it answers. Its note is never a row.
   - One look runs at a time. An ask that comes meanwhile joins it at its next
     step, or gets one more look when it ended first. Typed words never join a
-    look.
+    look. An ask in a new talk never joins the last look of the talk before.
   - While the talk is open a look's own words are never shown (it tells the voice
     through `tell_voice`), and it keeps no memory but what a `remember` hands it
     (`engine/look.rs`, the one rule, which the phone keeps too).
