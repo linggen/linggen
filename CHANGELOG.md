@@ -5,6 +5,14 @@
 - **Another account asks first.** Signing in with an account this Mac did not use
   before asks "This Mac was using X. Switch to Y?", on the page and in
   `ling account login`. Until the yes, the old sign-in and its data stay in use.
+- **A hard day is met first.** Words of wanting to die or to hurt someone are
+  answered at once, before any tool or note; a tired or sad day is not taken
+  for one.
+- **A task moves on in one line.** `memory_update` takes a `log_line`; the
+  older lines stay. The plugin teaches the memory tools only.
+- **A new talk is a new talk.** What she is asked right after a hang-up is no
+  longer taken by the last look of the talk before.
+- Rust 1.101 and every crate brought up to date.
 
 ## [3.3.0] - 2026-12-29 — Ling follows through, and does more by voice
 
