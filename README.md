@@ -60,7 +60,7 @@ in the story, keeps you company after that.
 
 - **Health** — reads Apple Health on your iPhone, compares you with your own usual, and tells you what changed. Wellness only.
 - **Music · DJ** — name a mood or a song. Your music from the Mac plays on the phone, offline, with lyrics and karaoke.
-- **Languages · Lingyu** — practise English or Chinese by talking with Ling. After class a card shows what you said and a better way to say it. On the Mac, and on the iPhone from version 3.2.
+- **Languages · Lingyu** — practise English or Chinese by talking with Ling. After class a card shows what you said and a better way to say it. On the Mac, and on the iPhone from version 3.3.
 - **Money · CFO** — give it a bank or card statement (CSV or PDF), no bank login. The file stays on your device; the AI reads totals and the transactions it needs (date, merchant, amount), with account numbers removed.
 - **Play · Lingjing (灵境)** — a cultivation story you play: ink-wash scenes, small games, a herb field, card duels. In beta.
 - **Your devices · Shifu** — finds what fills your phone or Mac. It recommends; you confirm before anything is deleted.
