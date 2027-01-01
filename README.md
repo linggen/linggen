@@ -71,6 +71,10 @@ a local model or an API key. [What the plan adds](https://linggen.dev/docs/help/
 · [where your data goes](https://linggen.dev/docs/help/privacy)
 · [common questions](https://linggen.dev/docs/help/questions)
 
+- [Play your own Mac music on your iPhone, offline](https://linggen.dev/play-mac-music-on-iphone)
+- [Make a budget from a bank statement, with no bank login](https://linggen.dev/budget-from-bank-statement)
+- [An AI assistant that remembers you, and shows its notes](https://linggen.dev/ai-that-remembers-you)
+
 ---
 
 ## For developers: how it is built
