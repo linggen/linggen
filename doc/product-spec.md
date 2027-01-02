@@ -15,7 +15,7 @@ Linggen is **a personal assistant who knows you and keeps you company** (Hanli, 
 
 Under them is a local engine for AI apps. It is how Linggen is made, not what it is sold as: DJ, CFO, Health, Lingyu, Lingjing and Shifu are rooms of the one app, and a skill anyone adds is one more.
 
-Architecturally, the engine is **the root system for AI agents** — the core runtime manages agent processes, communication, and execution; everything else (skills, agents, missions) grows on top as files. Skills follow the [Agent Skills](https://agentskills.io) open standard (aligned with Claude Code) and work across AI tools.
+Architecturally, the engine is **the root system for AI agents** — the core runtime manages agent processes, communication, and execution; everything else (skills, agents, missions) grows on top as files: an "AI app" is markdown and scripts, not a code plugin. The runtime gives every app a process, syscalls (built-in tools), a filesystem (memory), permissions, and a network surface (P2P rooms, off by default). Skills follow the [Agent Skills](https://agentskills.io) open standard (aligned with Claude Code) and work across AI tools.
 
 ### The kernel boundary
 
