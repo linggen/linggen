@@ -1,5 +1,26 @@
 {
   "_about": "What each version adds, for Ling's line at the first start of that version on this Mac (src/server/ling_events/whats_new.rs; doc/agent-spec.md, Speaking first L2). Features a person would notice, never fixes. One entry per version in Cargo.toml, English and Chinese; a test fails when it is missing. \"app\": the item is left out where that app is not installed.",
+  "3.3.1": [
+    {
+      "en": "Signing in with another account asks before this Mac changes to it.",
+      "zh": "换一个账号登录时，会先问你要不要让这台 Mac 换过去。"
+    },
+    {
+      "app": "lingyu",
+      "en": "What you tell Ling about yourself in a Lingyu lesson is remembered after it.",
+      "zh": "灵语课上你说过的自己的事，下课后 Ling 会记住。"
+    },
+    {
+      "app": "health",
+      "en": "Ask Ling to delete a health note, and it is gone from the Mac and the phone.",
+      "zh": "让 Ling 删掉一条健康记事，Mac 和手机上都会删掉。"
+    },
+    {
+      "app": "lingjing",
+      "en": "Lingjing's running course grows denser and more varied as your realm rises.",
+      "zh": "灵境的躲避障碍，境界越高，障碍越密、花样越多。"
+    }
+  ],
   "3.3.0": [
     {
       "en": "Work Ling starts for them, a download or a sync, comes back to the chat when it ends, done or failed.",

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Lingyu's spoken lesson on the Mac hears you again.** In 3.3.0 the lesson
+  opened and Ling spoke, but nothing you said reached her.
+- **What you tell Ling in a lesson about yourself is kept,** one note for each
+  thing, when the lesson is over.
+- **A health note you delete stays deleted,** on the Mac and on the phone.
+- **灵境:** the running course is denser and more varied in the later realms;
+  cards say in words what they do, and a crowded hand shows full names.
 - **Another account asks first.** Signing in with an account this Mac did not use
   before asks "This Mac was using X. Switch to Y?", on the page and in
   `ling account login`. Until the yes, the old sign-in and its data stay in use.
