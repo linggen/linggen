@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [3.3.1] - 2027-01-02 — Lingyu on the Mac hears you again
+
 - **Lingyu's spoken lesson on the Mac hears you again.** In 3.3.0 the lesson
   opened and Ling spoke, but nothing you said reached her.
 - **What you tell Ling in a lesson about yourself is kept,** one note for each
