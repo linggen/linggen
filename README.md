@@ -5,9 +5,11 @@
 <h1 align="center">Linggen</h1>
 
 <p align="center">
-  <strong>A personal assistant who knows you and stays with you.</strong><br>
-  For iPhone and Mac. Tell it once about your sore knee, your favourite song or
-  the lunch you owe, and it brings it up when it helps.
+  <strong>A personal assistant who remembers you. The memory is yours.</strong><br>
+  Linggen is an AI assistant for iPhone and Mac. Tell it once about your sore
+  knee, your favourite song or the lunch you owe, and it brings it up when it
+  helps. Its notes are kept on your own devices, and you can read, change or
+  delete every line.
 </p>
 
 <p align="center">
@@ -84,32 +86,9 @@ Skills, agents, missions — all files. A new app is a folder, written by you or
 - **The task wall** — one task list for every agent. Claude Code, Codex, Antigravity, Cursor and Linggen take tasks from the same board, one task one agent, and what needs you waits in its own lane. `/linggen:taskwall` makes a session its manager. [See it](https://linggen.dev/memory#task-wall).
 - **Memory** — cross-agent semantic memory, part of Linggen: the same store reachable from Linggen, Claude Code, or Codex through the [`linggen` plugin](plugins/linggen).
 
-Architecturally, Linggen is **the root system for AI agents**. The core
-runtime manages agent processes, communication, and execution; everything
-else (skills, agents, missions) grows on top as files. An "AI app" in
-Linggen is a skill, an agent, or a mission — markdown + scripts, not code
-plugins. The runtime gives every app a process, syscalls (built-in tools),
-a filesystem (memory), permissions, and a network surface (P2P rooms).
-
-Apps drop into a folder and run.
-
-### OS analogy
-
-| OS | Linggen |
-|:---|:---|
-| Process | Agentic loop — one running agent |
-| Interrupt | User message queue — checked each iteration |
-| Thread / Fork | Subagent delegation — concurrent child execution |
-| Syscall | Tool call — built-in tools are the kernel API |
-| Dynamic library | Skill — loaded at runtime, no code changes |
-| Cron job | Mission — a scheduled agent run |
-| Driver | Model provider — Linggen Cloud, Claude, GPT, Gemini, Ollama and more |
-| Filesystem | Memory store — LanceDB, hosted by the engine |
-| Process privilege | Permission modes (chat / read / edit / admin) + path scoping |
-| Network share | Rooms — share models with peers over WebRTC (off by default) |
-
-Full table and design principles in [`doc/product-spec.md`](doc/product-spec.md);
-why it exists in [`doc/insight.md`](doc/insight.md).
+An app drops into a folder and runs. The architecture and the design principles
+are in [`doc/product-spec.md`](doc/product-spec.md); why it exists, in
+[`doc/insight.md`](doc/insight.md).
 
 ---
 
