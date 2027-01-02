@@ -5010,7 +5010,7 @@ dependencies = [
 
 [[package]]
 name = "linggen"
-version = "3.3.0"
+version = "3.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5059,7 +5059,7 @@ dependencies = [
 
 [[package]]
 name = "linggen-engine"
-version = "3.3.0"
+version = "3.3.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5109,7 +5109,7 @@ dependencies = [
 
 [[package]]
 name = "linggen-memory"
-version = "3.3.0"
+version = "3.3.1"
 dependencies = [
  "anyhow",
  "arrow",
